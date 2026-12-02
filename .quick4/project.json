@@ -1,0 +1,13 @@
+{
+  "schema": 1,
+  "repository": "skellyruno/skell-autotune-vst",
+  "quick4_commit": "e805e0724ac71ddf58d048eaf4817a8f5660dc99",
+  "inspected_commit": "b1421fe29faf0effc81da6015c72ea97dda6548f",
+  "inspected_cmake_blob": "d271084b490d98d147bfd055d15f582c0c930f6d",
+  "mode": "adapter-needed",
+  "profile": null,
+  "target": null,
+  "option": null,
+  "juce_tag": "8.0.4",
+  "verification": "preflight-only; native renderer and exact-revision checks required"
+}
