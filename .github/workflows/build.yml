@@ -110,6 +110,8 @@ jobs:
             case "$stage" in 00) h=0 ;; 04) h=0.5 ;; 08) h=1 ;; esac
             reports/rig3d/regression "reports/blender/rigs/rig_${stage}.sk3d" "reports/rig3d/pose_${stage}_" "$h"
           done | tee reports/rig3d/results.txt
+          c++ -O3 -std=c++20 -UNDEBUG -Wall -Wextra -Werror -ISource tests/morph_regression.cpp -o reports/rig3d/morph
+          reports/rig3d/morph reports/blender/rigs/rig_00.sk3d reports/blender/rigs/rig_08.sk3d reports/rig3d/morph_ | tee reports/rig3d/morph-results.txt
       - name: Upload verified experimental 3D assets
         uses: actions/upload-artifact@v6
         with:
@@ -125,6 +127,7 @@ jobs:
             reports/blender/rigs/rig_manifest.json
             reports/rig3d/*.rgba
             reports/rig3d/results.txt
+            reports/rig3d/morph-results.txt
           if-no-files-found: error
           retention-days: 30
       - name: Upload authoring scripts for reproducible offline bake
@@ -214,7 +217,9 @@ jobs:
         uses: actions/upload-artifact@v6
         with:
           name: SkellyTune-editor-screenshots
-          path: reports/ui/*.png
+          path: |
+            reports/ui/*.png
+            reports/ui/native-render-timing.csv
           if-no-files-found: warn
           retention-days: 30
 

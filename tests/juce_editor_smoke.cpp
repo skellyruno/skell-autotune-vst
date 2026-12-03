@@ -8,6 +8,9 @@
 #include <cmath>
 #include <iostream>
 #include <memory>
+#include <chrono>
+#include <algorithm>
+#include <vector>
 
 int main(int argc, char** argv)
 {
@@ -399,12 +402,38 @@ int main(int argc, char** argv)
 #if defined(SKELLYTUNE_HAS_3D_RIG)
     if (!skeleton->has3DRig()) return 47;
     skeleton->experimental3D=true;
-    for (const double amount : {0.0, 0.5, 1.0}) {
+    for (const double amount : {0.0, 0.25, 0.5, 0.75, 1.0}) {
         humanize->setValue(amount, juce::sendNotificationSync);
         const char* name=amount==0.0?"skellytune-real3d-00":
-            (amount==0.5?"skellytune-real3d-50":"skellytune-real3d-100");
+            (amount==.25?"skellytune-real3d-25":(amount==0.5?"skellytune-real3d-50":
+                (amount==.75?"skellytune-real3d-75":"skellytune-real3d-100")));
         if (!capturePose(name,1.3,false) || !skeleton->last3DRendered) return 48;
     }
+    // Time actual native editor snapshots, including all compositing, with
+    // identical phases for the approved renderer and experimental rig.
+    juce::String timing("renderer,humanize,p50_ms,p95_ms,max_ms\n");
+    for(bool real3D : {false,true}) {
+        skeleton->experimental3D=real3D;
+        for(double amount : {0.0,.5,1.0}) {
+            humanize->setValue(amount,juce::sendNotificationSync);
+            skeleton->activity=.9f;skeleton->motionLevel=.85f;skeleton->reducedMotion=false;
+            std::vector<double> samples; samples.reserve(40);
+            for(int i=0;i<44;++i) {
+                skeleton->phase=.2*i;
+                const auto start=std::chrono::steady_clock::now();
+                const auto frame=editor->createComponentSnapshot(editor->getLocalBounds(),true,1.f);
+                const double ms=std::chrono::duration<double,std::milli>(std::chrono::steady_clock::now()-start).count();
+                if(!frame.isValid()||(real3D&&!skeleton->last3DRendered))return 50;
+                if(i>=4)samples.push_back(ms);
+            }
+            std::sort(samples.begin(),samples.end());
+            timing+=(real3D?"3d,":"baked,")+juce::String(amount,2)+","
+                +juce::String(samples[20],4)+","+juce::String(samples[37],4)+","
+                +juce::String(samples.back(),4)+"\n";
+        }
+    }
+    if(!outputDir.getChildFile("native-render-timing.csv").replaceWithText(timing))return 51;
+    std::cout << timing.toStdString();
     if (!capturePose("skellytune-real3d-other-pose",3.4,false) || !skeleton->last3DRendered
         || !capturePose("skellytune-real3d-reduced-motion",1.3,true) || !skeleton->last3DRendered) return 49;
     skeleton->experimental3D=false;

@@ -25,12 +25,18 @@ inline Matrix rotation(Vec pivot,Vec angles){
     Matrix rx{{1,0,0,0,a,-b,0,b,a}},ry{{c,0,d,0,1,0,-d,0,c}},rz{{e,-f,0,f,e,0,0,0,1}};
     auto r=rz*ry*rx;r.t=pivot-r.dir(pivot);return r;
 }
+constexpr int baseBones=14, boneCount=44;
 struct Bone {std::int32_t parent;Vec pivot;};
 struct Vertex {Vec p,n,base;std::array<std::uint8_t,4> ids;std::array<float,4> w;};
 struct Tri {std::uint32_t a,b,c;};
 static_assert(sizeof(Bone)==16&&sizeof(Vertex)==56&&sizeof(Tri)==12);
 struct Model {
     std::vector<Bone> bones;std::vector<Vertex> vertices;std::vector<Tri> tris;
+    // One indexed layered mesh: bone vertices contract inward; skin vertices
+    // grow from the underlying anatomical axes. No two-frame compositing.
+    std::vector<Vec> anchors;
+    size_t boneVertices=0,boneTriangles=0;
+    bool morph()const noexcept{return anchors.size()==vertices.size()&&!anchors.empty();}
     bool load(const void* ptr,std::size_t size){
         if(!ptr||size<16)return false;
         const auto* p=static_cast<const std::uint8_t*>(ptr);if(std::memcmp(p,"SK3D",4))return false;
@@ -44,11 +50,85 @@ struct Model {
         *this=std::move(tmp);return true;
     }
 };
-inline std::array<Matrix,14> pose(const Model& model,float activity,float h,double phase,bool reduced){
-    std::array<Matrix,14> result{};if(reduced||!std::isfinite(phase)||model.bones.size()!=14)return result;
+inline float smooth(float a,float b,float x){float t=std::clamp((x-a)/(b-a),0.f,1.f);return t*t*(3-2*t);}
+struct Digit { Vec a,b; };
+inline Digit digit(int side,int d){
+    const float s=side?1.f:-1.f,x=140+s*43;
+    constexpr float offsets[4]={-2.7f,-.95f,.9f,2.7f}, length[4]={6.5f,8.4f,8.f,5.8f};
+    if(d==4)return {{x-s*2,178,-1.75f},{x-s*5.7f,185.1f,-3.75f}};
+    return {{x+s*offsets[d],184,-1.25f},{x+s*(offsets[d]*1.22f+.25f),184+length[d],-2.35f}};
+}
+inline Vec axisPoint(Vec p,Vec a,Vec b){const auto d=b-a;return a+d*std::clamp(dot(p-a,d)/std::max(.001f,dot(d,d)),0.f,1.f);}
+inline void addDigitBones(Model& model){
+    for(int side=0;side<2;++side)for(int d=0;d<5;++d){const auto f=digit(side,d);int parent=4+side*6;
+        for(int j=0;j<3;++j){const int id=static_cast<int>(model.bones.size());model.bones.push_back({parent,f.a+(f.b-f.a)*(j*.34f)});parent=id;}}
+    for(auto& v:model.vertices){const auto p=v.p;const int side=p.x>140?1:0;const float handX=140+(side?43.f:-43.f);
+        if(p.y<176||p.y>196||std::abs(p.x-handX)>8)continue;
+        int best=-1;float dist=100.f,t=0;
+        for(int d=0;d<5;++d){auto f=digit(side,d);Vec axis=f.b-f.a;float u=dot(p-f.a,axis)/dot(axis,axis);auto q=p-(f.a+axis*std::clamp(u,0.f,1.f));float ds=q.x*q.x+q.y*q.y+.16f*q.z*q.z;
+            if(ds<dist&&u>-.22f&&u<1.5f){dist=ds;best=d;t=u;}}
+        if(best<0||dist>6.25f)continue;
+        const float amount=smooth(-.12f,.20f,t)*(1-smooth(2.25f,6.25f,dist));if(amount<.001f)continue;
+        const float mid=smooth(.25f,.43f,t),tip=smooth(.59f,.79f,t);const int id=14+side*15+best*3;
+        v.ids={static_cast<std::uint8_t>(4+side*6),static_cast<std::uint8_t>(id),static_cast<std::uint8_t>(id+1),static_cast<std::uint8_t>(id+2)};
+        v.w={1-amount,amount*(1-mid),amount*mid*(1-tip),amount*mid*tip};
+    }
+}
+inline Vec growthAnchor(const Vertex& v){
+    const auto p=v.p;const float s=p.x<140?-1.f:1.f;const int side=s>0?1:0;Vec result{};
+    for(int j=0;j<4;++j){int id=v.ids[j];Vec a{140,p.y,0};
+        if(id>=14){auto f=digit(side,((id-14)%15)/3);a=axisPoint(p,f.a,f.b);}
+        else if(id==1)a={140,p.y,0};
+        else if(id>=2){switch((id-2)%6){
+            case 0:a=axisPoint(p,{140+s*26,97,0},{140+s*38,137,1.25f});break;
+            case 1:a=axisPoint(p,{140+s*38,137,1.25f},{140+s*43,176,-.5f});break;
+            case 2:a={140+s*43,p.y,-1};break;
+            case 3:a=axisPoint(p,{140+s*10,164,0},{140+s*14,197,.75f});break;
+            case 4:a=axisPoint(p,{140+s*14,197,.75f},{140+s*18,231,0});break;
+            case 5:a={p.x,233,-2};break;}}
+        result=result+a*v.w[j];
+    }return result;
+}
+inline Model assembleMorph(const Model& skeleton,const Model& flesh){
+    if(skeleton.bones.size()!=baseBones||flesh.bones.size()!=baseBones)return {};
+    Model model=skeleton;model.boneVertices=model.vertices.size();model.boneTriangles=model.tris.size();
+    model.vertices.insert(model.vertices.end(),flesh.vertices.begin(),flesh.vertices.end());
+    const auto offset=static_cast<std::uint32_t>(model.boneVertices);
+    for(auto t:flesh.tris)model.tris.push_back({t.a+offset,t.b+offset,t.c+offset});
+    addDigitBones(model);model.anchors.reserve(model.vertices.size());
+    for(auto v:model.vertices)model.anchors.push_back(growthAnchor(v));
+    return model;
+}
+inline Vec morphPosition(const Model& model,size_t i,float h){
+    const auto p=model.vertices[i].p;if(!model.morph())return p;
+    auto a=model.anchors[i];
+    // The skull transitions before the extremities. Regional overlapping
+    // growth curves prevent a lingering skull atop an already human torso.
+    const float head=1.f-smooth(76.f,94.f,p.y);
+    const float chest=(1.f-smooth(140.f,162.f,p.y))*smooth(83.f,99.f,p.y)*(1.f-smooth(21.f,35.f,std::abs(p.x-140)));
+    const float fleshAmount=smooth(0.f,1.f,h)+(smooth(.02f,.68f,h)-smooth(0.f,1.f,h))*head;
+    if(i<model.boneVertices)a.y+=(78.f-a.y)*.35f*head;
+    const float boneAmount=1.f-smooth(.48f-.18f*chest-.21f*head,1.f-.22f*head-.05f*chest,h);
+    const float t=i<model.boneVertices?boneAmount:fleshAmount;
+    return a+(p-a)*t;
+}
+inline float gaussian(float x,float y,float cx,float cy,float sx,float sy){const float a=(x-cx)/sx,b=(y-cy)/sy;return std::exp(-.5f*(a*a+b*b));}
+inline Vec expression(Vec p,float h,float activity,float phase){
+    if(p.y<41||p.y>77||p.z>0||std::abs(p.x-140)>16)return p;
+    const float x=p.x-140,y=p.y,front=smooth(0.f,8.f,-p.z),g=h*activity*front;
+    // Subtle asymmetric brow movement, cheek lift and mouth opening. Keep
+    // the eye geometry registered; this is expression deformation, not lip sync.
+    const float smile=.5f+.5f*std::sin(phase*.73f);
+    p.y-=g*.95f*smile*gaussian(std::abs(x),y,4.5f,70.8f,2.3f,1.9f);
+    p.y+=g*.60f*std::sin(phase*1.17f)*gaussian(x,y,0,73.6f,3.1f,1.4f);
+    p.y-=g*.70f*std::sin(phase*.91f+(x<0?.4f:1.7f))*gaussian(std::abs(x),y,7.1f,51.4f,3.1f,1.6f);
+    p.z-=g*.30f*smile*gaussian(std::abs(x),y,9.f,61.f,3.f,3.f);return p;
+}
+inline std::array<Matrix,boneCount> pose(const Model& model,float activity,float h,double phase,bool reduced){
+    std::array<Matrix,boneCount> result{};if(reduced||!std::isfinite(phase)||(model.bones.size()!=baseBones&&model.bones.size()!=boneCount))return result;
     if(!std::isfinite(activity)||!std::isfinite(h))return result;
     float q=std::clamp(activity,0.f,1.f)*(1-.28f*std::clamp(h,0.f,1.f)),p=static_cast<float>(phase);
-    std::array<Vec,14> angle{};
+    std::array<Vec,boneCount> angle{};
     angle[0]={q*.035f*std::sin(p*.7f),q*.065f*std::sin(p*.59f),q*.035f*std::sin(p*.9f)};
     angle[1]={q*.10f*std::sin(p*1.41f),q*.17f*std::sin(p*.93f),q*.10f*std::sin(p*1.12f)};
     for(int side=0;side<2;++side){int i=2+6*side;float s=side?1.f:-1.f,o=side?2.17f:.35f;
@@ -59,15 +139,25 @@ inline std::array<Matrix,14> pose(const Model& model,float activity,float h,doub
         angle[i+4]={q*(.08f+.22f*std::sin(p*1.09f+o)),0,s*q*.075f*std::sin(p*1.09f+o)};
         angle[i+5]={q*.15f*std::sin(p*1.42f+o),q*.06f*std::sin(p*.98f+o),q*.075f*std::sin(p*1.42f+o)};
     }
-    for(int i=0;i<14;++i){auto b=model.bones[i];auto local=rotation(b.pivot,angle[i]);if(i==1){local.t.y-=q*5.5f*std::abs(std::sin(p*1.54f));local.t.x+=q*1.8f*std::sin(p*.94f);}result[i]=b.parent<0?local:result[b.parent]*local;}
+    for(int i=baseBones;i<static_cast<int>(model.bones.size());++i){const int d=(i-baseBones)%15/3,j=(i-baseBones)%3,side=(i-baseBones)/15;
+        const float curl=q*(.12f+.13f*std::sin(p*(1.1f+.13f*d)+d*.84f+side*1.8f));
+        angle[i]={curl*(j==0?1.f:.8f),q*.04f*std::sin(p*.9f+d),q*.035f*std::sin(p*1.2f+d*.65f+side)};
+    }
+    for(int i=0;i<static_cast<int>(model.bones.size());++i){auto b=model.bones[i];auto local=rotation(b.pivot,angle[i]);if(i==1){local.t.y-=q*5.5f*std::abs(std::sin(p*1.54f));local.t.x+=q*1.8f*std::sin(p*.94f);}result[i]=b.parent<0?local:result[b.parent]*local;}
     return result;
 }
 struct Shaded {Vec p,color;};
-inline Shaded skin(const Vertex& v,const std::array<Matrix,14>& transforms,float spill){
+inline Shaded skin(const Vertex& v,const std::array<Matrix,boneCount>& transforms,float spill){
     Vec p{},n{};for(int i=0;i<4;++i)if(v.w[i]>0){p=p+transforms[v.ids[i]].point(v.p)*v.w[i];n=n+transforms[v.ids[i]].dir(v.n)*v.w[i];}n=norm(n);
-    const float key=std::max(0.f,dot(n,norm({-.48f,-.68f,-.55f}))),fill=std::max(0.f,dot(n,norm({.68f,.13f,-.66f}))),rim=std::max(0.f,dot(n,norm({.52f,-.28f,.78f})));
-    const float a=.25f+.68f*key+.16f*fill;float rimGain=.16f+spill*.24f;
-    Vec color{v.base.x*a+.04f*rim,v.base.y*a+rimGain*rim,v.base.z*a+.035f*rim};
+    static const Vec light=norm({-.48f,-.68f,-.55f}),fillLight=norm({.68f,.13f,-.66f}),rimLight=norm({.52f,-.28f,.78f}),halfVector=norm(light+Vec{0,0,-1});
+    const float key=std::max(0.f,dot(n,light)),fill=std::max(0.f,dot(n,fillLight)),rim=std::max(0.f,dot(n,rimLight));
+    const bool isSkin=v.base.x>1.42f*v.base.y&&v.base.x>.11f;
+    const float a=.20f+.70f*key+.16f*fill;
+    const float spec=std::pow(std::max(0.f,dot(n,halfVector)),isSkin?20.f:32.f)*(isSkin?.055f:.085f);
+    const float scatter=isSkin?.045f*smooth(-.35f,.8f,dot(n,light)):0.f;
+    const float variation=isSkin?1.f+.045f*std::sin(v.p.y*.37f+v.p.x*.47f)*std::sin(v.p.z*.64f+v.p.y*.22f):1.f;
+    const float rimGain=.08f+std::clamp(spill,0.f,1.f)*.13f;
+    Vec color{v.base.x*a*variation+spec+scatter+.025f*rim,v.base.y*a*variation+spec*.85f+scatter*.22f+rimGain*rim,v.base.z*a*variation+spec*.72f+scatter*.11f+.024f*rim};
     return {p,color};
 }
 inline float edge(Vec a,Vec b,Vec c){return (b.x-a.x)*(c.y-a.y)-(b.y-a.y)*(c.x-a.x);}
@@ -75,12 +165,15 @@ class Renderer {
 public:
     explicit Renderer(int n=256):n_(std::clamp(n,64,512)),depth_(n_*n_),rgba(n_*n_*4){}
     bool render(const Model& model,float activity,float h,double phase,bool reduced){
-        if(model.bones.size()!=14||model.vertices.empty())return false;
+        if((model.bones.size()!=baseBones&&model.bones.size()!=boneCount)||model.vertices.empty()||!std::isfinite(h)||!std::isfinite(activity))return false;
+        h=std::clamp(h,0.f,1.f);activity=std::clamp(activity,0.f,1.f);
         const auto t=pose(model,activity,h,phase,reduced);const float scale=n_/280.f;
         vertices_.resize(model.vertices.size());
-        for(size_t i=0;i<vertices_.size();++i){vertices_[i]=skin(model.vertices[i],t,activity);vertices_[i].p.x*=scale;vertices_[i].p.y*=scale;}
+        const size_t v0=model.morph()&&h==1.f?model.boneVertices:0,v1=model.morph()&&h==0.f?model.boneVertices:model.vertices.size();
+        for(size_t i=v0;i<v1;++i){auto v=model.vertices[i];v.p=morphPosition(model,i,h);if(model.morph()&&i>=model.boneVertices&&!reduced&&std::isfinite(phase))v.p=expression(v.p,h,activity,static_cast<float>(phase));vertices_[i]=skin(v,t,reduced?0.f:activity);vertices_[i].p.x*=scale;vertices_[i].p.y*=scale;}
         std::fill(depth_.begin(),depth_.end(),std::numeric_limits<float>::infinity());std::fill(rgba.begin(),rgba.end(),0);
-        for(auto tri:model.tris){auto a=vertices_[tri.a],b=vertices_[tri.b],c=vertices_[tri.c];float area=edge(a.p,b.p,c.p);if(std::abs(area)<.001f)continue;
+        const size_t t0=model.morph()&&h==1.f?model.boneTriangles:0,t1=model.morph()&&h==0.f?model.boneTriangles:model.tris.size();
+        for(size_t ti=t0;ti<t1;++ti){auto tri=model.tris[ti];auto a=vertices_[tri.a],b=vertices_[tri.b],c=vertices_[tri.c];float area=edge(a.p,b.p,c.p);if(std::abs(area)<.001f)continue;
             const int x0=std::max(0,int(std::floor(std::min({a.p.x,b.p.x,c.p.x})))),x1=std::min(n_-1,int(std::ceil(std::max({a.p.x,b.p.x,c.p.x}))));
             const int y0=std::max(0,int(std::floor(std::min({a.p.y,b.p.y,c.p.y})))),y1=std::min(n_-1,int(std::ceil(std::max({a.p.y,b.p.y,c.p.y}))));
             for(int y=y0;y<=y1;++y)for(int x=x0;x<=x1;++x){Vec p{x+.5f,y+.5f,0};float u=edge(b.p,c.p,p)/area,v=edge(c.p,a.p,p)/area,w=1-u-v;if(u<0||v<0||w<0)continue;
