@@ -94,10 +94,21 @@ jobs:
           sudo apt-get install -y --no-install-recommends blender python3-pil
       - name: Bake and validate original 3D artwork
         if: steps.artwork-cache.outputs.cache-hit != 'true'
+        env:
+          SKELLY_BLENDER_NO_DENOISE: '1'
         run: |
           blender --version
           blender -b -t 4 --python-exit-code 1 --python scripts/bake_skellytune.py -- reports/blender
           /usr/bin/python3 scripts/assemble_skellytune_atlas.py reports/blender
+      - name: Upload authoring scripts for reproducible offline bake
+        if: always()
+        uses: actions/upload-artifact@v6
+        with:
+          name: SkellyTune-Blender-authoring-source
+          path: |
+            scripts/bake_skellytune.py
+            scripts/assemble_skellytune_atlas.py
+          if-no-files-found: error
       - name: Upload validated atlas
         uses: actions/upload-artifact@v6
         with:

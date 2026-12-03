@@ -4,6 +4,7 @@ Coordinates match the existing 280x280 JUCE orb. No external models/textures.
 """
 import bpy
 import math
+import os
 import sys
 from pathlib import Path
 from mathutils import Vector
@@ -14,8 +15,14 @@ TILE = 384
 bpy.ops.wm.read_factory_settings(use_empty=True)
 scene = bpy.context.scene
 scene.render.engine = "CYCLES"
-scene.cycles.samples = 20
-scene.cycles.use_denoising = True
+# Ubuntu's distribution Cycles lacks OpenImageDenoise. For that explicit
+# authoring environment, raise the sampling budget and render without OIDN.
+# The verified official Blender runtime still uses its CPU denoiser.
+no_oidn = os.environ.get("SKELLY_BLENDER_NO_DENOISE") == "1"
+scene.cycles.samples = 96 if no_oidn else 48
+scene.cycles.use_denoising = not no_oidn
+scene.cycles.use_adaptive_sampling = True
+scene.cycles.adaptive_threshold = .035 if no_oidn else .025
 scene.cycles.device = "CPU"
 scene.render.resolution_x = scene.render.resolution_y = TILE
 scene.render.resolution_percentage = 100
