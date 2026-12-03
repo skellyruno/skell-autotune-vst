@@ -25,7 +25,8 @@ class ReleaseWorkflowContractTests(unittest.TestCase):
             WORKFLOW,
         )
         self.assertIsNotNone(build)
-        self.assertNotRegex(build.group(1), r"(?m)^\s+needs:")
+        self.assertRegex(build.group(1), r"(?m)^\s+needs:\s*\[blender-assets\]\s*$")
+        self.assertIn("SKELLYTUNE_REQUIRE_BLENDER_ASSETS=ON", build.group(1))
         dsp = re.search(
             r"(?ms)^  dsp-regression:\n(.*?)(?=^  [a-zA-Z0-9_-]+:\n|\Z)",
             WORKFLOW,

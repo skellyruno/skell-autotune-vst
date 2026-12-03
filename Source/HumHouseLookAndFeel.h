@@ -1,4 +1,5 @@
 #pragma once
+#include "BlenderArtwork.h"
 #include <JuceHeader.h>
 #include <cmath>
 
@@ -177,6 +178,12 @@ public:
         juce::Colours::white.withAlpha(0.0f), cx+capR*.66f, cy+capR*.55f, true);
     g.setGradientFill(specular);
     g.fillEllipse(cx-capR,cy-capR,2*capR,2*capR);
+    if (skellytune::visual::available()) {
+      // Rendered physical metal cap fills the existing rotary face only.
+      const float imageR=face*1.1765f; // Blender cylinder radius 2.38 / 2.8
+      g.drawImage(skellytune::visual::tile(19),
+          juce::Rectangle<float>(cx-imageR,cy-imageR,2*imageR,2*imageR));
+    }
     g.setColour(juce::Colours::black.withAlpha(.65f));
     g.drawEllipse(cx-face, cy-face, 2*face, 2*face, juce::jmax(.65f,1.2f*unit));
     ring(face*.98f, -1.55f, .35f, juce::Colours::white.withAlpha(.40f),

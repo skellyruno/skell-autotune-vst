@@ -12,6 +12,18 @@
 int main(int argc, char** argv)
 {
     juce::ScopedJuceInitialiser_GUI juceGui;
+#if defined(SKELLYTUNE_HAS_BLENDER_ASSETS)
+    if (!skellytune::visual::available()) {
+        std::cerr << "FAIL: embedded Blender atlas could not be decoded\n";
+        return 42;
+    }
+    skellytune::visual::FigureFrames frames;
+    for (const float h : {0.0f, 0.07f, .5f, .93f, 1.0f}) {
+        if (!frames.update(h) || !frames.body.isValid() || !frames.head.isValid())
+            return 43;
+    }
+    std::cout << "PASS embedded Blender atlas and interpolated Humanize states\n";
+#endif
     HumHouseVocalTuneProcessor processor;
     processor.prepareToPlay(48000.0, 512);
     std::unique_ptr<juce::AudioProcessorEditor> editor(processor.createEditor());

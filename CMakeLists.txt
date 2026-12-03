@@ -313,6 +313,19 @@ juce_add_binary_data(SkellyTuneRunes HEADER_NAME SkellyTuneRunes.h
     NAMESPACE SkellyTuneRunes SOURCES Assets/rune_atlas.png)
 target_link_libraries(HumHouseVocalTune PRIVATE SkellyTuneRunes)
 
+# Blender is an offline authoring dependency, never a runtime dependency.
+option(SKELLYTUNE_REQUIRE_BLENDER_ASSETS "Require validated baked 3D artwork" OFF)
+if(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/Assets/Blender/atlas.png")
+    juce_add_binary_data(SkellyTuneBlenderAssets HEADER_NAME SkellyTuneBlenderAssets.h
+        NAMESPACE SkellyTuneBlenderAssets SOURCES Assets/Blender/atlas.png)
+    target_link_libraries(HumHouseVocalTune PUBLIC SkellyTuneBlenderAssets)
+    target_compile_definitions(HumHouseVocalTune PUBLIC SKELLYTUNE_HAS_BLENDER_ASSETS=1)
+elseif(SKELLYTUNE_REQUIRE_BLENDER_ASSETS)
+    message(FATAL_ERROR "Required Blender atlas missing: run scripts/bake_skellytune.py and scripts/assemble_skellytune_atlas.py")
+else()
+    message(STATUS "Using existing vector artwork: offline Blender atlas not present")
+endif()
+
 target_link_libraries(HumHouseVocalTune
     PRIVATE
         juce::juce_audio_utils

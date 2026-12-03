@@ -74,8 +74,53 @@ jobs:
           if-no-files-found: warn
           retention-days: 30
 
+  blender-assets:
+    name: Bake original Blender 3D artwork
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/cache@v4
+        id: artwork-cache
+        with:
+          path: reports/blender
+          key: skellytune-blender-ubuntu24-v1-${{ hashFiles('scripts/bake_skellytune.py', 'scripts/assemble_skellytune_atlas.py') }}
+      - name: Install offline asset authoring tools on cache miss
+        if: steps.artwork-cache.outputs.cache-hit != 'true'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends blender python3-pil
+      - name: Bake and validate original 3D artwork
+        if: steps.artwork-cache.outputs.cache-hit != 'true'
+        run: |
+          blender --version
+          blender -b -t 4 --python-exit-code 1 --python scripts/bake_skellytune.py -- reports/blender
+          /usr/bin/python3 scripts/assemble_skellytune_atlas.py reports/blender
+      - name: Upload validated atlas
+        uses: actions/upload-artifact@v6
+        with:
+          name: SkellyTune-Blender-atlas
+          path: reports/blender/atlas.png
+          if-no-files-found: error
+      - name: Upload editable Blender scenes and render evidence
+        uses: actions/upload-artifact@v6
+        with:
+          name: SkellyTune-Blender-scenes
+          path: |
+            reports/blender/*.blend
+            reports/blender/atlas.json
+            reports/blender/body_*.png
+            reports/blender/head_*.png
+            reports/blender/orb.png
+            reports/blender/knob.png
+          if-no-files-found: error
+          retention-days: 30
+
   build:
     name: Windows x64 VST3
+    needs: [blender-assets]
     runs-on: windows-2022
     timeout-minutes: 60
     permissions:
@@ -98,8 +143,14 @@ jobs:
         if: github.event_name == 'release'
         run: exit 1
 
+      - name: Download validated Blender artwork
+        uses: actions/download-artifact@v4
+        with:
+          name: SkellyTune-Blender-atlas
+          path: Assets/Blender
+
       - name: Configure Windows x64
-        run: cmake -S . -B build -A x64
+        run: cmake -S . -B build -A x64 -DSKELLYTUNE_REQUIRE_BLENDER_ASSETS=ON
 
       - name: Build VST3 target only
         run: cmake --build build --config Release --target HumHouseVocalTune_VST3 --parallel 2

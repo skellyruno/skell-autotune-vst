@@ -754,6 +754,22 @@ void HumHouseVocalTuneEditor::paint(juce::Graphics &g) {
 
 void HumHouseVocalTuneEditor::paintOverChildren(juce::Graphics &g) {
   g.addTransform(juce::AffineTransform::scale(scaleFactor()));
+  // Tinted front window over the two rune banks; no overlay on the
+  // recessed Formant knob, A4 buttons, numeric values, or text labels.
+  for (const auto bounds : {juce::Rectangle<float>(50,408,240,24),
+                             juce::Rectangle<float>(410,408,221,24)}) {
+    juce::Graphics::ScopedSaveState glass(g);
+    g.reduceClipRegion(bounds.toNearestInt());
+    juce::ColourGradient tint(juce::Colour(0xff0c2015).withAlpha(.17f),
+      bounds.getX(),bounds.getY(),juce::Colours::black.withAlpha(.08f),
+      bounds.getX(),bounds.getBottom(),false);
+    g.setGradientFill(tint);
+    g.fillRect(bounds);
+    g.setColour(juce::Colours::white.withAlpha(.10f));
+    g.drawHorizontalLine(408,bounds.getX()+1,bounds.getRight()-1);
+    g.setColour(juce::Colours::black.withAlpha(.42f));
+    g.drawHorizontalLine(431,bounds.getX(),bounds.getRight());
+  }
   if (displayDetectedMidi >= 0 && enableBtn.getToggleState()) {
     const auto bounds =
         noteButtons[static_cast<size_t>(displayDetectedMidi % 12)]

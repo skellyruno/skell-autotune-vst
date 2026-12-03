@@ -1,6 +1,7 @@
 #pragma once
 #include <JuceHeader.h>
 #include "SkeletonMotion.h"
+#include "BlenderArtwork.h"
 #include <cmath>
 #include <array>
 
@@ -34,6 +35,8 @@ class SkeletonOrb : public juce::Component {
             cachedLow = metalLow;
         }
         g.drawImage(shell, juce::Rectangle<float>(0, 0, 280, 280));
+        const bool baked = skellytune::visual::available();
+        if (baked) g.drawImage(skellytune::visual::tile(18), juce::Rectangle<float>(0,0,280,280));
         if (bypassed) {
             g.setColour(juce::Colour(0xff070a08));
             g.fillEllipse(17, 17, 246, 246);
@@ -47,7 +50,7 @@ class SkeletonOrb : public juce::Component {
             // Rotate longitude on a tilted sphere, leaving the rim and reflection fixed.
             const float rotation = reducedMotion ? 0.f : static_cast<float>(sweepPhase);
             const float tilt = -.22f;
-            for (int meridian = 0; meridian < 10; ++meridian) {
+            for (int meridian = 0; meridian < (baked ? 0 : 10); ++meridian) {
                 const float longitude = rotation + meridian * juce::MathConstants<float>::twoPi / 10;
                 const float depth = std::cos(longitude);
                 if (depth <= 0) continue;
@@ -172,6 +175,34 @@ class SkeletonOrb : public juce::Component {
             g.addTransform(juce::AffineTransform::rotation(
                 static_cast<float>(std::sin(phase) * .065 * movement), 140, 150).translated(0,
                     static_cast<float>(std::sin(phase * .5) * 5 * movement)));
+            if (baked && figure.update(humanize)) {
+                const auto frame=juce::Rectangle<float>(0,0,280,280);
+                const auto pose=skellytune::motion::headPose(activity,motionLevel,phase,reducedMotion);
+                // Soft electrical spill; restricted to the figure's own alpha mask.
+                const float spill=reducedMotion ? 0.f : .085f*activity*intensity;
+                g.drawImage(figure.body,frame);
+                if (spill>.003f) {
+                    g.setColour(accent.withAlpha(juce::jlimit(0.f,.12f,spill)));
+                    g.drawImage(figure.body,frame,juce::RectanglePlacement::stretchToFit,true);
+                }
+                // A shaded neck connector remains attached while the head bounces.
+                const float h=juce::jlimit(0.f,1.f,humanize);
+                const float hx=140.f+pose.x*(1.f-.18f*h);
+                const float hy=78.f+pose.y*(1.f-.24f*h);
+                const auto neck=juce::Colour(0xffb7b6a0).interpolatedWith(juce::Colour(0xff886446),h);
+                g.setColour(neck.darker(.65f));
+                g.drawLine(hx,hy,140,89,2.5f+6.0f*h);
+                g.setColour(neck.withAlpha(.82f));
+                g.drawLine(hx-.6f,hy,139.4f,89,1.2f+3.7f*h);
+                juce::Graphics::ScopedSaveState headTransform(g);
+                g.addTransform(juce::AffineTransform::rotation(pose.angle*(1.f-.18f*h),140,70)
+                    .translated(pose.x*(1.f-.18f*h),pose.y*(1.f-.24f*h)));
+                g.drawImage(figure.head,frame);
+                if (spill>.003f) {
+                    g.setColour(accent.withAlpha(juce::jlimit(0.f,.12f,spill)));
+                    g.drawImage(figure.head,frame,juce::RectanglePlacement::stretchToFit,true);
+                }
+            } else {
             const auto boneColour = juce::Colour(0xffdbe8cc)
                                         .interpolatedWith(accent, .25f)
                                         .withAlpha(bypassed ? .3f : .85f + .15f * activity);
@@ -427,6 +458,7 @@ class SkeletonOrb : public juce::Component {
             bone(108 - kick, 237 - kick, 125 - kick, 237 - .6f * kick);
             bone(161, 231, 172, 237);
             bone(172, 237, 155, 237);
+            } // legacy vector fallback for offline development
         }
         // Front-surface reflection above the character.
         {
@@ -436,7 +468,7 @@ class SkeletonOrb : public juce::Component {
             g.reduceClipRegion(clip);
             // The old broad oval looked painted onto the glass. A tapered
             // upper specular crescent and a soft interior glint imply curvature.
-            juce::ColourGradient glint(juce::Colours::white.withAlpha(.13f), 66, 35,
+            juce::ColourGradient glint(juce::Colours::white.withAlpha(baked ? .07f : .13f), 66, 35,
                                         juce::Colours::white.withAlpha(0.0f), 126, 108, false);
             g.setGradientFill(glint);
             juce::Path reflection;
@@ -445,7 +477,7 @@ class SkeletonOrb : public juce::Component {
             g.fillPath(reflection);
             juce::Path crescent;
             crescent.addCentredArc(140, 140, 112, 112, 0, -1.12f, -.25f, true);
-            g.setColour(juce::Colours::white.withAlpha(.48f));
+            g.setColour(juce::Colours::white.withAlpha(baked ? .23f : .48f));
             g.strokePath(crescent, juce::PathStrokeType(2.5f,
                 juce::PathStrokeType::curved, juce::PathStrokeType::rounded));
             juce::Path innerReflection;
@@ -463,6 +495,7 @@ class SkeletonOrb : public juce::Component {
 
   private:
     juce::Image shell;
+    skellytune::visual::FigureFrames figure;
     juce::Colour cachedAccent, cachedHigh, cachedLow;
 
     void paintShell(juce::Graphics &g) {
