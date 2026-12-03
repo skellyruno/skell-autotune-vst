@@ -19,9 +19,15 @@
 static int runSmoke(int argc, char** argv)
 {
     juce::ScopedJuceInitialiser_GUI juceGui;
-    const auto emblem=juce::Drawable::createFromImageData(SkellyTuneRunes::skell_emblem_svg,
-        SkellyTuneRunes::skell_emblem_svgSize);
-    if (!emblem || emblem->getDrawableBounds().isEmpty()) return 52;
+    const auto emblem=juce::Drawable::createFromImageData(SkellyTuneRunes::skell_emblem_png,
+        SkellyTuneRunes::skell_emblem_pngSize);
+    const auto emblemPixels=juce::ImageCache::getFromMemory(
+        SkellyTuneRunes::skell_emblem_png,SkellyTuneRunes::skell_emblem_pngSize);
+    if (!emblem || emblem->getDrawableBounds().isEmpty() || !emblemPixels.isValid()
+        || emblemPixels.getWidth()!=220 || emblemPixels.getHeight()!=220
+        || emblemPixels.getPixelAt(0,0).getAlpha()!=0) {
+        std::cerr << "FAIL canonical Skell emblem asset\n"; return 52;
+    }
 #if defined(SKELLYTUNE_HAS_BLENDER_ASSETS)
     if (!skellytune::visual::available()) {
         std::cerr << "FAIL: embedded Blender atlas could not be decoded\n";

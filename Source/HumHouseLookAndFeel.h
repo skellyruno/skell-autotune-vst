@@ -29,7 +29,7 @@ public:
   float illumination = .6f, flare = 0, lightPhase = 0;
   HumHouseLookAndFeel() {
     emblem=juce::Drawable::createFromImageData(
-        SkellyTuneRunes::skell_emblem_svg,SkellyTuneRunes::skell_emblem_svgSize);
+        SkellyTuneRunes::skell_emblem_png,SkellyTuneRunes::skell_emblem_pngSize);
     setTheme(0);
   }
   void setScale(float value) { scale = juce::jmax(0.1f, value); }
@@ -327,7 +327,7 @@ public:
             button.getProperties().getWithDefault("themeEmblem", false))) {
       juce::Graphics::ScopedSaveState state(g);
       const auto bounds=button.getLocalBounds().toFloat();
-      // The source-accurate emblem is embedded as SVG, not the old
+      // The owner-confirmed skull-and-crossbones PNG is embedded verbatim, not the old
       // Skell Studio EXE skull or a regenerated approximation.
       if (emblem)
         emblem->drawWithin(g,bounds.reduced(1.5f*scale,1.5f*scale),
