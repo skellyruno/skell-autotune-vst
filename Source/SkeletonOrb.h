@@ -89,6 +89,21 @@ class SkeletonOrb : public juce::Component {
                 g.setColour(neon.withAlpha(depth * (.27f + .28f * activity)));
                 g.fillEllipse(sweepX - 2, sweepY - 2, 4, 4);
             }
+            // Interior back-plane and contact caustic: place the figure
+            // within the chamber, rather than on the glass surface.
+            juce::ColourGradient floorLight(accent.withAlpha(.17f), 140, 241,
+                accent.withAlpha(0.f), 211, 241, true);
+            g.setGradientFill(floorLight);
+            g.fillEllipse(65, 221, 150, 38);
+            juce::ColourGradient floorShadow(juce::Colours::black.withAlpha(.47f),140,241,
+                juce::Colours::black.withAlpha(0.f),183,241,true);
+            g.setGradientFill(floorShadow);
+            g.fillEllipse(94,232,92,17);
+            // Elliptical rear reflection, deliberately not a visible platform.
+            juce::Path rearCaustic;
+            rearCaustic.addCentredArc(140,239,70,9,0,1.25f,4.7f,true);
+            g.setColour(accent.withAlpha(.13f));
+            g.strokePath(rearCaustic,juce::PathStrokeType(1.1f));
             // Forked electrical channels: deterministic, nonperiodic spatial
             // offsets, tapered leaders, nested branches and a white-hot core.
             // Crossfade between seeded shapes instead of full-screen flashes.
@@ -480,6 +495,20 @@ class SkeletonOrb : public juce::Component {
             juce::Path clip;
             clip.addEllipse(18, 18, 244, 244);
             g.reduceClipRegion(clip);
+            // A radial Fresnel approximation, subtle absorption and layered
+            // reflections are composited *in front* of the animated figure.
+            juce::ColourGradient edgeAbsorption(juce::Colours::transparentBlack,140,140,
+                juce::Colours::black.withAlpha(.36f),262,140,true);
+            edgeAbsorption.addColour(.63,juce::Colours::transparentBlack);
+            edgeAbsorption.addColour(.86,juce::Colours::black.withAlpha(.075f));
+            g.setGradientFill(edgeAbsorption);
+            g.fillEllipse(18,18,244,244);
+            juce::ColourGradient fresnel(juce::Colours::transparentBlack,140,140,
+                accent.brighter(.5f).withAlpha(.19f),262,140,true);
+            fresnel.addColour(.78,juce::Colours::transparentBlack);
+            fresnel.addColour(.94,accent.withAlpha(.04f));
+            g.setGradientFill(fresnel);
+            g.fillEllipse(18,18,244,244);
             // The old broad oval looked painted onto the glass. A tapered
             // upper specular crescent and a soft interior glint imply curvature.
             juce::ColourGradient glint(juce::Colours::white.withAlpha(baked ? .07f : .13f), 66, 35,
@@ -502,6 +531,17 @@ class SkeletonOrb : public juce::Component {
             lowerRim.addCentredArc(140, 140, 118, 118, 0, 2.0f, 3.8f, true);
             g.setColour(accent.withAlpha(.22f + .12f * activity));
             g.strokePath(lowerRim, juce::PathStrokeType(2.0f));
+            // A second, thin inner optical boundary distinguishes the glass
+            // wall from its metal bezel. Keep highlights away from the face.
+            juce::Path opticalEdge;
+            opticalEdge.addCentredArc(140,140,119,119,0,-1.75f,-.75f,true);
+            opticalEdge.addCentredArc(140,140,119,119,0,1.22f,2.23f,true);
+            g.setColour(juce::Colour(0xffc7d9ce).withAlpha(.28f));
+            g.strokePath(opticalEdge,juce::PathStrokeType(1.15f));
+            juce::Path refractedEdge;
+            refractedEdge.addCentredArc(140,140,116,116,0,1.47f,2.37f,true);
+            g.setColour(accent.withAlpha(.22f));
+            g.strokePath(refractedEdge,juce::PathStrokeType(.85f));
         }
     }
 

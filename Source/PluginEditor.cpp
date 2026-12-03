@@ -276,7 +276,7 @@ HumHouseVocalTuneEditor::HumHouseVocalTuneEditor(HumHouseVocalTuneProcessor &p)
   setSize(476, 462);
 
   appearanceButton.setName("Cycle theme");
-  appearanceButton.setTooltip("Click the skull to cycle themes.");
+  appearanceButton.setTooltip("Skell Studio mark — click to cycle themes.");
   appearanceButton.getProperties().set("themeSkull", true);
   addAndMakeVisible(appearanceButton);
   appearanceButton.onClick = [this] {
@@ -655,8 +655,8 @@ void HumHouseVocalTuneEditor::paintBackdrop(juce::Graphics &g) {
     text("C" + juce::String(midi / 12 - 1), 29, static_cast<int>(y) - 5,
          20, 10, 8, p.textDim);
   }
-  text("ALLOWED NOTES", 30, 460, 300, 18, 11, p.bodyText.withAlpha(.9f), juce::Justification::centredLeft);
-  panel({24, 496, 652, 158}, p.bgDark, 8);
+  // The piano itself is the note selector; no redundant heading or wasted row.
+  panel({24, 446, 652, 208}, p.bgDark, 8);
 }
 
 void HumHouseVocalTuneEditor::paint(juce::Graphics &g) {
@@ -826,13 +826,13 @@ void HumHouseVocalTuneEditor::resized() {
   };
   for (int i = 0; i < 7; ++i)
     noteButtons[static_cast<size_t>(natural[i])].setBounds(
-        edge(i), juce::roundToInt(507 * scale), edge(i + 1) - edge(i) - 1,
-        juce::roundToInt(134 * scale));
+        edge(i), juce::roundToInt(455 * scale), edge(i + 1) - edge(i) - 1,
+        juce::roundToInt(190 * scale));
   for (int i = 0; i < 5; ++i) {
     auto &key = noteButtons[static_cast<size_t>(sharps[i])];
     key.setBounds(edge(positions[i] + 1) - juce::roundToInt(24 * scale),
-                  juce::roundToInt(507 * scale), juce::roundToInt(48 * scale),
-                  juce::roundToInt(88 * scale));
+                  juce::roundToInt(455 * scale), juce::roundToInt(48 * scale),
+                  juce::roundToInt(124 * scale));
     key.toFront(false);
   }
 }

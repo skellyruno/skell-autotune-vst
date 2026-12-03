@@ -182,21 +182,25 @@ def cut(obj, tool):
     bpy.data.objects.remove(tool,do_unlink=True)
 
 def skull():
-    cranium=ell("Cranium",140,52,18,13,16,bone,.045)
-    ell("Maxilla",140,64,11.8,8,6.8,bone,-.09)
+    cranium=ell("Cranium",140,51,17,14.3,16.8,bone,.045,segments=64,rings=40)
+    ell("Occipital vault",140,48,13.2,12.4,11.5,bone,.10,segments=40,rings=24)
+    ell("Maxilla",140,64,11.4,8.2,7.1,bone,-.09)
     # True concave sockets carved into the cranium, rather than black decals.
     for s in (-1,1):
-        tool=ell("Socket cutter",140+s*8,55,6.3,8,6.4,cavity,-.245)
+        tool=ell("Socket cutter",140+s*7.8,55.3,6.1,8.6,5.8,cavity,-.245,segments=40,rings=24)
         cut(cranium,tool)
         ell("Socket interior",140+s*8,55,5.8,3.2,5.7,cavity,-.105)
-        ell("Zygomatic arch",140+s*12,62,5.8,5.1,3.0,bone,-.07)
+        tube("Zygomatic arch",[(140+s*7,62,-.155),(140+s*13,61,-.09),(140+s*15,57,.07)],1.7,bone)
+        ell("Mastoid process",140+s*12.8,62.5,2.6,3.4,3.8,joint,.065)
         tube("Brow ridge",[(140+s*2.5,49,-.16),(140+s*8,47.5,-.20),(140+s*13,50,-.13)],1.4)
-    ell("Nasal recess",140,62,2.6,2,3.8,cavity,-.24)
+    ell("Nasal recess",140,62,2.3,2.3,3.6,cavity,-.25)
+    tube("Nasal bridge",[(140,57,-.19),(140,59,-.225),(140,61,-.24)],.9,bone)
     tube("Mandible",[(128,63,0),(129,73,-.04),(134,77,-.12),(146,77,-.12),(151,73,-.04),(152,63,0)],2.5,joint)
     for row,y in ((0,69.3),(1,73.0)):
-        for i in range(8):
-            x=132+i*2.25
-            ell("Individual tooth",x,y,1.04,1.7,1.6 if row==0 else 1.3,tooth,-.23+.012*abs(i-3.5))
+        for i in range(10):
+            x=131.7+i*1.84
+            edge=abs(i-4.5)/4.5
+            ell("Individual tooth",x,y-.45*edge,.84+.08*edge,1.6,1.45 if row==0 else 1.15,tooth,-.245+.065*edge*edge)
     ell("Chin",140,77,7,4,2.4,bone,-.08)
 
 def fuse_skin(name, voxel):
@@ -232,12 +236,14 @@ def skeleton_body():
     for s in (-1,1):
         tube("Clavicle",[(140,89,-.1),(140+s*12,91,-.10),(140+s*26,96,0)],1.6)
         ell("Scapula",140+s*15,105,4.2,1.6,8.5,joint,.26)
-        for r in range(7):
-            y=96+r*6.2
-            reach=15+10*math.sin((r+1)*math.pi/9)
-            tube("Curved three-dimensional rib",[(140,y,.12),(140+s*reach*.65,y-1,.22),
-                (140+s*reach,y+3,0),(140+s*reach*.70,y+8,-.23),(140+s*3,y+9,-.25)],1.23 if r<5 else 1.0)
-        ell("Iliac crest",140+s*10,151,9.0,4,6.8,bone,.02)
+        for r in range(9):
+            y=94+r*4.95
+            reach=13+12*math.sin((r+1)*math.pi/11)
+            tip=3 if r<7 else 8+(r-7)*3
+            tube("Curved three-dimensional rib",[(140,y,.15),(140+s*reach*.62,y-1,.24),
+                (140+s*reach,y+2.5,.025),(140+s*reach*.76,y+6,-.225),(140+s*tip,y+7,-.26)],1.04 if r<6 else .85)
+        ell("Iliac crest",140+s*10,151,8.1,4.3,6.6,bone,.02)
+        tube("Iliac crest rim",[(140+s*5,145,.13),(140+s*13,144,.05),(140+s*17,149,-.05)],1.1,bone)
         tube("Pelvic arch",[(140+s*15,151,.02),(140+s*11,164,0),(140+s*5,166,-.08),(140,160,-.13)],1.9)
         ell("Hip joint",140+s*10,163,3.2,3.2,3.0,joint)
         shoulder=(140+s*26,97,0); elbow=(140+s*38,137,.025); wrist=(140+s*43,176,-.01)
@@ -248,9 +254,14 @@ def skeleton_body():
             longbone("Radius and ulna",(elbow[0]+offset,elbow[1],elbow[2]),(wrist[0]+offset,176,-.01),1.1)
         ell("Wrist joint",wrist[0],176.5,2.35,2.0,2.9,joint,-.01)
         ell("Carpals",wrist[0],179,3.5,2.0,3.1,bone,-.02)
-        for i in range(5):
-            x=wrist[0]+(i-2)*1.55
-            longbone("Finger", (x,180,-.02),(x+s*(i-2)*.5,188+(2-abs(i-2)),-.03),.70)
+        for i,(off,ln) in enumerate([(-2.7,6.5),(-.95,8.4),(.9,8),(2.7,5.8)]):
+            x=wrist[0]+s*off
+            longbone("Metacarpal",(wrist[0]+s*off*.65,178,-.02),(x,184,-.025),.61)
+            for seg in range(3):
+                a=seg/3; b=(seg+1)/3
+                longbone("Phalanx",(x+s*off*.18*a,184+ln*a,-.025-.022*a),(x+s*off*.18*b,184+ln*b,-.025-.022*b),.58-.08*seg)
+        longbone("Thumb metacarpal",(wrist[0]-s*1.9,179,-.03),(wrist[0]-s*3.8,182,-.05),.78)
+        longbone("Thumb phalanx",(wrist[0]-s*3.8,182,-.05),(wrist[0]-s*5.7,185.1,-.075),.57)
         hip=(140+s*10,164,0); knee=(140+s*14,197,.015); ankle=(140+s*18,231,0)
         longbone("Femur",hip,knee,2.55)
         ell("Knee joint",knee[0],197,2.7,2.7,2.8,joint,.015)
@@ -259,8 +270,10 @@ def skeleton_body():
         longbone("Fibula",(knee[0]+s*3,198,.02),(ankle[0]+s*1.4,230,.02),1.0)
         ell("Ankle joint",ankle[0],231.5,2.6,2.6,3.4,joint)
         ell("Tarsal bones",ankle[0]+s*2,234,5.8,3.6,3.0,bone,-.05)
-        for i in range(4):
-            longbone("Foot metatarsal",(ankle[0]+s*i,234,-.04),(ankle[0]+s*(i+4),238,-.06),.7)
+        for i in range(5):
+            x=ankle[0]+s*(1.1+i*1.65)
+            longbone("Foot metatarsal",(ankle[0]+s*(i*.88),234,-.04),(x,236.2,-.13),.64)
+            longbone("Toe phalanx",(x,236.2,-.13),(x+s*.65,239.8-i*.42,-.19),.48)
     tube("Sternum",[(140,93,-.24),(140,111,-.30),(140,130,-.25)],2.1)
     ell("Sacrum",140,153,4.8,4,8,bone,.10)
 

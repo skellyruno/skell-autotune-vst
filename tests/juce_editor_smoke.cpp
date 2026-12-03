@@ -217,8 +217,8 @@ int main(int argc, char** argv)
             || humanize->getY() != speed->getY()
             || humanizeNumber->getY() != speedNumber->getY()
             || !static_cast<bool>(formant->getProperties().getWithDefault("blackDial", false))
-            || std::abs(piano[0]->getHeight() - juce::roundToInt(134 * layoutScale)) > 1
-            || std::abs(piano[1]->getHeight() - juce::roundToInt(88 * layoutScale)) > 1) {
+            || std::abs(piano[0]->getHeight() - juce::roundToInt(190 * layoutScale)) > 1
+            || std::abs(piano[1]->getHeight() - juce::roundToInt(124 * layoutScale)) > 1) {
             std::cerr << "FAIL: globe, centered Formant, restored Humanize or piano geometry\n";
             return 33;
         }
@@ -239,7 +239,11 @@ int main(int argc, char** argv)
         }
         if (!piano[0] || !piano[1] || piano[0]->getHeight() <= 0
             || piano[1]->getHeight() <= 0
-            || piano[0]->getHeight() > juce::roundToInt(scene.height * .21f)
+            || piano[0]->getHeight() > juce::roundToInt(scene.height * .29f)
+            || std::abs(piano[0]->getY() - juce::roundToInt(455.f * layoutScale)) > 1
+            || piano[0]->getY() < formant->getBottom()
+            || piano[1]->getY() != piano[0]->getY()
+            || piano[11]->getRight() > juce::roundToInt(672.f * layoutScale)
             || piano[1]->getHeight() >= piano[0]->getHeight()
             || speedNumber->getHeight() <= speed->getHeight() / 6)
         {

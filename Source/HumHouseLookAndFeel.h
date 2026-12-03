@@ -1,4 +1,5 @@
 #pragma once
+#include <initializer_list>
 #include "BlenderArtwork.h"
 #include <JuceHeader.h>
 #include <cmath>
@@ -318,27 +319,34 @@ public:
       auto bounds = button.getLocalBounds().toFloat();
       g.addTransform(juce::AffineTransform::scale(bounds.getWidth() / 32,
                                                   bounds.getHeight() / 34));
-      juce::Path skull;
-      skull.startNewSubPath(5, 13);
-      skull.cubicTo(3, 0, 29, 0, 27, 13);
-      skull.lineTo(25, 20);
-      skull.lineTo(22, 22);
-      skull.lineTo(22, 29);
-      skull.lineTo(10, 29);
-      skull.lineTo(10, 22);
-      skull.lineTo(7, 20);
-      skull.closeSubPath();
-      g.setGradientFill(juce::ColourGradient(palette.accentBright, 6, 3,
-                                             palette.accentDim, 26, 30, false));
+      // Exact original Skell Studio geometric mark, 900-unit coordinate
+      // system from crates/os-app/src/icons.rs::logo (f7cf5dc). Native
+      // paths preserve the shared brand silhouette, not a generated logo.
+      auto polygon = [](std::initializer_list<juce::Point<float>> points) {
+        juce::Path path;
+        bool first = true;
+        for (const auto point : points) {
+          const auto p = juce::Point<float>(16.f + (point.x-450.f)/27.f,
+                                            17.f + (point.y-450.f)/27.f);
+          if (first) { path.startNewSubPath(p); first=false; }
+          else path.lineTo(p);
+        }
+        path.closeSubPath();
+        return path;
+      };
+      const auto skull = polygon({{245,95},{345,35},{560,35},{660,95},{757,240},
+          {748,440},{683,562},{617,611},{617,744},{554,796},{492,756},
+          {454,796},{403,756},{351,796},{287,747},{287,611},{219,560},
+          {152,438},{141,240}});
+      g.setColour(palette.accentBright);
       g.fillPath(skull);
-      g.setColour(palette.bgDark);
-      g.fillEllipse(8, 11, 6, 8);
-      g.fillEllipse(18, 11, 6, 8);
-      juce::Path nose;
-      nose.addTriangle(16, 17, 14, 22, 18, 22);
-      g.fillPath(nose);
-      for (float x : {12.0f, 16.0f, 20.0f})
-        g.drawLine(x, 25, x, 29, .9f);
+      g.setColour(juce::Colour(0xff0a100b));
+      g.fillPath(polygon({{223,319},{392,333},{361,464},{285,483},{216,425}}));
+      g.fillPath(polygon({{510,333},{680,319},{686,425},{617,483},{542,464}}));
+      g.fillPath(polygon({{450,476},{498,548},{402,548}}));
+      g.fillPath(polygon({{349,633},{369,633},{369,746},{349,764}}));
+      g.fillPath(polygon({{444,633},{464,633},{464,764},{444,769}}));
+      g.fillPath(polygon({{539,633},{559,633},{559,746},{539,746}}));
       if (button.isMouseOver()) {
         g.setColour(palette.accentBright);
         g.drawRoundedRectangle(1, 1, 30, 32, 5, 1);
