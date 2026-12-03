@@ -226,8 +226,12 @@ public:
         for(size_t i=v0;i<v1;++i){auto v=bind_[i];if(model.morph()&&i>=model.boneVertices&&!reduced&&std::isfinite(phase))v.p=expression(v.p,h,activity,static_cast<float>(phase));const auto q=deformSurface(v,t);vertices_[i]={q.p,shadeSurface(q.n,materials_[i],reduced?0.f:activity)};vertices_[i].p.x*=scale;vertices_[i].p.y*=scale;}
         std::fill(depth_.begin(),depth_.end(),std::numeric_limits<float>::infinity());std::fill(rgba.begin(),rgba.end(),0);
         for(size_t ti=t0;ti<t1;++ti){auto tri=model.tris[ti];auto a=vertices_[tri.a],b=vertices_[tri.b],c=vertices_[tri.c];float area=edge(a.p,b.p,c.p);if(std::abs(area)<.001f)continue;const float invArea=1.f/area;
-            const int x0=std::max(0,int(std::floor(std::min({a.p.x,b.p.x,c.p.x})))),x1=std::min(n_-1,int(std::ceil(std::max({a.p.x,b.p.x,c.p.x}))));
-            const int y0=std::max(0,int(std::floor(std::min({a.p.y,b.p.y,c.p.y})))),y1=std::min(n_-1,int(std::ceil(std::max({a.p.y,b.p.y,c.p.y}))));
+            // Only visit pixel centers inside the projected triangle bounds.
+            // The old floor/ceil bounds visited up to nine pixels for each
+            // sub-pixel triangle, even when none could possibly be covered.
+            const int x0=std::max(0,int(std::ceil(std::min({a.p.x,b.p.x,c.p.x})-.5f))),x1=std::min(n_-1,int(std::floor(std::max({a.p.x,b.p.x,c.p.x})-.5f)));
+            const int y0=std::max(0,int(std::ceil(std::min({a.p.y,b.p.y,c.p.y})-.5f))),y1=std::min(n_-1,int(std::floor(std::max({a.p.y,b.p.y,c.p.y})-.5f)));
+            if(x0>x1||y0>y1)continue;
             for(int y=y0;y<=y1;++y)for(int x=x0;x<=x1;++x){Vec p{x+.5f,y+.5f,0};float u=edge(b.p,c.p,p)*invArea,v=edge(c.p,a.p,p)*invArea,w=1-u-v;if(u<0||v<0||w<0)continue;
                 float z=u*a.p.z+v*b.p.z+w*c.p.z;int i=y*n_+x;if(z>=depth_[i])continue;depth_[i]=z;auto col=a.color*u+b.color*v+c.color*w;
                 auto byte=[](float linear){return std::uint8_t(std::clamp(std::sqrt(std::max(0.f,linear))*255.f,0.f,255.f)+.0f);};

@@ -407,6 +407,36 @@ int main(int argc, char** argv)
             : (amount == 0.5 ? "skellytune-humanize-50" : "skellytune-humanize-100");
         if (!capturePose(name, .94, false)) return 34;
     }
+#if defined(SKELLYTUNE_HAS_BLENDER_ASSETS)
+    // Native image regression: electrical spill must not leak its low
+    // opacity into the separate head sprite at full Humanize. Check both
+    // active and reduced-motion captures, with a forgiving skin-tone ratio.
+    const auto redQuartile = [](const juce::Image& img, int x0, int y0, int x1, int y1) {
+        std::vector<int> red;
+        for (int y=juce::roundToInt(y0*img.getHeight()/280.f);
+             y<juce::roundToInt(y1*img.getHeight()/280.f);++y)
+            for (int x=juce::roundToInt(x0*img.getWidth()/280.f);
+                 x<juce::roundToInt(x1*img.getWidth()/280.f);++x)
+                red.push_back(img.getPixelAt(x,y).getRed());
+        if(red.empty())return 0;
+        std::sort(red.begin(),red.end());
+        return red[(red.size()*3)/4];
+    };
+    for (bool still : {false,true}) {
+        skeleton->phase=.94;
+        skeleton->activity=.80f;
+        skeleton->reducedMotion=still;
+        const auto portrait=skeleton->createComponentSnapshot(skeleton->getLocalBounds(),true);
+        if (!portrait.isValid()) return 53;
+        const int face=redQuartile(portrait,129,48,151,72);
+        const int chest=redQuartile(portrait,132,100,148,120);
+        std::cout << "Full Humanize red quartile face/chest " << face << "/" << chest
+                  << " reduced=" << still << "\n";
+        if (face < 60 || chest < 60 || face < .55f*chest) return 54;
+        if (!capturePose(still ? "skellytune-humanize-100-still" : "skellytune-humanize-100-opacity", .94, still)) return 55;
+    }
+    skeleton->reducedMotion=false;
+#endif
 #if defined(SKELLYTUNE_HAS_3D_RIG)
     if (!skeleton->has3DRig()) return 47;
     skeleton->experimental3D=true;

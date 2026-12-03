@@ -3,19 +3,41 @@ import math
 import bpy
 from mathutils import Matrix
 
+def growth(h,end):
+    t=max(0.,min(1.,h/end))
+    return t*t*(3-2*t)
+
 def sculpt_head(h,c):
     P,ell,tube,finish=(c[k] for k in ('P','ell','tube','finish'))
     skin,hi,dark,iris,white=(c[k] for k in ('skin','skin_hi','skin_dark','iris','white'))
     original_objects=set(bpy.data.objects)
     if h<.92:c['skull']()
     if h<=0:return
-    f=h*h*(3-2*h);g=.30+.70*f
-    rings=[(35,1,.02,.025),(37,8,.17,.14),(41,13.7,.24,.23),(46,16.1,.27,.27),(50,16.2,.275,.29),(54,15.4,.24,.29),(58,14.5,.245,.275),(62,14.4,.27,.24),(66,13.4,.255,.20),(70,12.1,.245,.16),(74,9.4,.215,.11),(77,4.2,.14,.05),(78,.65,.04,.015)]
+    # The skin approaches its final size before the bones retreat fully.
+    f=growth(h,.875);g=.30+.70*f
+    retreat=growth(max(0.,h-.34),.54)
+    if retreat>0:
+        pivot=P(140,64,0)
+        shrink=Matrix.Translation(pivot) @ Matrix.Diagonal((1-.38*retreat,1-.48*retreat,1-.34*retreat,1)) @ Matrix.Translation(-pivot)
+        bpy.context.view_layer.update()
+        for obj in set(bpy.data.objects)-original_objects:
+            obj.matrix_world=shrink @ obj.matrix_world
+    rings=[(35,1,.02,.025),(37,8,.17,.14),(41,13.7,.24,.23),(46,16.1,.27,.27),(50,16.2,.275,.29),(54,15.4,.24,.29),(58,14.5,.245,.275),(62,14.4,.27,.24),(66,13.4,.255,.20),(70,12.1,.245,.16),(74,10.0,.225,.125),(76,7.4,.198,.085),(77.5,3.8,.135,.045),(78,.65,.04,.015)]
     def interp(y):
-        for a,b in zip(rings,rings[1:]):
-            if y<=b[0]:
-                t=max(0.,min(1.,(y-a[0])/(b[0]-a[0])))
-                return tuple(a[j]+(b[j]-a[j])*t for j in (1,2,3))
+        for i in range(len(rings)-1):
+            b,d=rings[i:i+2]
+            if y<=d[0]:
+                a,e=rings[max(0,i-1)],rings[min(len(rings)-1,i+2)]
+                t=max(0.,min(1.,(y-b[0])/(d[0]-b[0])))
+                # Monotone Hermite tangents avoid overshoot near the crown and chin.
+                def tangent(l,r):return 2*l*r/(l+r) if l*r>0 else 0.
+                span=d[0]-b[0];out=[]
+                for j in (1,2,3):
+                    delta=(d[j]-b[j])/span
+                    m0=tangent((b[j]-a[j])/max(1e-6,b[0]-a[0]),delta)
+                    m1=tangent(delta,(e[j]-d[j])/max(1e-6,e[0]-d[0]))
+                    out.append((2*t**3-3*t*t+1)*b[j]+(t**3-2*t*t+t)*span*m0+(-2*t**3+3*t*t)*d[j]+(t**3-t*t)*span*m1)
+                return tuple(out)
         return rings[-1][1:]
     def ga(x,y,cx,cy,sx,sy):return math.exp(-.5*((x-cx)/sx)**2-.5*((y-cy)/sy)**2)
     def relief(x,y):
@@ -48,9 +70,9 @@ def sculpt_head(h,c):
             ell('Almond eye aperture',px,py,3.10*g,.78*g,1.15*g,dark,pz)
             px,py,pz=pos(x,y,-.023)
             ell('Subtle sclera',px,py,2.42*g,.65*g,.74*g,white,pz);ell('Iris',px,py,.71*g,.64*g,.71*g,iris,pz-.014*g);ell('Pupil',px,py,.30*g,.40*g,.33*g,dark,pz-.025*g)
-            tube('Upper eyelid',[pos(x-3.25,55.4,-.025),pos(x,54.25,-.04),pos(x+3.25,55.4,-.025)],.55*g,hi)
-            tube('Lower eyelid',[pos(x-3.15,55.6,-.023),pos(x,56.35,-.037),pos(x+3.15,55.6,-.023)],.37*g,skin)
-            tube('Muted eyebrow',[pos(x-3.8,51.6,-.015),pos(x,50.9,-.017),pos(x+3.8,52,-.015)],.24*g,dark)
+            tube('Upper eyelid',[pos(x-3.25,55.4,-.025),pos(x,54.25,-.04),pos(x+3.25,55.4,-.025)],.43*g,skin)
+            tube('Lower eyelid',[pos(x-3.15,55.6,-.023),pos(x,56.35,-.037),pos(x+3.15,55.6,-.023)],.29*g,skin)
+            tube('Muted eyebrow',[pos(x-3.8,51.6,-.015),pos(x,50.9,-.017),pos(x+3.8,52,-.015)],.19*g,dark)
             px,py,pz=pos(s*1.3,65.8,-.006);ell('Nostril',px,py,.73*g,.47*g,.35*g,dark,pz)
             ex=140+s*15*g;ey=78+(58-78)*g
             ell('Auricle',ex,ey,2.5*g,2.1*g,4.5*g,skin,.012*g);ell('Concha',ex+s*.35*g,ey,1.15*g,.70*g,2.2*g,dark,-.035*g)
@@ -65,7 +87,7 @@ def sculpt_hand(s,f,c):
     ell,shaft,skin=(c[k] for k in ('ell','shaft','skin'));x=140+s*43
     ell('Thenar eminence',x-s*1.7,181,2.1*f,2.65*f,4.1*f,skin,-.055)
     for off,ln in [(-2.7,6.5),(-.95,8.4),(.9,8),(2.7,5.8)]:
-        shaft('Tapered finger',(x+s*off,184,-.025),(x+s*(off*1.22+.25),184+ln,-.047),[(0,1*f,1.05*f),(.20,1.04*f,.95*f),(.48,.84*f,.85*f),(.58,.86*f,.87*f),(.85,.67*f,.72*f),(1,.48*f,.55*f)],skin)
+        shaft('Tapered finger',(x+s*off,184,-.025),(x+s*(off*1.22+.25),184+ln,-.047),[(0,1.05*f,1.10*f),(.20,1.01*f,.96*f),(.48,.89*f,.88*f),(.58,.86*f,.84*f),(.85,.72*f,.73*f),(1,.52*f,.55*f)],skin)
     shaft('Opposable thumb',(x-s*2,178,-.035),(x-s*5.7,185.1,-.075),[(0,1.65*f,1.55*f),(.27,1.47*f,1.4*f),(.65,1.14*f,1.06*f),(1,.72*f,.76*f)],skin)
 
 def sculpt_foot(s,f,c):

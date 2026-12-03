@@ -201,6 +201,7 @@ class SkeletonOrb : public juce::Component {
             const auto rigImage=experimental3D && baked && rig3dArtwork.available()
                 ? rig3dArtwork.render(humanize,activity,phase,reducedMotion) : juce::Image{};
             if (rigImage.isValid()) {
+                g.setOpacity(1.f);
                 g.drawImage(rigImage, juce::Rectangle<float>(0,0,280,280));
                 last3DRendered=true;
             } else if (baked && figure.update(humanize)) {
@@ -209,8 +210,10 @@ class SkeletonOrb : public juce::Component {
                 // Soft electrical spill; restricted to the figure's own alpha mask.
                 const float spill=reducedMotion ? 0.f : .085f*activity*intensity;
                 const auto& articulated=figure.articulatedBody(activity,motionLevel,humanize,phase,reducedMotion);
+                g.setOpacity(1.f);
                 g.drawImage(articulated,frame);
                 if (spill>.003f) {
+                    juce::Graphics::ScopedSaveState glowState(g);
                     g.setColour(accent.withAlpha(juce::jlimit(0.f,.12f,spill)));
                     g.drawImage(articulated,frame,juce::RectanglePlacement::stretchToFit,true);
                 }
@@ -242,8 +245,13 @@ class SkeletonOrb : public juce::Component {
                 }
                 juce::Graphics::ScopedSaveState headTransform(g);
                 g.addTransform(headPose);
+                // Image opacity is part of the Graphics state. The previous
+                // body spill colour leaked into this draw when h >= .92,
+                // making the full-Humanize head almost transparent.
+                g.setOpacity(1.f);
                 g.drawImage(figure.head,frame);
                 if (spill>.003f) {
+                    juce::Graphics::ScopedSaveState glowState(g);
                     g.setColour(accent.withAlpha(juce::jlimit(0.f,.12f,spill)));
                     g.drawImage(figure.head,frame,juce::RectanglePlacement::stretchToFit,true);
                 }

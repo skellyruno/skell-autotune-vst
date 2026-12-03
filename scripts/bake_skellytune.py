@@ -7,9 +7,9 @@ import math
 import os
 import sys
 from pathlib import Path
-from mathutils import Vector
+from mathutils import Vector, Matrix
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from anatomy_sculpt import sculpt_head, sculpt_hand, sculpt_foot, sculpt_shoulder, sculpt_torso
+from anatomy_sculpt import sculpt_head, sculpt_hand, sculpt_foot, sculpt_shoulder, sculpt_torso, growth
 
 OUT = Path(sys.argv[sys.argv.index("--")+1]).resolve()
 OUT.mkdir(parents=True, exist_ok=True)
@@ -317,7 +317,7 @@ def swept_limb(name, rings, f):
     return obj
 
 def flesh_body(h):
-    f=h*h*(3-2*h)
+    f=growth(h,.875)
     if f<=0: return
     # Continuous rib-to-pelvis envelope with a narrower waist and a soft neck.
     sculpt_torso(f,globals())
@@ -338,7 +338,21 @@ def flesh_body(h):
     if h>=.375: fuse_skin("Continuous body sculpture",.0075)
 
 def body(h):
-    if h<.92: skeleton_body()
+    if h<.92:
+        before=set(bpy.data.objects)
+        skeleton_body()
+        # Late tissue growth surrounds the bone volume. Retract ribs about
+        # the chest axis and extremity surfaces in place, not a final-stage pop.
+        retreat=growth(max(0.,h-.50),.375)
+        if retreat>0:
+            bpy.context.view_layer.update()
+            for obj in set(bpy.data.objects)-before:
+                corners=[obj.matrix_world @ Vector(corner) for corner in obj.bound_box]
+                center=sum(corners,Vector())/8
+                chest=any(k in obj.name for k in ('rib','Sternum','Vertebra','Scapula','Clavicle','Cervical','Iliac','Pelvic','Sacrum'))
+                if chest:center.x=0
+                shrink=Matrix.Translation(center) @ Matrix.Diagonal((1-.45*retreat,1-.60*retreat,1-.13*retreat,1)) @ Matrix.Translation(-center)
+                obj.matrix_world=Matrix.Translation((0,.065*retreat,0)) @ shrink @ obj.matrix_world
     flesh_body(h)
 
 def render(name):
