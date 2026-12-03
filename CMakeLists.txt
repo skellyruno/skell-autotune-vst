@@ -311,8 +311,8 @@ target_compile_definitions(HumHouseVocalTune
 )
 
 juce_add_binary_data(SkellyTuneRunes HEADER_NAME SkellyTuneRunes.h
-    NAMESPACE SkellyTuneRunes SOURCES Assets/rune_atlas.png)
-target_link_libraries(HumHouseVocalTune PRIVATE SkellyTuneRunes)
+    NAMESPACE SkellyTuneRunes SOURCES Assets/rune_atlas.png Assets/skell_studio_icon.png)
+target_link_libraries(HumHouseVocalTune PUBLIC SkellyTuneRunes)
 
 # Blender is an offline authoring dependency, never a runtime dependency.
 option(SKELLYTUNE_REQUIRE_BLENDER_ASSETS "Require validated baked 3D artwork" OFF)

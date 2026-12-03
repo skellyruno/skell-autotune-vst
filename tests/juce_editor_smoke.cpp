@@ -15,6 +15,9 @@
 int main(int argc, char** argv)
 {
     juce::ScopedJuceInitialiser_GUI juceGui;
+    const auto studioIcon = juce::ImageCache::getFromMemory(SkellyTuneRunes::skell_studio_icon_png,
+        SkellyTuneRunes::skell_studio_icon_pngSize);
+    if (!studioIcon.isValid() || studioIcon.getWidth()!=64 || studioIcon.getHeight()!=64) return 52;
 #if defined(SKELLYTUNE_HAS_BLENDER_ASSETS)
     if (!skellytune::visual::available()) {
         std::cerr << "FAIL: embedded Blender atlas could not be decoded\n";
@@ -171,10 +174,10 @@ int main(int argc, char** argv)
 
     struct Scene { int width; int height; int theme; const char* name; };
     constexpr std::array<Scene, 4> scenes{{
-        {420, 408, 0, "small-theme0"},
-        {476, 462, 1, "default-theme1"},
-        {700, 680, 2, "design-theme2"},
-        {1050, 1020, 3, "large-theme3"}
+        {420, 384, 0, "small-theme0"},
+        {476, 435, 1, "default-theme1"},
+        {700, 640, 2, "design-theme2"},
+        {1050, 960, 3, "large-theme3"}
     }};
     std::array<juce::Colour, 4> sampledPanelMaterials{};
     for (const auto& scene : scenes)
@@ -217,8 +220,8 @@ int main(int argc, char** argv)
             || humanize->getY() != speed->getY()
             || humanizeNumber->getY() != speedNumber->getY()
             || !static_cast<bool>(formant->getProperties().getWithDefault("blackDial", false))
-            || std::abs(piano[0]->getHeight() - juce::roundToInt(190 * layoutScale)) > 1
-            || std::abs(piano[1]->getHeight() - juce::roundToInt(124 * layoutScale)) > 1) {
+            || std::abs(piano[0]->getHeight() - juce::roundToInt(150 * layoutScale)) > 1
+            || std::abs(piano[1]->getHeight() - juce::roundToInt(98 * layoutScale)) > 1) {
             std::cerr << "FAIL: globe, centered Formant, restored Humanize or piano geometry\n";
             return 33;
         }
@@ -239,7 +242,7 @@ int main(int argc, char** argv)
         }
         if (!piano[0] || !piano[1] || piano[0]->getHeight() <= 0
             || piano[1]->getHeight() <= 0
-            || piano[0]->getHeight() > juce::roundToInt(scene.height * .29f)
+            || piano[0]->getHeight() > juce::roundToInt(scene.height * .24f)
             || std::abs(piano[0]->getY() - juce::roundToInt(455.f * layoutScale)) > 1
             || piano[0]->getY() < formant->getBottom()
             || piano[1]->getY() != piano[0]->getY()
@@ -274,7 +277,7 @@ int main(int argc, char** argv)
 
         // The exterior is TRUE black across all four themes.
         const int bgX = juce::roundToInt(scene.width * 10.0 / 700.0);
-        const int bgY = juce::roundToInt(scene.height * 225.0 / 680.0);
+        const int bgY = juce::roundToInt(scene.height * 225.0 / 640.0);
         const auto outside = image.getPixelAt(bgX, bgY);
         if (outside.getARGB() != juce::Colours::black.getARGB())
         {
@@ -285,7 +288,7 @@ int main(int argc, char** argv)
         // Theme differentiation now belongs to near-black material panels,
         // not the shared exterior. Sample between the rotary and the orb.
         const int x = juce::roundToInt(scene.width * 202.0 / 700.0);
-        const int y = juce::roundToInt(scene.height * 160.0 / 680.0);
+        const int y = juce::roundToInt(scene.height * 160.0 / 640.0);
         const auto sample = image.getPixelAt(x, y);
         for (int earlier = 0; earlier < scene.theme; ++earlier)
             if (sample.getARGB() ==
@@ -327,14 +330,14 @@ int main(int argc, char** argv)
         std::cerr << "FAIL: could not select visual active-note theme\n";
         return 18;
     }
-    editor->setSize(700, 680);
+    editor->setSize(700, 640);
     skeleton->activity = .80f;
     skeleton->motionLevel = .75f;
     skeleton->phase = .31;
     skeleton->sweepPhase = .62;
     skeleton->reducedMotion = false;
     const auto active = editor->createComponentSnapshot(editor->getLocalBounds(), true);
-    if (!active.isValid() || active.getWidth() != 700 || active.getHeight() != 680)
+    if (!active.isValid() || active.getWidth() != 700 || active.getHeight() != 640)
     {
         std::cerr << "FAIL: active-note snapshot unavailable\n";
         return 19;
@@ -443,11 +446,11 @@ int main(int argc, char** argv)
     skeleton->experimental3D=false;
 #endif
     // Capture the combined most crowded state at minimum supported scale.
-    editor->setSize(420, 408);
+    editor->setSize(420, 384);
     humanize->setValue(1.0, juce::sendNotificationSync);
     formant->setValue(4.0, juce::sendNotificationSync);
     if (!capturePose("skellytune-small-humanize-formant", .94, false)) return 41;
-    editor->setSize(700, 680);
+    editor->setSize(700, 640);
     humanize->setValue(0.0, juce::sendNotificationSync);
     for (const double amount : {-4.0, 4.0}) {
         formant->setValue(amount, juce::sendNotificationSync);

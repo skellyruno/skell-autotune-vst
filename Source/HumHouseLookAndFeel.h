@@ -1,5 +1,5 @@
 #pragma once
-#include <initializer_list>
+#include "SkellyTuneRunes.h"
 #include "BlenderArtwork.h"
 #include <JuceHeader.h>
 #include <cmath>
@@ -319,34 +319,15 @@ public:
       auto bounds = button.getLocalBounds().toFloat();
       g.addTransform(juce::AffineTransform::scale(bounds.getWidth() / 32,
                                                   bounds.getHeight() / 34));
-      // Exact original Skell Studio geometric mark, 900-unit coordinate
-      // system from crates/os-app/src/icons.rs::logo (f7cf5dc). Native
-      // paths preserve the shared brand silhouette, not a generated logo.
-      auto polygon = [](std::initializer_list<juce::Point<float>> points) {
-        juce::Path path;
-        bool first = true;
-        for (const auto point : points) {
-          const auto p = juce::Point<float>(16.f + (point.x-450.f)/27.f,
-                                            17.f + (point.y-450.f)/27.f);
-          if (first) { path.startNewSubPath(p); first=false; }
-          else path.lineTo(p);
-        }
-        path.closeSubPath();
-        return path;
-      };
-      const auto skull = polygon({{245,95},{345,35},{560,35},{660,95},{757,240},
-          {748,440},{683,562},{617,611},{617,744},{554,796},{492,756},
-          {454,796},{403,756},{351,796},{287,747},{287,611},{219,560},
-          {152,438},{141,240}});
-      g.setColour(palette.accentBright);
-      g.fillPath(skull);
-      g.setColour(juce::Colour(0xff0a100b));
-      g.fillPath(polygon({{223,319},{392,333},{361,464},{285,483},{216,425}}));
-      g.fillPath(polygon({{510,333},{680,319},{686,425},{617,483},{542,464}}));
-      g.fillPath(polygon({{450,476},{498,548},{402,548}}));
-      g.fillPath(polygon({{349,633},{369,633},{369,746},{349,764}}));
-      g.fillPath(polygon({{444,633},{464,633},{464,764},{444,769}}));
-      g.fillPath(polygon({{539,633},{559,633},{559,746},{539,746}}));
+      // Actual unchanged 64px PNG resource from the verified Skell Studio
+      // Windows executable (0c98bd3). No hand-drawn surrogate or recolouring.
+      const auto icon=juce::ImageCache::getFromMemory(
+          SkellyTuneRunes::skell_studio_icon_png,
+          SkellyTuneRunes::skell_studio_icon_pngSize);
+      if (icon.isValid()) {
+        g.setImageResamplingQuality(juce::Graphics::highResamplingQuality);
+        g.drawImage(icon, juce::Rectangle<float>(-.75f,.25f,33.5f,33.5f));
+      }
       if (button.isMouseOver()) {
         g.setColour(palette.accentBright);
         g.drawRoundedRectangle(1, 1, 30, 32, 5, 1);
@@ -364,7 +345,7 @@ public:
     const float inset = down ? 2.0f * scale : 0.0f;
     auto face = b.withTrimmedTop(inset);
     juce::Colour top =
-        black ? juce::Colour(0xff3c4640) : juce::Colour(0xfff8f7f0);
+        black ? juce::Colour(0xff35403a) : juce::Colour(0xfff8f7f0);
     juce::Colour bottom =
         black ? juce::Colour(0xff101713) : juce::Colour(0xffd2d5cd);
     if (target && button.isEnabled()) {
@@ -376,6 +357,12 @@ public:
     g.setGradientFill(juce::ColourGradient(top, face.getX(), face.getY(),
                                            bottom, face.getX(),
                                            face.getBottom(), false));
+    g.fillRoundedRectangle(face, 3 * scale);
+    // A narrow side bevel and material falloff give keys depth at every scale.
+    juce::ColourGradient sideShade(juce::Colours::black.withAlpha(black ? .28f : .09f),
+        face.getX(), face.getY(), juce::Colours::transparentBlack,
+        face.getX()+face.getWidth()*.22f, face.getY(), false);
+    g.setGradientFill(sideShade);
     g.fillRoundedRectangle(face, 3 * scale);
     // A narrow lower lip and recessed edges give each key physical depth.
     g.setColour(black ? juce::Colour(0xff020704) : juce::Colour(0xffa4aea2));

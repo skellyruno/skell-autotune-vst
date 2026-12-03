@@ -80,6 +80,23 @@ for mat, scale, strength in ((bone,36,.16),(skin,42,.08),(skin_hi,42,.08)):
     mat.node_tree.links.new(noise.outputs["Fac"],bump.inputs["Height"])
     mat.node_tree.links.new(bump.outputs["Normal"],nodes.get("Principled BSDF").inputs["Normal"])
 
+# Stable object-space micro-pigment and roughness, not glossy plastic.
+for mat,base in ((skin,(.30,.145,.088)),(skin_hi,(.34,.17,.105))):
+    nodes=mat.node_tree.nodes;links=mat.node_tree.links;bsdf=nodes.get("Principled BSDF")
+    coords=nodes.new("ShaderNodeTexCoord");pigment=nodes.new("ShaderNodeTexNoise")
+    pigment.inputs["Scale"].default_value=18; pigment.inputs["Detail"].default_value=3
+    links.new(coords.outputs["Generated"],pigment.inputs["Vector"])
+    ramp=nodes.new("ShaderNodeValToRGB")
+    ramp.color_ramp.elements[0].position=.14; ramp.color_ramp.elements[0].color=(*tuple(v*.84 for v in base),1)
+    ramp.color_ramp.elements[1].position=.86; ramp.color_ramp.elements[1].color=(*tuple(v*1.13 for v in base),1)
+    links.new(pigment.outputs["Fac"],ramp.inputs["Fac"]);links.new(ramp.outputs["Color"],bsdf.inputs["Base Color"])
+    rough=nodes.new("ShaderNodeMapRange");rough.inputs["To Min"].default_value=.49;rough.inputs["To Max"].default_value=.68
+    links.new(pigment.outputs["Fac"],rough.inputs["Value"]);links.new(rough.outputs["Result"],bsdf.inputs["Roughness"])
+    scatter=bsdf.inputs.get("Subsurface Weight") or bsdf.inputs.get("Subsurface")
+    if scatter is not None:scatter.default_value=.075
+    if bsdf.inputs.get("Subsurface Radius") is not None:bsdf.inputs["Subsurface Radius"].default_value=(1,.45,.23)
+    if bsdf.inputs.get("Subsurface Scale") is not None:bsdf.inputs["Subsurface Scale"].default_value=.035
+
 def P(x,y,depth=0):
     return Vector(((x-140)/50,depth,(140-y)/50))
 

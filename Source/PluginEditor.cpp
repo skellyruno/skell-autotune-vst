@@ -269,14 +269,14 @@ HumHouseVocalTuneEditor::HumHouseVocalTuneEditor(HumHouseVocalTuneProcessor &p)
 
   // Readable at the design size, with proportional resizing.
   setResizable(true, true);
-  setResizeLimits(420, 408, 1050, 1020);
+  setResizeLimits(420, 384, 1050, 960);
   if (auto *c = getConstrainer())
     c->setFixedAspectRatio(static_cast<double>(kDesignW) /
                            static_cast<double>(kDesignH));
-  setSize(476, 462);
+  setSize(476, 435);
 
   appearanceButton.setName("Cycle theme");
-  appearanceButton.setTooltip("Skell Studio mark — click to cycle themes.");
+  appearanceButton.setTooltip("Skell Studio icon — click to cycle themes.");
   appearanceButton.getProperties().set("themeSkull", true);
   addAndMakeVisible(appearanceButton);
   appearanceButton.onClick = [this] {
@@ -594,7 +594,7 @@ void HumHouseVocalTuneEditor::paintBackdrop(juce::Graphics &g) {
   g.drawRoundedRectangle(1, 1, kDesignW - 2, kDesignH - 2, 12, 1);
   for (auto point :
        {juce::Point<float>(13, 13), juce::Point<float>(687, 13),
-        juce::Point<float>(13, 667), juce::Point<float>(687, 667)}) {
+        juce::Point<float>(13, kDesignH - 13), juce::Point<float>(687, kDesignH - 13)}) {
     juce::ColourGradient screw(p.metalHigh, point.x - 5, point.y - 5,
                                p.metalLow, point.x + 5, point.y + 5, false);
     g.setGradientFill(screw);
@@ -656,7 +656,7 @@ void HumHouseVocalTuneEditor::paintBackdrop(juce::Graphics &g) {
          20, 10, 8, p.textDim);
   }
   // The piano itself is the note selector; no redundant heading or wasted row.
-  panel({24, 446, 652, 208}, p.bgDark, 8);
+  panel({24, 446, 652, 168}, p.bgDark, 8);
 }
 
 void HumHouseVocalTuneEditor::paint(juce::Graphics &g) {
@@ -827,12 +827,12 @@ void HumHouseVocalTuneEditor::resized() {
   for (int i = 0; i < 7; ++i)
     noteButtons[static_cast<size_t>(natural[i])].setBounds(
         edge(i), juce::roundToInt(455 * scale), edge(i + 1) - edge(i) - 1,
-        juce::roundToInt(190 * scale));
+        juce::roundToInt(150 * scale));
   for (int i = 0; i < 5; ++i) {
     auto &key = noteButtons[static_cast<size_t>(sharps[i])];
     key.setBounds(edge(positions[i] + 1) - juce::roundToInt(24 * scale),
                   juce::roundToInt(455 * scale), juce::roundToInt(48 * scale),
-                  juce::roundToInt(124 * scale));
+                  juce::roundToInt(98 * scale));
     key.toFront(false);
   }
 }

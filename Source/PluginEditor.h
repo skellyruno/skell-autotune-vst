@@ -23,7 +23,7 @@ class HumHouseVocalTuneEditor : public juce::AudioProcessorEditor, private juce:
     void timerCallback() override;
 
     static constexpr int kDesignW = 700;
-    static constexpr int kDesignH = 680;
+    static constexpr int kDesignH = 640;
     float scaleFactor() const { return static_cast<float>(getWidth()) / static_cast<float>(kDesignW); }
 
     HumHouseVocalTuneProcessor &proc;
