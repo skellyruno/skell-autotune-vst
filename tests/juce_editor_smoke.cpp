@@ -3,6 +3,7 @@
 #include "PluginProcessor.h"
 #include "SkeletonOrb.h"
 #include "SkeletonMotion.h"
+#include "SkellyTuneRunes.h"
 #include <JuceHeader.h>
 #include <array>
 #include <cmath>
