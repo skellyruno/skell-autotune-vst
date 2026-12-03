@@ -119,8 +119,8 @@ def finish(obj, mat, name):
             p.use_smooth=True
     return obj
 
-def ell(name, x,y, rx,ry,rz, mat=bone, depth=0):
-    bpy.ops.mesh.primitive_uv_sphere_add(segments=24,ring_count=16,location=P(x,y,depth))
+def ell(name, x,y, rx,ry,rz, mat=bone, depth=0, segments=24, rings=16):
+    bpy.ops.mesh.primitive_uv_sphere_add(segments=segments,ring_count=rings,location=P(x,y,depth))
     obj=bpy.context.object
     obj.scale=(rx/50,ry/50,rz/50)
     return finish(obj,mat,name)
@@ -196,53 +196,88 @@ def skull():
             ell("Individual tooth",x,y,1.04,1.7,1.6 if row==0 else 1.3,tooth,-.23+.012*abs(i-3.5))
     ell("Chin",140,77,7,4,2.4,bone,-.08)
 
+def fuse_skin(name, voxel):
+    # Weld actual overlapping soft-tissue volumes into one closed surface.
+    # Apply subdivision before remeshing; preserve independently modeled eyes.
+    objects=[o for o in bpy.data.objects if o.type=="MESH" and not o.get("fused_skin",False) and
+        any(m in (skin,skin_hi) for m in o.data.materials)]
+    if not objects: return
+    bpy.ops.object.select_all(action="DESELECT")
+    for obj in objects:
+        obj.select_set(True)
+    bpy.context.view_layer.objects.active=objects[0]
+    bpy.ops.object.convert(target="MESH")
+    bpy.ops.object.transform_apply(location=False,rotation=False,scale=True)
+    bpy.ops.object.join()
+    obj=bpy.context.object
+    obj.data.remesh_voxel_size=voxel
+    bpy.ops.object.voxel_remesh()
+    obj.name=name; obj["fused_skin"]=True
+    obj.data.materials.clear(); obj.data.materials.append(skin)
+    mod=obj.modifiers.new("Continuous sculpt smoothing","SMOOTH")
+    mod.factor=.56; mod.iterations=5
+    for poly in obj.data.polygons: poly.use_smooth=True
+
 def head(h):
     if h < .92: skull()
     if h <= 0: return
-    # Solid staged facial geometry follows skull landmarks. No alpha overlay.
+    # Grow soft tissue from the original skull landmarks. The surface only
+    # reaches the facial bones near the later stages, rather than jumping.
     f=h*h*(3-2*h)
-    ell("Forehead",140,49,16.8+2*f,13.0+2*f,13.5,skin,.025)
-    ell("Facial mask",140,60,11.5+5*f,10+2*f,14+2*f,skin_hi,-.035)
-    ell("Jaw volume",140,72,10+3*f,8+2*f,7.6,skin,-.02)
-    for s in (-1,1):
-        ell("Cheek plane",140+s*9,63,4.4+2*f,5.1,6.0,skin_hi,-.14)
-        ell("Ear",140+s*(15+2.7*f),57,2.5,3.0,4.8,skin,-.005)
-        ell("Eye globe",140+s*7.6,55.5,3.7,2.3,2.15,white,-.265)
-        ell("Iris",140+s*7.6,55.5,1.35,1.3,1.35,iris,-.304)
-        tube("Upper eyelid",[(140+s*7.6-3.9,55.5,-.298),(140+s*7.6,53.5,-.31),(140+s*7.6+3.9,55.5,-.298)],.65,skin)
-    ell("Nasal bridge",140,61,2.3,4.0,5.0,skin_hi,-.25)
-    ell("Nose tip",140,65,3,2.8,2.4,skin_hi,-.32)
-    tube("Mouth",[(134.8,72,-.25),(140,72.5,-.285),(145.2,72,-.25)],.65,skin_dark)
-    ell("Lower lip",140,73.6,4.2,1.4,1.1,skin,-.25)
+    g=.23+.77*f
+    ell("Forehead",140,49,(16.8+2*f)*g,(13+3*f)*g,14.2*g,skin,.025)
+    ell("Facial mask",140,60,(11.5+5*f)*g,(10+4*f)*g,(14+2*f)*g,skin_hi,-.035)
+    ell("Jaw volume",140,72,(10+3*f)*g,(8+3*f)*g,8.4*g,skin,-.035)
+    for sign in (-1,1):
+        ell("Cheek plane",140+sign*9,63,(4.4+2*f)*g,6.2*g,7*g,skin_hi,-.14*f)
+        ell("Ear",140+sign*(15+2.7*f),57,2.7*g,3.1*g,4.8*g,skin,-.005)
+    ell("Nasal bridge",140,61,2.5*g,4.0*g,5.4*g,skin_hi,-.25*f)
+    ell("Nose tip",140,65,3*g,3*g,2.5*g,skin_hi,-.32*f)
+    ell("Lower lip",140,73.6,4.2*g,1.8*g,1.3*g,skin,-.25*f)
+    if h>=.5: fuse_skin("Continuous facial sculpture",.012)
+    if h>=.375:
+        e=.55+.45*f
+        for sign in (-1,1):
+            x=140+sign*7.6
+            ell("Eye globe",x,55.5,3.6*e,2.3*e,2.1*e,white,-.225-.04*f)
+            ell("Iris",x,55.5,1.15*e,1.1*e,1.15*e,iris,-.265-.04*f)
+            tube("Upper eyelid",[(x-3.9*e,55.5,-.265-.03*f),(x,53.5,-.28-.03*f),(x+3.9*e,55.5,-.265-.03*f)],.65*e,skin)
+        tube("Mouth",[(134.8,72,-.22*f),(140,72.5,-.29*f),(145.2,72,-.22*f)],.55*e,skin_dark)
 
 def skeleton_body():
-    for i in range(14):
-        ell("Vertebra",140,82+i*4.8,2.5,2.5,1.75,bone,.12)
+    for i in range(15):
+        ell("Vertebra",140,80+i*5.0,2.5,2.5,2.2,bone,.12)
+    tube("Cervical spine",[(140,78,.10),(140,87,.12),(140,93,.12)],1.6,joint)
     for s in (-1,1):
         tube("Clavicle",[(140,89,-.1),(140+s*12,91,-.10),(140+s*26,96,0)],1.6)
-        ell("Scapula",140+s*16,105,6,2.5,9,bone,.18)
+        ell("Scapula",140+s*15,105,4.2,1.6,8.5,joint,.26)
         for r in range(7):
             y=96+r*6.2
-            reach=18+6*math.sin((r+1)*math.pi/9)
-            tube("Curved three-dimensional rib",[(140,y,.12),(140+s*reach*.65,y-2,.20),
-                (140+s*reach,y+3,0),(140+s*reach*.72,y+7,-.23),(140+s*3,y+6,-.25)],1.15 if r<5 else .95)
+            reach=15+10*math.sin((r+1)*math.pi/9)
+            tube("Curved three-dimensional rib",[(140,y,.12),(140+s*reach*.65,y-1,.22),
+                (140+s*reach,y+3,0),(140+s*reach*.70,y+8,-.23),(140+s*3,y+9,-.25)],1.23 if r<5 else 1.0)
         ell("Iliac crest",140+s*10,151,9.0,4,6.8,bone,.02)
         tube("Pelvic arch",[(140+s*15,151,.02),(140+s*11,164,0),(140+s*5,166,-.08),(140,160,-.13)],1.9)
         ell("Hip joint",140+s*10,163,3.2,3.2,3.0,joint)
         shoulder=(140+s*26,97,0); elbow=(140+s*38,137,.025); wrist=(140+s*43,176,-.01)
+        ell("Shoulder ball",shoulder[0],97,2.65,2.6,2.8,joint)
         longbone("Humerus",shoulder,elbow,2.25)
+        ell("Elbow joint",elbow[0],137,2.3,2.3,2.5,joint,.025)
         for offset in (-1.4,1.4):
             longbone("Radius and ulna",(elbow[0]+offset,elbow[1],elbow[2]),(wrist[0]+offset,176,-.01),1.1)
-        ell("Carpals",wrist[0],179,3,2,2.4)
+        ell("Wrist joint",wrist[0],176.5,2.35,2.0,2.9,joint,-.01)
+        ell("Carpals",wrist[0],179,3.5,2.0,3.1,bone,-.02)
         for i in range(5):
             x=wrist[0]+(i-2)*1.55
             longbone("Finger", (x,180,-.02),(x+s*(i-2)*.5,188+(2-abs(i-2)),-.03),.70)
         hip=(140+s*10,164,0); knee=(140+s*14,197,.015); ankle=(140+s*18,231,0)
         longbone("Femur",hip,knee,2.55)
+        ell("Knee joint",knee[0],197,2.7,2.7,2.8,joint,.015)
         ell("Patella",knee[0],197,2.7,2.0,3.3,bone,-.07)
         longbone("Tibia",knee,ankle,1.9)
         longbone("Fibula",(knee[0]+s*3,198,.02),(ankle[0]+s*1.4,230,.02),1.0)
-        ell("Tarsal bones",ankle[0]+s*3,235,5.8,3.6,2.0,bone,-.05)
+        ell("Ankle joint",ankle[0],231.5,2.6,2.6,3.4,joint)
+        ell("Tarsal bones",ankle[0]+s*2,234,5.8,3.6,3.0,bone,-.05)
         for i in range(4):
             longbone("Foot metatarsal",(ankle[0]+s*i,234,-.04),(ankle[0]+s*(i+4),238,-.06),.7)
     tube("Sternum",[(140,93,-.24),(140,111,-.30),(140,130,-.25)],2.1)
@@ -258,15 +293,16 @@ def flesh_body(h):
             (1,r1*.40*f,r2*.44*f)],skin)
     # One continuous sculpted torso with neck, shoulders, waist and hips.
     shaft("Continuous torso",(140,85,.015),(140,170,.015),
-        [(0,5+3*f,5+3*f),(.10,15+10*f,7+6*f),
-         (.23,17+10*f,8+7*f),(.43,14+8*f,7+5*f),
-         (.65,10+8*f,6+4*f),(.82,15+5*f,8+4*f),(1,9+4*f,6+3*f)],skin)
+        [(0,2+6*f,2+6*f),(.10,3+23*f,3+14*f),
+         (.23,4+24*f,4+15*f),(.43,4+19*f,4+13*f),
+         (.65,3+15*f,3+11*f),(.82,4+16*f,4+12*f),(1,3+10*f,3+7*f)],skin)
     for s in (-1,1):
         ell("Pectoral muscle",140+s*11,104,10*f,5.5*f,8*f,skin_hi,-.18)
         ell("Deltoid",140+s*26,98,7*f,7*f,9*f,skin)
         muscle("Upper arm",(140+s*26,97,0),(140+s*38,137,.025),7.6,7)
         ell("Elbow",140+s*38,137,4.6*f,4.6*f,4.8*f,skin)
         muscle("Forearm",(140+s*38,137,.025),(140+s*43,176,-.01),5.8,5.6)
+        ell("Wrist tissue",140+s*43,176,3.8*f,3.3*f,5.8*f,skin)
         ell("Palm",140+s*43,181,4.5*f,2.8*f,6.5*f,skin)
         for i in range(5):
             x=140+s*43+(i-2)*1.55
@@ -275,8 +311,10 @@ def flesh_body(h):
         muscle("Thigh",(140+s*10,164,0),(140+s*14,197,.015),10,9)
         ell("Knee",140+s*14,197,4.8*f,4.9*f,5.4*f,skin)
         muscle("Calf",(140+s*14,197,.015),(140+s*18,231,0),6.5,6.5)
-        ell("Foot",140+s*21,235,8*f,5*f,3.8*f,skin)
-    ell("Neck base",140,86,6.4*f,6*f,6*f,skin)
+        ell("Ankle tissue",140+s*18,231,4.0*f,4.2*f,5.2*f,skin)
+        ell("Foot",140+s*21,234,8*f,5*f,4.4*f,skin)
+    ell("Neck base",140,84,6.4*f,6*f,8*f,skin)
+    if h>=.5: fuse_skin("Continuous body sculpture",.013)
 
 def body(h):
     if h<.92: skeleton_body()
@@ -300,8 +338,15 @@ for h,name in ((0,"skeleton"),(1,"humanized")):
     bpy.ops.wm.save_as_mainfile(filepath=str(OUT/(name+".blend")),compress=True)
 clear_geometry()
 # True 3D glass with internal dark chamber, physical rim and studio reflections.
-ell("Inner emerald chamber",140,140,112,112,112,inside)
-ell("Thick outer glass sphere",140,140,122,122,122,glass)
+# Strip lighting avoids three bright circular lamp reflections.
+key=bpy.data.objects["Broad studio key"]; key.data.shape="RECTANGLE"
+key.data.size=4.8; key.data.size_y=1.35; key.data.energy=320
+key.location=(-4,-4,5); look(key,(0,0,0))
+fill=bpy.data.objects["Cool fill"]; fill.data.shape="RECTANGLE"
+fill.data.size=.85; fill.data.size_y=4.8; fill.data.energy=65
+bpy.data.objects["Lower reflection"].data.energy=14
+ell("Inner emerald chamber",140,140,112,112,112,inside,segments=96,rings=64)
+ell("Thick outer glass sphere",140,140,122,122,122,glass,segments=128,rings=64)
 bpy.ops.mesh.primitive_torus_add(major_segments=96,minor_segments=16,
     location=P(140,140,-.02),rotation=(math.pi/2,0,0),major_radius=2.53,minor_radius=.07)
 finish(bpy.context.object,black,"Blackened mounting ring")
@@ -313,6 +358,8 @@ bpy.ops.wm.save_as_mainfile(filepath=str(OUT/"orb.blend"),compress=True)
 clear_geometry()
 # Smooth turned-metal dial, camera looking directly down the rotational axis.
 # Wide uninterrupted cap with a rounded bevel, no decorative lines or logos.
+key.data.energy=520; key.data.size=4.8; key.data.size_y=3.0
+fill.data.energy=115; fill.data.size=2.5; fill.data.size_y=4.8
 bpy.ops.mesh.primitive_cylinder_add(vertices=128,radius=2.38,depth=.32,
     location=(0,0,0),rotation=(math.pi/2,0,0))
 obj=finish(bpy.context.object,metal,"Turned metal dial cap")
