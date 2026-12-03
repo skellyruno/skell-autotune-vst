@@ -634,6 +634,21 @@ void HumHouseVocalTuneEditor::paintBackdrop(juce::Graphics &g) {
        juce::Justification::centredLeft);
 
   panel({24, 84, 652, 286}, p.surface, 12);
+  // Broad light falloff across the recessed metal face, not an exterior
+  // glow. Restrict the finish to the interior; retain true-black chassis.
+  {
+    juce::Graphics::ScopedSaveState surfaceState(g);
+    juce::Path inset;inset.addRoundedRectangle(26.f,86.f,648.f,282.f,10.f);
+    g.reduceClipRegion(inset);
+    juce::ColourGradient broadLight(p.metalHigh.withAlpha(.042f),350,102,
+        p.metalHigh.withAlpha(0.f),350,365,true);
+    g.setGradientFill(broadLight);g.fillPath(inset);
+    juce::ColourGradient falloff(juce::Colours::transparentBlack,350,175,
+        juce::Colours::black.withAlpha(.21f),350,368,false);
+    g.setGradientFill(falloff);g.fillPath(inset);
+    g.setColour(p.metalHigh.withAlpha(.065f));
+    g.drawRoundedRectangle(26.f,86.f,648.f,282.f,10.f,.75f);
+  }
   text("RETUNE", 36, 124, 160, 22, 16, p.bodyText);
   text("HUMANIZE", 504, 124, 160, 22, 16, p.bodyText);
   text("KEY", 386, 4, 52, 20, 11, p.bodyText, juce::Justification::centredLeft);

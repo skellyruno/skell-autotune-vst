@@ -79,10 +79,15 @@ inline bool warp(const std::uint8_t* src,int ss,std::uint8_t* dst,int ds,int n,c
         const Point a=pixel(m[ia]),b=pixel(m[ib]),c=pixel(m[ic]);
         const float area=cross(a,b,c); if(area<.001f) return false;
         ra=pixel(ra);rb=pixel(rb);rc=pixel(rc);
-        const int x0=std::max(0,static_cast<int>(std::floor(std::min({a.x,b.x,c.x}))));
-        const int x1=std::min(n-1,static_cast<int>(std::ceil(std::max({a.x,b.x,c.x}))));
-        const int y0=std::max(0,static_cast<int>(std::floor(std::min({a.y,b.y,c.y}))));
-        const int y1=std::min(n-1,static_cast<int>(std::ceil(std::max({a.y,b.y,c.y}))));
+        // Visit only sample centres within the triangle, including a
+        // conservative extension for the barycentric edge tolerance.
+        const float minX=std::min({a.x,b.x,c.x}),maxX=std::max({a.x,b.x,c.x});
+        const float minY=std::min({a.y,b.y,c.y}),maxY=std::max({a.y,b.y,c.y});
+        const float padX=.0002f*(maxX-minX)+.0001f,padY=.0002f*(maxY-minY)+.0001f;
+        const int x0=std::max(0,static_cast<int>(std::ceil(minX-padX)));
+        const int x1=std::min(n-1,static_cast<int>(std::floor(maxX+padX)));
+        const int y0=std::max(0,static_cast<int>(std::ceil(minY-padY)));
+        const int y1=std::min(n-1,static_cast<int>(std::floor(maxY+padY)));
         const float inv=1.f/area;
         for(int y=y0;y<=y1;++y) for(int x=x0;x<=x1;++x) {
             const Point q{static_cast<float>(x),static_cast<float>(y)};

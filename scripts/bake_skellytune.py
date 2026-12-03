@@ -409,9 +409,9 @@ key=bpy.data.objects["Broad studio key"]; key.data.shape="ELLIPSE"
 key.data.size=4.2; key.data.size_y=1.25; key.data.energy=210
 key.location=(-4,-4,6); look(key,(0,0,0))
 fill=bpy.data.objects["Cool fill"]; fill.data.shape="ELLIPSE"
-fill.data.size=.40; fill.data.size_y=5.1; fill.data.energy=42
+fill.data.size=.40; fill.data.size_y=5.1; fill.data.energy=32
 bpy.data.objects["Lower reflection"].data.energy=0
-bpy.data.objects["Emerald rim"].data.energy=235
+bpy.data.objects["Emerald rim"].data.energy=165
 glass.node_tree.nodes.get("Principled BSDF").inputs["Roughness"].default_value=.125
 ell("Inner emerald chamber",140,140,112,112,112,inside,segments=96,rings=64)
 shell=ell("Hollow optical glass wall",140,140,122,122,122,glass,segments=128,rings=96)
@@ -426,8 +426,20 @@ finish(bpy.context.object,black,"Blackened mounting ring")
 bpy.ops.mesh.primitive_torus_add(major_segments=96,minor_segments=16,
     location=P(140,140,-.04),rotation=(math.pi/2,0,0),major_radius=2.61,minor_radius=.038)
 finish(bpy.context.object,edge,"Thin nickel rim")
+# The hollow dielectric shell has many more noisy indirect paths than the
+# opaque artwork. Spend the extra offline samples only on this one tile.
+# The existing Linux CI build has no OIDN; high sampling must work there.
+previous_sampling=(scene.cycles.samples,scene.cycles.adaptive_threshold,
+    scene.cycles.adaptive_min_samples,scene.cycles.sample_clamp_indirect,scene.cycles.blur_glossy)
+scene.cycles.samples=512 if no_oidn else 128
+scene.cycles.adaptive_threshold=.009
+scene.cycles.adaptive_min_samples=64 if no_oidn else 32
+scene.cycles.sample_clamp_indirect=3.0
+scene.cycles.blur_glossy=.7
 render("orb")
 bpy.ops.wm.save_as_mainfile(filepath=str(OUT/"orb.blend"),compress=True)
+(scene.cycles.samples,scene.cycles.adaptive_threshold,
+    scene.cycles.adaptive_min_samples,scene.cycles.sample_clamp_indirect,scene.cycles.blur_glossy)=previous_sampling
 clear_geometry()
 # Smooth turned-metal dial, camera looking directly down the rotational axis.
 # Wide uninterrupted cap with a rounded bevel, no decorative lines or logos.

@@ -24,6 +24,7 @@ class SkeletonOrb : public juce::Component {
     bool experimental3D = false;
     bool last3DRendered = false;
     bool lastOpticsRendered = false;
+    unsigned glassCacheBuilds() const noexcept { return cacheBuildCount; }
     bool has3DRig() const { return rig3dArtwork.available(); }
     void paint(juce::Graphics &graphics) override {
         last3DRendered=false;
@@ -31,23 +32,35 @@ class SkeletonOrb : public juce::Component {
         juce::Graphics::ScopedSaveState saved(graphics);
         graphics.addTransform(juce::AffineTransform::scale(getWidth() / 280.0f, getHeight() / 280.0f));
         auto &g = graphics;
-        if (!shell.isValid() || cachedAccent != accent || cachedHigh != metalHigh || cachedLow != metalLow) {
-            const auto density = juce::jlimit(1.0f, 1.5f,
-                juce::Component::getApproximateScaleFactorForComponent(this));
-            shell = juce::Image(juce::Image::ARGB, juce::roundToInt(getWidth() * density),
-                                juce::roundToInt(getHeight() * density), true);
-            juce::Graphics shellGraphics(shell);
-            shellGraphics.addTransform(juce::AffineTransform::scale(shell.getWidth() / 280.0f,
-                                                                    shell.getHeight() / 280.0f));
-            paintShell(shellGraphics);
-            cachedAccent = accent;
-            cachedHigh = metalHigh;
-            cachedLow = metalLow;
+        const bool baked = skellytune::visual::available();
+        const auto density=juce::jlimit(1.0f,1.5f,
+            juce::Component::getApproximateScaleFactorForComponent(this));
+        const int rasterW=juce::jmax(1,juce::roundToInt(getWidth()*density));
+        const int rasterH=juce::jmax(1,juce::roundToInt(getHeight()*density));
+        if (!shell.isValid() || !front.isValid() || shell.getWidth()!=rasterW
+            || shell.getHeight()!=rasterH || cachedAccent!=accent
+            || cachedHigh!=metalHigh || cachedLow!=metalLow) {
+            shell=juce::Image(juce::Image::ARGB,rasterW,rasterH,true);
+            {
+                juce::Graphics sg(shell);
+                sg.addTransform(juce::AffineTransform::scale(rasterW/280.f,rasterH/280.f));
+                paintShell(sg);
+                if (baked) {
+                    sg.setOpacity(1.f);
+                    sg.drawImage(skellytune::visual::tile(18),juce::Rectangle<float>(0,0,280,280));
+                }
+            }
+            front=juce::Image(juce::Image::ARGB,rasterW,rasterH,true);
+            {
+                juce::Graphics fg(front);
+                fg.addTransform(juce::AffineTransform::scale(rasterW/280.f,rasterH/280.f));
+                paintFrontGlass(fg,baked);
+            }
+            cachedAccent=accent;cachedHigh=metalHigh;cachedLow=metalLow;
+            ++cacheBuildCount;
         }
         g.setOpacity(1.f);
-        g.drawImage(shell, juce::Rectangle<float>(0, 0, 280, 280));
-        const bool baked = skellytune::visual::available();
-        if (baked) g.drawImage(skellytune::visual::tile(18), juce::Rectangle<float>(0,0,280,280));
+        g.drawImage(shell,juce::Rectangle<float>(0,0,280,280));
         if (bypassed) {
             g.setColour(juce::Colour(0xff070a08));
             g.fillEllipse(17, 17, 246, 246);
@@ -530,8 +543,32 @@ class SkeletonOrb : public juce::Component {
             g.setOpacity(1.f);
             g.drawImage(lastOpticsRendered?refracted:interior,juce::Rectangle<float>(0,0,280,280));
         }
-        // Front-surface reflection above the character.
+        // Cached, premultiplied front optics: live rim illumination is
+        // still updated each frame. Static reflections are not rasterized
+        // repeatedly during idle or voice-driven animation.
+        g.setOpacity(1.f);
+        g.drawImage(front,juce::Rectangle<float>(0,0,280,280));
         {
+            juce::Graphics::ScopedSaveState state(g);
+            juce::Path clip;clip.addEllipse(18,18,244,244);g.reduceClipRegion(clip);
+            juce::Path lowerRim;
+            lowerRim.addCentredArc(140,140,118,118,0,2.0f,3.8f,true);
+            g.setColour(accent.withAlpha(.22f+.12f*activity));
+            g.strokePath(lowerRim,juce::PathStrokeType(2.f));
+        }
+    }
+
+    void resized() override { shell = {}; front = {}; }
+
+  private:
+    juce::Image shell,front;
+    unsigned cacheBuildCount=0;
+    juce::Image interior,refracted;
+    skellytune::visual::FigureFrames figure;
+    skellytune::visual::Rig3DArtwork rig3dArtwork;
+    juce::Colour cachedAccent, cachedHigh, cachedLow;
+
+    void paintFrontGlass(juce::Graphics &g,bool baked) {
             juce::Graphics::ScopedSaveState frontGlass(g);
             juce::Path clip;
             clip.addEllipse(18, 18, 244, 244);
@@ -568,10 +605,6 @@ class SkeletonOrb : public juce::Component {
             innerReflection.addCentredArc(140, 140, 105, 105, 0, .38f, 1.12f, true);
             g.setColour(accent.brighter(.35f).withAlpha(.16f));
             g.strokePath(innerReflection, juce::PathStrokeType(1.4f));
-            juce::Path lowerRim;
-            lowerRim.addCentredArc(140, 140, 118, 118, 0, 2.0f, 3.8f, true);
-            g.setColour(accent.withAlpha(.22f + .12f * activity));
-            g.strokePath(lowerRim, juce::PathStrokeType(2.0f));
             // A second, thin inner optical boundary distinguishes the glass
             // wall from its metal bezel. Keep highlights away from the face.
             juce::Path opticalEdge;
@@ -583,17 +616,7 @@ class SkeletonOrb : public juce::Component {
             refractedEdge.addCentredArc(140,140,116,116,0,1.47f,2.37f,true);
             g.setColour(accent.withAlpha(.22f));
             g.strokePath(refractedEdge,juce::PathStrokeType(.85f));
-        }
     }
-
-    void resized() override { shell = {}; }
-
-  private:
-    juce::Image shell;
-    juce::Image interior,refracted;
-    skellytune::visual::FigureFrames figure;
-    skellytune::visual::Rig3DArtwork rig3dArtwork;
-    juce::Colour cachedAccent, cachedHigh, cachedLow;
 
     void paintShell(juce::Graphics &g) {
         g.setColour(juce::Colours::black.withAlpha(.20f));

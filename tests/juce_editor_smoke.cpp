@@ -565,6 +565,23 @@ static int runSmoke(int argc, char** argv)
     }
     // Time actual native editor snapshots, including all compositing, with
     // identical phases for the approved renderer and experimental rig.
+    // Fixed optical layers must survive ordinary animation and rebuild
+    // on a real size change, without depending on a timer or DSP input.
+    skeleton->experimental3D=false;
+    const auto warmFrame=skeleton->createComponentSnapshot(skeleton->getLocalBounds(),true);
+    if(!warmFrame.isValid())return 66;
+    const auto beforeCache=skeleton->glassCacheBuilds();
+    skeleton->phase+=.31;
+    const auto activeFrame=skeleton->createComponentSnapshot(skeleton->getLocalBounds(),true);
+    if(!activeFrame.isValid() || skeleton->glassCacheBuilds()!=beforeCache) {
+        std::cerr<<"FAIL fixed glass rebuilt for animation\n";return 67;
+    }
+    editor->setSize(420,384);
+    const auto smallGlass=skeleton->createComponentSnapshot(skeleton->getLocalBounds(),true);
+    if(!smallGlass.isValid() || skeleton->glassCacheBuilds()<=beforeCache)return 68;
+    editor->setSize(700,640);
+    const auto restoredGlass=skeleton->createComponentSnapshot(skeleton->getLocalBounds(),true);
+    if(!restoredGlass.isValid())return 69;
     juce::String timing("renderer,humanize,p50_ms,p95_ms,max_ms\n");
     for(bool real3D : {false,true}) {
         skeleton->experimental3D=real3D;

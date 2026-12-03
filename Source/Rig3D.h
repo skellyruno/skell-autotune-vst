@@ -171,7 +171,7 @@ inline Material materialAt(const Vertex& v){
     const float pigment=.018f*std::sin(p.x*.69f+p.z*.44f)*std::sin(y*.87f-p.z*.29f)
         +.010f*std::sin(p.x*1.97f+y*2.1f)*std::sin(p.z*2.27f);
     const float blush=.065f*cheeks+.048f*nose+.05f*ears+.06f*lips;
-    const float cool=.11f*sockets;
+    const float cool=.045f*sockets; // exported pigments already carry orbital shading
     const Vec albedo{std::max(0.f,v.base.x*(1+pigment-cool*.64f)+blush),
         std::max(0.f,v.base.y*(1+pigment-cool)-blush*.10f),
         std::max(0.f,v.base.z*(1+pigment-cool*.38f)+blush*.08f)};
@@ -181,12 +181,15 @@ inline Vec shadeSurface(Vec n,const Material& m,float spill){
     static const Vec keyLight=norm({-.48f,-.68f,-.55f}),fillLight=norm({.68f,.13f,-.66f}),rimLight=norm({.52f,-.28f,.78f}),halfVector=norm(keyLight+Vec{0,0,-1});
     const float ndl=dot(n,keyLight),key=std::max(0.f,ndl),fill=std::max(0.f,dot(n,fillLight)),rim=std::max(0.f,dot(n,rimLight));
     const float hemi=.12f+.07f*(1.f-std::clamp(n.y,-1.f,1.f));
-    const float diffuse=hemi+.63f*key+.19f*fill;
+    // A broad frontal fill on flesh preserves readable facial planes at
+    // the tiny native size; leave the established bone lighting untouched.
+    const float frontal=std::max(0.f,-n.z);
+    const float diffuse=hemi+.63f*key+.19f*fill+(m.skin?.095f+.16f*frontal:0.f);
     const float nh=std::max(0.f,dot(n,halfVector)),nh2=nh*nh,nh4=nh2*nh2,nh8=nh4*nh4,nh16=nh8*nh8;
     // Two roughness lobes approximate skin's broad dielectric highlight and
     // narrower oil sheen without a costly pow() or a metallic plastic finish.
     const float spec=m.skin?(.032f*nh8+.025f*(1-m.roughness)*nh16*nh16):.075f*nh16*nh16;
-    const float scatter=m.skin?.075f*smooth(-.48f,.85f,ndl)*(1.f-.35f*key):0.f;
+    const float scatter=m.skin?.065f*smooth(-.48f,.85f,ndl)*(1.f-.35f*key):0.f;
     const float greenRim=.055f+std::clamp(spill,0.f,1.f)*.095f;
     return {m.albedo.x*diffuse+spec+scatter+.018f*rim,
         m.albedo.y*diffuse+spec*.87f+scatter*.27f+greenRim*rim,
