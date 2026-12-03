@@ -254,8 +254,8 @@ HumHouseVocalTuneEditor::HumHouseVocalTuneEditor(HumHouseVocalTuneProcessor &p)
     btn.setName("Piano key " + kNoteNames[i]);
     btn.setClickingTogglesState(true);
     btn.setToggleState(true, juce::dontSendNotification);
-    btn.setTooltip("Click to allow or block this note.\nLit keys are the notes "
-                   "the tuner can snap to.");
+    btn.setTooltip("Click to allow or block this note.\nDimmed keys are excluded; "
+                   "green indicators mark allowed notes.");
     // Tell the look-and-feel to draw this as a piano key (1 = white, 2 = black)
     btn.getProperties().set("pianoKey", isBlackKey(i) ? 2 : 1);
     addAndMakeVisible(btn);
@@ -276,8 +276,8 @@ HumHouseVocalTuneEditor::HumHouseVocalTuneEditor(HumHouseVocalTuneProcessor &p)
   setSize(476, 435);
 
   appearanceButton.setName("Cycle theme");
-  appearanceButton.setTooltip("Skell Studio icon — click to cycle themes.");
-  appearanceButton.getProperties().set("themeSkull", true);
+  appearanceButton.setTooltip("Skell emblem — click to cycle themes.");
+  appearanceButton.getProperties().set("themeEmblem", true);
   addAndMakeVisible(appearanceButton);
   appearanceButton.onClick = [this] {
     proc.setUiTheme((proc.getUiTheme() + 1) % 4);

@@ -22,7 +22,7 @@ def sculpt_head(h,c):
         bpy.context.view_layer.update()
         for obj in set(bpy.data.objects)-original_objects:
             obj.matrix_world=shrink @ obj.matrix_world
-    rings=[(35,1,.02,.025),(37,8,.17,.14),(41,13.7,.24,.23),(46,15.6,.27,.27),(50,15.8,.275,.29),(54,15.0,.24,.29),(58,14.5,.245,.275),(62,14.4,.27,.24),(66,13.4,.255,.20),(70,12.4,.245,.16),(74,10.2,.229,.125),(76,7.4,.198,.085),(77.5,3.8,.135,.045),(78,.65,.04,.015)]
+    rings=[(35,.05,.001,.001),(35.7,4.9,.105,.094),(37.7,9.5,.18,.16),(41,13.2,.23,.23),(46,15.1,.265,.27),(50,15.3,.273,.29),(54,14.7,.24,.29),(58,14.2,.245,.275),(62,14.0,.27,.24),(66,12.9,.255,.20),(70,12.1,.245,.16),(74,10.1,.239,.125),(76,7.6,.204,.085),(77.5,3.8,.135,.045),(78,.10,.009,.006)]
     def interp(y):
         for i in range(len(rings)-1):
             b,d=rings[i:i+2]
@@ -43,8 +43,8 @@ def sculpt_head(h,c):
     def relief(x,y):
         r=0.
         for s in (-1,1):
-            r+=.069*ga(x,y,s*7.5,55.2,3.1,2.5)-.034*ga(x,y,s*8,51.2,4,1.6)-.061*ga(x,y,s*10,61,3.7,2.8)+.032*ga(x,y,s*10.5,68,2.8,3.1)-.024*ga(x,y,s*2,64.9,1.1,1.45)
-        return r-.085*ga(x,y,0,59.1,1.65,4.3)-.145*ga(x,y,0,64,1.75,1.65)-.029*(ga(x,y,2.1,65,1.0,1.15)+ga(x,y,-2.1,65,1.0,1.15))-.031*ga(x,y,0,70.2,3.9,1.1)-.039*ga(x,y,0,72.3,3.4,1)+.025*ga(x,y,0,73.8,4.5,.75)+.020*ga(x,y,0,66.9,1.2,1.05)+.014*ga(x,y,0,69,0.55,1.25)+.014*ga(x,y,0,75.0,3.7,.95)+.025*(ga(x,y,5.2,69.7,1.3,3.0)+ga(x,y,-5.2,69.7,1.3,3.0))
+            r+=.069*ga(x,y,s*7.5,55.2,3.1,2.5)-.046*ga(x,y,s*8,51.1,4.2,1.9)-.074*ga(x,y,s*10,61,3.7,2.9)+.043*ga(x,y,s*10.5,68,2.8,3.6)-.024*ga(x,y,s*2,64.9,1.1,1.45)
+        return r-.085*ga(x,y,0,59.1,1.65,4.3)-.154*ga(x,y,0,64,1.75,1.65)-.029*(ga(x,y,2.1,65,1.0,1.15)+ga(x,y,-2.1,65,1.0,1.15))-.031*ga(x,y,0,70.2,3.9,1.1)-.039*ga(x,y,0,72.3,3.4,1)+.025*ga(x,y,0,73.8,4.5,.75)+.020*ga(x,y,0,66.9,1.2,1.05)+.014*ga(x,y,0,69,0.55,1.25)+.014*ga(x,y,0,75.0,3.7,.95)+.025*(ga(x,y,5.2,69.7,1.3,3.0)+ga(x,y,-5.2,69.7,1.3,3.0))
     def frontal(x,y):
         width,front,_=interp(y);co=math.sqrt(max(0.,1-(x/max(.01,width))**2))
         return -.005-front*co+relief(x,y)*co*co
@@ -83,20 +83,62 @@ def sculpt_head(h,c):
     bsdf=nodes.get('Principled BSDF');links.new(attr.outputs['Color'],bsdf.inputs['Base Color'])
     obj.data.materials.clear();obj.data.materials.append(facial)
     def pos(x,y,off=0):return (140+x*g,78+(y-78)*g,(frontal(x,y)+off)*g)
+    # Registered soft-tissue patches use the same facial coordinates as
+    # the underlying continuous face. Eyelids taper back into the brow
+    # and cheek instead of appearing as separate round tubes.
+    def patch(name, samples, mat):
+        width=len(samples[0]);vertices=[tuple(P(*pos(x,y,depth))) for row in samples for x,y,depth in row]
+        faces=[(j*width+i,(j+1)*width+i,(j+1)*width+i+1,j*width+i+1) for j in range(len(samples)-1) for i in range(width-1)]
+        mesh=bpy.data.meshes.new(name);mesh.from_pydata(vertices,[],faces);mesh.update()
+        bm=bmesh.new();bm.from_mesh(mesh)
+        if sum(face.normal.y for face in bm.faces)>0:bmesh.ops.reverse_faces(bm,faces=list(bm.faces))
+        bm.to_mesh(mesh);bm.free()
+        obj=bpy.data.objects.new(name,mesh);bpy.context.scene.collection.objects.link(obj);finish(obj,mat,name)
     if h>=.5:
         for s in (-1,1):
-            x=s*7.5;y=55.4;px,py,pz=pos(x,y,-.009)
-            ell('Almond eye aperture',px,py,3.10*g,.78*g,1.15*g,dark,pz)
-            px,py,pz=pos(x,y,-.023)
-            ell('Subtle sclera',px,py,2.42*g,.65*g,.74*g,white,pz);ell('Iris',px,py,.71*g,.64*g,.71*g,iris,pz-.014*g);ell('Pupil',px,py,.30*g,.40*g,.33*g,dark,pz-.025*g)
-            tube('Upper eyelid',[pos(x-3.25,55.4,-.025),pos(x,54.25,-.04),pos(x+3.25,55.4,-.025)],.43*g,skin)
-            tube('Lower eyelid',[pos(x-3.15,55.6,-.023),pos(x,56.35,-.037),pos(x+3.15,55.6,-.023)],.29*g,skin)
-            tube('Muted eyebrow',[pos(x-3.8,51.6,-.015),pos(x,50.9,-.017),pos(x+3.8,52,-.015)],.19*g,dark)
-            px,py,pz=pos(s*1.3,65.8,-.006);ell('Nostril',px,py,.73*g,.47*g,.35*g,dark,pz)
+            x=s*7.5;y=55.4;px,py,pz=pos(x,y,-.006)
+            ell('Orbital aperture',px,py,3.14*g,.54*g,1.07*g,dark,pz)
+            px,py,pz=pos(x,y,-.015)
+            ell('Recessed sclera',px,py,2.55*g,.47*g,.79*g,white,pz)
+            ell('Iris',px,py,.73*g,.48*g,.73*g,iris,pz-.010*g)
+            ell('Pupil',px,py,.30*g,.27*g,.33*g,dark,pz-.018*g)
+            for upper in (True,False):
+                rows=[]
+                for j in range(5):
+                    t=j/4;row=[]
+                    for i in range(33):
+                        u=2*i/32-1;arc=max(0,1-u*u)**.65
+                        dx=(3.15+.60*t)*u
+                        yy=y+(.16*s*u)+(-1 if upper else 1)*((.88 if upper else .66)+t*(1.40 if upper else 1.05))*arc
+                        depth=-(.023 if upper else .020)*(1-t)**2*arc+.001*t
+                        row.append((x+dx,yy,depth))
+                    rows.append(row)
+                patch('Upper orbital eyelid' if upper else 'Lower orbital eyelid',rows,skin)
+            # Fine crease is deliberately shallow and discontinuous at the canthi.
+            tube('Upper eyelid crease',[pos(x-2.7,54.35,-.014),pos(x,53.75,-.019),pos(x+2.7,54.4,-.014)],.075*g,dark)
+            tube('Muted eyebrow',[pos(x-3.8,51.7,-.009),pos(x,50.95,-.013),pos(x+3.8,52,-.009)],.11*g,dark)
+            px,py,pz=pos(s*1.4,65.65,-.004);ell('Nostril',px,py,.60*g,.34*g,.30*g,dark,pz)
             ex=140+s*15*g;ey=78+(58-78)*g
-            ell('Auricle',ex,ey,2.5*g,2.1*g,4.5*g,skin,.012*g);ell('Concha',ex+s*.35*g,ey,1.15*g,.70*g,2.2*g,dark,-.035*g)
-            tube('Helix',[(ex,ey-3.5*g,-.015*g),(ex+s*1.8*g,ey-1.7*g,-.028*g),(ex+s*1.8*g,ey+1.4*g,-.022*g),(ex,ey+3*g,-.012*g)],.42*g,hi)
-        tube('Cupid bow lip separation',[pos(-4.3,71.5,-.009),pos(-1.4,71,-.014),pos(0,71.4,-.015),pos(1.4,71,-.014),pos(4.3,71.5,-.009)],.20*g,dark)
+            ell('Auricle',ex-s*.25*g,ey,1.95*g,1.9*g,4.15*g,skin,.036*g);ell('Concha',ex+s*.12*g,ey,1.02*g,.46*g,1.90*g,dark,-.010*g)
+            tube('Helix',[(ex,ey-3.5*g,-.015*g),(ex+s*1.35*g,ey-1.7*g,-.005*g),(ex+s*1.35*g,ey+1.4*g,-.002*g),(ex,ey+3*g,-.012*g)],.32*g,skin)
+        # A narrow recessed lip separation with continuous upper/lower lip
+        # surfaces, tapering naturally into the corners of the mouth.
+        lip=skin.copy();lip.name='Subtle vermilion';lp=lip.node_tree.nodes.get('Principled BSDF')
+        for link in list(lp.inputs['Base Color'].links):lip.node_tree.links.remove(link)
+        lp.inputs['Base Color'].default_value=(.31,.128,.082,1);lip.diffuse_color=(.31,.128,.082,1)
+        def seam(x):return 71.45-.35*math.exp(-((abs(x)-1.25)/.85)**2)+.12*abs(x)/4.4
+        for upper in (True,False):
+            rows=[]
+            for j in range(5):
+                t=j/4;row=[]
+                for i in range(33):
+                    u=2*i/32-1;arc=max(0,1-u*u)**.75;x=4.4*u
+                    y=seam(x)+(-1 if upper else 1)*arc*(.10+t*(.72 if upper else .95))
+                    depth=-.010*arc*math.sin(math.pi*(.25+.75*t))+.002*t
+                    row.append((x,y,depth))
+                rows.append(row)
+            patch('Upper vermilion' if upper else 'Lower vermilion',rows,lip)
+        tube('Lip separation',[pos(x,seam(x),-.009*(1-abs(x)/4.4)) for x in (-4.4,-2.5,-1.25,0,1.25,2.5,4.4)],.065*g,dark)
     pivot=P(140,78,0);transform=Matrix.Translation(pivot) @ Matrix.Scale(1-.095*f,4) @ Matrix.Translation(-pivot)
     bpy.context.view_layer.update()
     for obj in list(bpy.data.objects):

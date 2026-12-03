@@ -314,23 +314,19 @@ public:
       return;
     }
     if (static_cast<bool>(
-            button.getProperties().getWithDefault("themeSkull", false))) {
+            button.getProperties().getWithDefault("themeEmblem", false))) {
       juce::Graphics::ScopedSaveState state(g);
-      auto bounds = button.getLocalBounds().toFloat();
-      g.addTransform(juce::AffineTransform::scale(bounds.getWidth() / 32,
-                                                  bounds.getHeight() / 34));
-      // Actual unchanged 64px PNG resource from the verified Skell Studio
-      // Windows executable (0c98bd3). No hand-drawn surrogate or recolouring.
-      const auto icon=juce::ImageCache::getFromMemory(
-          SkellyTuneRunes::skell_studio_icon_png,
-          SkellyTuneRunes::skell_studio_icon_pngSize);
-      if (icon.isValid()) {
-        g.setImageResamplingQuality(juce::Graphics::highResamplingQuality);
-        g.drawImage(icon, juce::Rectangle<float>(-.75f,.25f,33.5f,33.5f));
-      }
-      if (button.isMouseOver()) {
-        g.setColour(palette.accentBright);
-        g.drawRoundedRectangle(1, 1, 30, 32, 5, 1);
+      const auto bounds=button.getLocalBounds().toFloat();
+      // The source-accurate emblem is embedded as SVG, not the old
+      // Skell Studio EXE skull or a regenerated approximation.
+      static const auto emblem=juce::Drawable::createFromImageData(
+          SkellyTuneRunes::skell_emblem_svg,SkellyTuneRunes::skell_emblem_svgSize);
+      if (emblem)
+        emblem->drawWithin(g,bounds.reduced(2.5f*scale,2.f*scale),
+            juce::RectanglePlacement::centred,button.isEnabled()?1.f:.45f);
+      if (button.isMouseOver() || button.hasKeyboardFocus(true)) {
+        g.setColour(palette.accentBright.withAlpha(.75f));
+        g.drawRoundedRectangle(bounds.reduced(.8f*scale),4.f*scale,juce::jmax(.65f,scale));
       }
       return;
     }
@@ -348,7 +344,13 @@ public:
         black ? juce::Colour(0xff35403a) : juce::Colour(0xfff8f7f0);
     juce::Colour bottom =
         black ? juce::Colour(0xff101713) : juce::Colour(0xffd2d5cd);
-    if (target && button.isEnabled()) {
+    // Scale exclusions need to be immediately legible, not indicated
+    // only by a tiny grey dash. Preserve ivory/ebony distinction.
+    if (key!=0 && !allowed) {
+      top=top.interpolatedWith(juce::Colour(0xff26302a),black?.48f:.30f);
+      bottom=bottom.interpolatedWith(juce::Colour(0xff26302a),black?.35f:.35f);
+    }
+    if (target && button.isEnabled() && allowed) {
       top = top.interpolatedWith(palette.accentBright, .46f);
       bottom = bottom.interpolatedWith(palette.accent, .70f);
     }
@@ -373,15 +375,15 @@ public:
                face.getRight() - 3 * scale, face.getY() + 2 * scale, scale);
     g.setColour(juce::Colours::black.withAlpha(black ? .6f : .14f));
     g.drawRoundedRectangle(face.reduced(.5f * scale), 3 * scale, scale);
-    if (hover || button.hasKeyboardFocus(true)) {
+    if ((hover || button.hasKeyboardFocus(true)) && button.isEnabled()) {
       g.setColour(palette.accent.withAlpha(.85f));
       g.drawRoundedRectangle(face.reduced(scale), 3 * scale, 1.6f * scale);
     }
     if (key != 0) {
       const float y = face.getBottom() - 30 * scale;
       g.setColour(allowed ? (black ? palette.accentBright : palette.accentDim)
-                          : (black ? juce::Colour(0xff68796d)
-                                   : juce::Colour(0xff758574)));
+                          : (black ? juce::Colour(0xff737f77)
+                                   : juce::Colour(0xff59675d)));
       g.fillRoundedRectangle(face.getCentreX() - 7 * scale, y, 14 * scale,
                              3.2f * scale, 1.5f * scale);
     }

@@ -36,7 +36,7 @@ def build_and_export(out,body_objects,head_objects):
     out=Path(out);out.parent.mkdir(parents=True,exist_ok=True)
     # Extract evaluated geometry with baked world transforms. Decimate only
     # the runtime copy; the original high resolution sculpt remains in Blender.
-    deps=bpy.context.evaluated_depsgraph_get(); verts=[]; faces=[]; meshes=[]
+    deps=bpy.context.evaluated_depsgraph_get(); verts=[]; faces=[]; meshes=[]; pigmented_vertices=0
     arm=bpy.data.armatures.new('SkellyTune armature');rig=bpy.data.objects.new('SkellyTune 3D rig',arm);bpy.context.scene.collection.objects.link(rig)
     bpy.ops.object.select_all(action='DESELECT');rig.select_set(True);bpy.context.view_layer.objects.active=rig;bpy.ops.object.mode_set(mode='EDIT')
     for name,parent,a,b in BONES:
@@ -46,7 +46,7 @@ def build_and_export(out,body_objects,head_objects):
     for obj in sorted(body_objects|head_objects,key=lambda x:x.name):
         if obj.type not in ('MESH','CURVE'):continue
         is_head=obj in head_objects;ev=obj.evaluated_get(deps)
-        me=bpy.data.meshes.new_from_object(ev,depsgraph=deps);me.transform(obj.matrix_world);me.update()
+        me=bpy.data.meshes.new_from_object(ev,preserve_all_data_layers=True,depsgraph=deps);me.transform(obj.matrix_world);me.update()
         new=bpy.data.objects.new(obj.name+' rig mesh',me);bpy.context.scene.collection.objects.link(new)
         # Cap large fused meshes and retain smaller teeth/finger pieces.
         budget=4500 if 'body sculpture' in obj.name.lower() else 2500 if 'face surface' in obj.name.lower() else 110
@@ -55,6 +55,8 @@ def build_and_export(out,body_objects,head_objects):
             bpy.context.view_layer.objects.active=new;bpy.ops.object.modifier_apply(modifier=d.name)
         me=new.data;me.calc_loop_triangles();base=len(verts)
         mat=next((m for m in me.materials if m),None);rgb=tuple(mat.diffuse_color[:3]) if mat else (.6,.6,.6)
+        pigment=me.color_attributes.get('AnatomicalPigment')
+        if pigment is not None and pigment.domain!='POINT':pigment=None
         groups=[new.vertex_groups.new(name=b[0]) for b in BONES]
         for v in me.vertices:
             p=to_screen(v.co);n=(v.normal.x,-v.normal.z,v.normal.y)
@@ -62,7 +64,9 @@ def build_and_export(out,body_objects,head_objects):
             ids=[j for j,w in ws];ww=[w/total for j,w in ws]
             for j,w in zip(ids,ww):groups[j].add([v.index],w,'REPLACE')
             ids+=(4-len(ids))*[0];ww+=(4-len(ww))*[0.]
-            verts.append((*p,*n,*rgb,*ids,*ww))
+            color=tuple(pigment.data[v.index].color[:3]) if pigment is not None else rgb
+            if pigment is not None:pigmented_vertices+=1
+            verts.append((*p,*n,*color,*ids,*ww))
         for t in me.loop_triangles:faces.append(tuple(base+i for i in t.vertices))
         mod=new.modifiers.new('Live 3D skinning','ARMATURE');mod.object=rig;new.parent=rig;meshes.append(new)
     # Original geometry is retained in a hidden collection for editing.
@@ -85,4 +89,4 @@ def build_and_export(out,body_objects,head_objects):
     bpy.context.scene.frame_start=1;bpy.context.scene.frame_end=81;bpy.context.scene.frame_set(1)
     bpy.ops.wm.save_as_mainfile(filepath=str(out.with_suffix('.blend')),compress=True)
     print('RIG3D',out.name,len(BONES),len(verts),len(faces))
-    return {'bones':len(BONES),'vertices':len(verts),'triangles':len(faces)}
+    return {'bones':len(BONES),'vertices':len(verts),'triangles':len(faces),'pigmented_vertices':pigmented_vertices}

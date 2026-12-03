@@ -16,9 +16,9 @@
 int main(int argc, char** argv)
 {
     juce::ScopedJuceInitialiser_GUI juceGui;
-    const auto studioIcon = juce::ImageCache::getFromMemory(SkellyTuneRunes::skell_studio_icon_png,
-        SkellyTuneRunes::skell_studio_icon_pngSize);
-    if (!studioIcon.isValid() || studioIcon.getWidth()!=64 || studioIcon.getHeight()!=64) return 52;
+    const auto emblem=juce::Drawable::createFromImageData(SkellyTuneRunes::skell_emblem_svg,
+        SkellyTuneRunes::skell_emblem_svgSize);
+    if (!emblem || emblem->getDrawableBounds().isEmpty()) return 52;
 #if defined(SKELLYTUNE_HAS_BLENDER_ASSETS)
     if (!skellytune::visual::available()) {
         std::cerr << "FAIL: embedded Blender atlas could not be decoded\n";
@@ -117,6 +117,7 @@ int main(int argc, char** argv)
         return 3;
     }
 
+    if (!static_cast<bool>(cycleTheme->getProperties().getWithDefault("themeEmblem",false))) return 57;
     for (const auto* note : piano)
         if (!note)
         {
@@ -276,6 +277,23 @@ int main(int argc, char** argv)
             return 7;
         }
 
+        // Compare real component snapshots for allowed and blocked states
+        // at every supported size. Restore original state without touching
+        // APVTS or the scale selection.
+        for(int key : {0,1}) {
+            auto* button=piano[static_cast<size_t>(key)];
+            const bool saved=button->getToggleState();
+            button->setToggleState(true,juce::dontSendNotification);
+            const auto allowed=button->createComponentSnapshot(button->getLocalBounds(),true);
+            button->setToggleState(false,juce::dontSendNotification);
+            const auto blocked=button->createComponentSnapshot(button->getLocalBounds(),true);
+            button->setToggleState(saved,juce::dontSendNotification);
+            if(!allowed.isValid() || !blocked.isValid()) return 58;
+            const auto sample=[&](const juce::Image& im) {
+                return im.getPixelAt(im.getWidth()/2,im.getHeight()/3).getPerceivedBrightness();
+            };
+            if(sample(allowed)<=sample(blocked)+.015f) return 59;
+        }
         // The exterior is TRUE black across all four themes.
         const int bgX = juce::roundToInt(scene.width * 10.0 / 700.0);
         const int bgY = juce::roundToInt(scene.height * 225.0 / 640.0);

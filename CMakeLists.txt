@@ -312,7 +312,7 @@ target_compile_definitions(HumHouseVocalTune
 )
 
 juce_add_binary_data(SkellyTuneRunes HEADER_NAME SkellyTuneRunes.h
-    NAMESPACE SkellyTuneRunes SOURCES Assets/rune_atlas.png Assets/skell_studio_icon.png)
+    NAMESPACE SkellyTuneRunes SOURCES Assets/rune_atlas.png Assets/skell_emblem.svg)
 target_link_libraries(HumHouseVocalTune PUBLIC SkellyTuneRunes)
 
 # Blender is an offline authoring dependency, never a runtime dependency.
