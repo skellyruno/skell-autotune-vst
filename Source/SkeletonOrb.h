@@ -3,6 +3,8 @@
 #include "SkeletonMotion.h"
 #include "BlenderArtwork.h"
 #include "Rig3DArtwork.h"
+#include "OrbOptics.h"
+#include "OrbMotion.h"
 #include <cmath>
 #include <array>
 
@@ -21,9 +23,11 @@ class SkeletonOrb : public juce::Component {
     // Experimental renderer is opt-in; no parameter/state/layout changes.
     bool experimental3D = false;
     bool last3DRendered = false;
+    bool lastOpticsRendered = false;
     bool has3DRig() const { return rig3dArtwork.available(); }
     void paint(juce::Graphics &graphics) override {
         last3DRendered=false;
+        lastOpticsRendered=false;
         juce::Graphics::ScopedSaveState saved(graphics);
         graphics.addTransform(juce::AffineTransform::scale(getWidth() / 280.0f, getHeight() / 280.0f));
         auto &g = graphics;
@@ -40,6 +44,7 @@ class SkeletonOrb : public juce::Component {
             cachedHigh = metalHigh;
             cachedLow = metalLow;
         }
+        g.setOpacity(1.f);
         g.drawImage(shell, juce::Rectangle<float>(0, 0, 280, 280));
         const bool baked = skellytune::visual::available();
         if (baked) g.drawImage(skellytune::visual::tile(18), juce::Rectangle<float>(0,0,280,280));
@@ -48,8 +53,18 @@ class SkeletonOrb : public juce::Component {
             g.fillEllipse(17, 17, 246, 246);
             return;
         }
+        // Draw all moving interior elements into one premultiplied image.
+        // The same optical map then bends head, body, light and shadows
+        // together; fixed glass reflections and bezel remain outside it.
+        constexpr int opticalSize=384;
+        if (!interior.isValid())
+            interior=juce::Image(juce::Image::ARGB,opticalSize,opticalSize,true);
+        if (baked) interior.clear(interior.getBounds());
         {
+            juce::Graphics interiorGraphics(interior);
+            auto& g=baked ? interiorGraphics : graphics;
             juce::Graphics::ScopedSaveState clipped(g);
+            if (baked) g.addTransform(juce::AffineTransform::scale(opticalSize/280.f));
             juce::Path clip;
             clip.addEllipse(18, 18, 244, 244);
             g.reduceClipRegion(clip);
@@ -110,26 +125,15 @@ class SkeletonOrb : public juce::Component {
             const float current = reducedMotion ? 0.0f
                 : juce::jlimit(0.0f, 1.0f, activity * intensity);
             if (current > .10f) {
-                const float time = static_cast<float>(phase) * 1.5f;
-                const int frame = static_cast<int>(std::floor(time));
-                const float fraction = time - frame;
-                const float blend = fraction * fraction * (3.0f - 2.0f * fraction);
-                const int bolts = current > .72f ? 3 : (current > .37f ? 2 : 1);
-                for (int i = 0; i < bolts; ++i) {
+                for (int i = 0; i < 3; ++i) {
+                    const float visibility=skellytune::orbmotion::boltGain(i,current);
+                    if (visibility<=0) continue;
                     const auto from = i == 0 ? juce::Point<float>(54, 83)
                         : (i == 1 ? juce::Point<float>(218, 75) : juce::Point<float>(213, 173));
                     const auto to = i == 0 ? juce::Point<float>(84, 191)
                         : (i == 1 ? juce::Point<float>(192, 164) : juce::Point<float>(177, 239));
                     const auto jitter = [&](int n, int salt) {
-                        const auto seed = static_cast<unsigned>(n * 173 + i * 7919 + salt * 104729);
-                        auto mix = [](unsigned a) {
-                            a ^= a >> 16; a *= 0x7feb352du; a ^= a >> 15;
-                            a *= 0x846ca68bu; a ^= a >> 16;
-                            return static_cast<float>(a & 65535u) / 32767.5f - 1.0f;
-                        };
-                        const float a = mix(seed + static_cast<unsigned>(frame)*65537u);
-                        const float b = mix(seed + static_cast<unsigned>(frame+1)*65537u);
-                        return a + (b-a)*blend;
+                        return skellytune::orbmotion::jitter(phase,i,n,salt);
                     };
                     // Multi-scale midpoint displacement creates crooked,
                     // irregular electrical leaders, not a periodic zigzag.
@@ -148,7 +152,7 @@ class SkeletonOrb : public juce::Component {
                     juce::Path leader;
                     leader.startNewSubPath(nodes.front());
                     for (size_t n = 1; n < nodes.size(); ++n) leader.lineTo(nodes[n]);
-                    const float power = current * (.58f + .42f * std::abs(jitter(0, 3)));
+                    const float power = current * visibility * (.58f + .42f * std::abs(jitter(0, 3)));
                     const auto core = juce::Colour(0xffd9e6db).interpolatedWith(accent,.13f);
                     g.setColour(accent.withAlpha(.045f*power));
                     g.strokePath(leader, juce::PathStrokeType(5.0f));
@@ -513,6 +517,19 @@ class SkeletonOrb : public juce::Component {
             bone(172, 237, 155, 237);
             } // legacy vector fallback for offline development
         }
+        if (baked) {
+            if (!refracted.isValid())
+                refracted=juce::Image(juce::Image::ARGB,opticalSize,opticalSize,true);
+            static const skellytune::optics::Lens lens(opticalSize);
+            {
+                const juce::Image::BitmapData src(interior,juce::Image::BitmapData::readOnly);
+                juce::Image::BitmapData dst(refracted,juce::Image::BitmapData::writeOnly);
+                lastOpticsRendered=src.pixelStride==4 && dst.pixelStride==4
+                    && lens.apply(src.data,src.lineStride,dst.data,dst.lineStride);
+            }
+            g.setOpacity(1.f);
+            g.drawImage(lastOpticsRendered?refracted:interior,juce::Rectangle<float>(0,0,280,280));
+        }
         // Front-surface reflection above the character.
         {
             juce::Graphics::ScopedSaveState frontGlass(g);
@@ -573,6 +590,7 @@ class SkeletonOrb : public juce::Component {
 
   private:
     juce::Image shell;
+    juce::Image interior,refracted;
     skellytune::visual::FigureFrames figure;
     skellytune::visual::Rig3DArtwork rig3dArtwork;
     juce::Colour cachedAccent, cachedHigh, cachedLow;

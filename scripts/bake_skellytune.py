@@ -61,9 +61,23 @@ skin = material("Matte organic skin",(.30,.145,.088),.60)
 skin.node_tree.nodes.get("Principled BSDF").inputs.get("Subsurface Weight",skin.node_tree.nodes.get("Principled BSDF").inputs.get("Subsurface")).default_value = .065
 skin_hi = material("Soft facial planes",(.34,.17,.105),.57)
 skin_dark = material("Lips and recesses",(.095,.036,.023),.54)
+nail = material("Keratin nail",(.36,.215,.158),.48)
 iris = material("Muted iris",(.04,.085,.045),.27)
 white = material("Eye whites",(.26,.23,.18),.48)
 metal = material("Satin nickel",(.28,.31,.30),.24,.92)
+# Fine circular toolgrain on the actual metal cap. No visible decorative rings.
+def satin_toolgrain(mat):
+    nodes=mat.node_tree.nodes;links=mat.node_tree.links;bsdf=nodes.get('Principled BSDF')
+    coords=nodes.new('ShaderNodeTexCoord');wave=nodes.new('ShaderNodeTexWave')
+    wave.wave_type='RINGS';wave.rings_direction='Z';wave.inputs['Scale'].default_value=210
+    wave.inputs['Distortion'].default_value=0;links.new(coords.outputs['Generated'],wave.inputs['Vector'])
+    rough=nodes.new('ShaderNodeMapRange');rough.inputs['To Min'].default_value=.265;rough.inputs['To Max'].default_value=.295
+    links.new(wave.outputs['Fac'],rough.inputs['Value']);links.new(rough.outputs['Result'],bsdf.inputs['Roughness'])
+    bump=nodes.new('ShaderNodeBump');bump.inputs['Strength'].default_value=.075;bump.inputs['Distance'].default_value=.0011
+    links.new(wave.outputs['Fac'],bump.inputs['Height']);links.new(bump.outputs['Normal'],bsdf.inputs['Normal'])
+    anis=bsdf.inputs.get('Anisotropic IOR Level') or bsdf.inputs.get('Anisotropic')
+    if anis is not None:anis.default_value=.18
+satin_toolgrain(metal)
 edge = material("Machined bevel",(.44,.47,.45),.17,.95)
 black = material("Blackened steel",(.027,.032,.029),.31,.7)
 glass = material("Smoky emerald glass",(.04,.18,.068),.12,.05,.82)

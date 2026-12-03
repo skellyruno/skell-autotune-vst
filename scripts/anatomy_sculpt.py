@@ -22,7 +22,7 @@ def sculpt_head(h,c):
         bpy.context.view_layer.update()
         for obj in set(bpy.data.objects)-original_objects:
             obj.matrix_world=shrink @ obj.matrix_world
-    rings=[(35,1,.02,.025),(37,8,.17,.14),(41,13.7,.24,.23),(46,16.1,.27,.27),(50,16.2,.275,.29),(54,15.4,.24,.29),(58,14.5,.245,.275),(62,14.4,.27,.24),(66,13.4,.255,.20),(70,12.1,.245,.16),(74,10.0,.225,.125),(76,7.4,.198,.085),(77.5,3.8,.135,.045),(78,.65,.04,.015)]
+    rings=[(35,1,.02,.025),(37,8,.17,.14),(41,13.7,.24,.23),(46,15.6,.27,.27),(50,15.8,.275,.29),(54,15.0,.24,.29),(58,14.5,.245,.275),(62,14.4,.27,.24),(66,13.4,.255,.20),(70,12.4,.245,.16),(74,10.2,.229,.125),(76,7.4,.198,.085),(77.5,3.8,.135,.045),(78,.65,.04,.015)]
     def interp(y):
         for i in range(len(rings)-1):
             b,d=rings[i:i+2]
@@ -44,7 +44,7 @@ def sculpt_head(h,c):
         r=0.
         for s in (-1,1):
             r+=.069*ga(x,y,s*7.5,55.2,3.1,2.5)-.034*ga(x,y,s*8,51.2,4,1.6)-.061*ga(x,y,s*10,61,3.7,2.8)+.032*ga(x,y,s*10.5,68,2.8,3.1)-.024*ga(x,y,s*2,64.9,1.1,1.45)
-        return r-.078*ga(x,y,0,59.1,1.6,4.3)-.129*ga(x,y,0,64,1.85,1.75)-.031*ga(x,y,0,70.2,3.9,1.1)-.039*ga(x,y,0,72.3,3.4,1)+.025*ga(x,y,0,73.8,4.5,.75)+.020*ga(x,y,0,66.9,1.2,1.05)+.014*ga(x,y,0,69,0.55,1.25)+.014*ga(x,y,0,75.0,3.7,.95)+.025*(ga(x,y,5.2,69.7,1.3,3.0)+ga(x,y,-5.2,69.7,1.3,3.0))
+        return r-.085*ga(x,y,0,59.1,1.65,4.3)-.145*ga(x,y,0,64,1.75,1.65)-.029*(ga(x,y,2.1,65,1.0,1.15)+ga(x,y,-2.1,65,1.0,1.15))-.031*ga(x,y,0,70.2,3.9,1.1)-.039*ga(x,y,0,72.3,3.4,1)+.025*ga(x,y,0,73.8,4.5,.75)+.020*ga(x,y,0,66.9,1.2,1.05)+.014*ga(x,y,0,69,0.55,1.25)+.014*ga(x,y,0,75.0,3.7,.95)+.025*(ga(x,y,5.2,69.7,1.3,3.0)+ga(x,y,-5.2,69.7,1.3,3.0))
     def frontal(x,y):
         width,front,_=interp(y);co=math.sqrt(max(0.,1-(x/max(.01,width))**2))
         return -.005-front*co+relief(x,y)*co*co
@@ -63,6 +63,25 @@ def sculpt_head(h,c):
     obj=bpy.data.objects.new('Anatomical face surface',me);bpy.context.scene.collection.objects.link(obj);finish(obj,skin,'Anatomical face surface')
     import bmesh
     bm=bmesh.new();bm.from_mesh(me);bmesh.ops.recalc_face_normals(bm,faces=bm.faces);bm.to_mesh(me);bm.free()
+    # Anatomically localized pigmentation on the registered face mesh.
+    # Cooler sockets, warmer cheeks, lips and nasal tip are material detail,
+    # not painted symbols. Retain the base skin's roughness and SSS nodes.
+    facial=skin.copy();facial.name='Craniofacial skin pigment'
+    pigment=me.color_attributes.new(name='AnatomicalPigment',type='FLOAT_COLOR',domain='POINT')
+    for v in me.vertices:
+        x=v.co.x*50/g;y=78+(140-v.co.z*50-78)/g
+        front=max(0.,min(1.,-v.co.y/g/.12))
+        cheek=front*(ga(x,y,9,61,4,3.4)+ga(x,y,-9,61,4,3.4))
+        socket=front*(ga(x,y,7.5,55,3.4,2.4)+ga(x,y,-7.5,55,3.4,2.4))
+        nose=front*ga(x,y,0,64.7,2.1,2.3)
+        lip=front*ga(x,y,0,71.5,3.6,1.25)
+        mottling=.015*math.sin(x*2.1+y*.83)*math.sin(y*1.93)
+        pigment.data[v.index].color=(max(.05,.30+.05*cheek+.045*nose+.055*lip-.035*socket+mottling),
+            max(.025,.145-.016*cheek-.02*lip-.025*socket+mottling*.4),
+            max(.02,.088+.006*cheek+.012*lip-.006*socket+mottling*.3),1)
+    nodes=facial.node_tree.nodes;links=facial.node_tree.links;attr=nodes.new('ShaderNodeVertexColor');attr.layer_name=pigment.name
+    bsdf=nodes.get('Principled BSDF');links.new(attr.outputs['Color'],bsdf.inputs['Base Color'])
+    obj.data.materials.clear();obj.data.materials.append(facial)
     def pos(x,y,off=0):return (140+x*g,78+(y-78)*g,(frontal(x,y)+off)*g)
     if h>=.5:
         for s in (-1,1):
@@ -87,7 +106,10 @@ def sculpt_hand(s,f,c):
     ell,shaft,skin=(c[k] for k in ('ell','shaft','skin'));x=140+s*43
     ell('Thenar eminence',x-s*1.7,181,2.1*f,2.65*f,4.1*f,skin,-.055)
     for off,ln in [(-2.7,6.5),(-.95,8.4),(.9,8),(2.7,5.8)]:
-        shaft('Tapered finger',(x+s*off,184,-.025),(x+s*(off*1.22+.25),184+ln,-.047),[(0,1.05*f,1.10*f),(.20,1.01*f,.96*f),(.48,.89*f,.88*f),(.58,.86*f,.84*f),(.85,.72*f,.73*f),(1,.52*f,.55*f)],skin)
+        tip=x+s*(off*1.22+.25)
+        shaft('Tapered finger',(x+s*off,184,-.025),(tip,184+ln,-.047),[(0,1.05*f,1.10*f),(.20,.98*f,.96*f),(.42,.83*f,.83*f),(.54,.94*f,.87*f),(.72,.72*f,.72*f),(.85,.74*f,.72*f),(1,.52*f,.55*f)],skin)
+        # Distal nail is a small physical curved plate, not a dark line.
+        if f>.65:ell('Fingernail',tip,183.7+ln,.45*f,.14*f,.65*f,c['nail'],-.056-.009*f)
     shaft('Opposable thumb',(x-s*2,178,-.035),(x-s*5.7,185.1,-.075),[(0,1.65*f,1.55*f),(.27,1.47*f,1.4*f),(.65,1.14*f,1.06*f),(1,.72*f,.76*f)],skin)
 
 def sculpt_foot(s,f,c):
@@ -95,7 +117,9 @@ def sculpt_foot(s,f,c):
     ell('Calcaneal heel',x,234,3.6*f,4.5*f,3.1*f,skin,.03);ell('Instep',x+s*2.2,234.4,4.5*f,5.3*f,2.75*f,skin,-.05);ell('Forefoot',x+s*4.5,236.1,4*f,3.7*f,1.9*f,skin,-.125)
     for i in range(5):
         xx=x+s*(1.1+i*1.65);ln=3.6-i*.42
-        shaft('Graduated toe',(xx,236.2,-.13),(xx+s*.65,236.2+ln,-.19),[(0,1.05*f,1.05*f),(.45,1.02*f,.92*f),(1,.62*f,.60*f)],skin)
+        width=(1.30 if i==0 else .98-.065*i)*f
+        shaft('Graduated toe',(xx,236.2,-.13),(xx+s*.65,236.2+ln,-.19),[(0,width,width),(.45,width*.96,width*.88),(1,width*.64,width*.61)],skin)
+        if f>.65:ell('Toenail',xx+s*.65,236.1+ln,width*.58,.15*f,.48*f,c['nail'],-.197-.009*f)
 
 def sculpt_shoulder(s,f,c):
     ell,shaft,skin=(c[k] for k in ('ell','shaft','skin'))

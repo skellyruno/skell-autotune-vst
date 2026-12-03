@@ -428,6 +428,7 @@ int main(int argc, char** argv)
         skeleton->reducedMotion=still;
         const auto portrait=skeleton->createComponentSnapshot(skeleton->getLocalBounds(),true);
         if (!portrait.isValid()) return 53;
+        if (!skeleton->lastOpticsRendered) return 56;
         const int face=redQuartile(portrait,129,48,151,72);
         const int chest=redQuartile(portrait,132,100,148,120);
         std::cout << "Full Humanize red quartile face/chest " << face << "/" << chest
@@ -445,7 +446,7 @@ int main(int argc, char** argv)
         const char* name=amount==0.0?"skellytune-real3d-00":
             (amount==.25?"skellytune-real3d-25":(amount==0.5?"skellytune-real3d-50":
                 (amount==.75?"skellytune-real3d-75":"skellytune-real3d-100")));
-        if (!capturePose(name,1.3,false) || !skeleton->last3DRendered) return 48;
+        if (!capturePose(name,1.3,false) || !skeleton->last3DRendered || !skeleton->lastOpticsRendered) return 48;
     }
     // Time actual native editor snapshots, including all compositing, with
     // identical phases for the approved renderer and experimental rig.
