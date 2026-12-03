@@ -214,18 +214,34 @@ class SkeletonOrb : public juce::Component {
                     g.setColour(accent.withAlpha(juce::jlimit(0.f,.12f,spill)));
                     g.drawImage(articulated,frame,juce::RectanglePlacement::stretchToFit,true);
                 }
-                // A shaded neck connector remains attached while the head bounces.
+                // The baked flesh body already has a continuous neck.
+                // Keep its jaw registered at high Humanize; the previous
+                // two straight strokes painted a dark, detached-looking neck.
                 const float h=juce::jlimit(0.f,1.f,humanize);
-                const float hx=140.f+pose.x*(1.f-.18f*h);
-                const float hy=78.f+pose.y*(1.f-.24f*h);
-                const auto neck=juce::Colour(0xffb7b6a0).interpolatedWith(juce::Colour(0xff886446),h);
-                g.setColour(neck.darker(.65f));
-                g.drawLine(hx,hy,140,89,2.5f+6.0f*h);
-                g.setColour(neck.withAlpha(.82f));
-                g.drawLine(hx-.6f,hy,139.4f,89,1.2f+3.7f*h);
+                const float tissue=h*h*(3.f-2.f*h);
+                const float dx=pose.x*(1.f-.82f*tissue);
+                const float dy=pose.y*(1.f-.88f*tissue);
+                const float angle=pose.angle*(1.f-.75f*tissue);
+                const auto headPose=juce::AffineTransform::rotation(angle,140,78).translated(dx,dy);
+                if (h<.92f) {
+                    const auto anchor=juce::Point<float>(140,78).transformedBy(headPose);
+                    const auto neck=juce::Colour(0xffb7b6a0).interpolatedWith(juce::Colour(0xffa18460),tissue);
+                    const float radius=1.4f+2.4f*tissue;
+                    const float alpha=juce::jlimit(0.f,1.f,(.92f-h)/.24f);
+                    juce::Path joint;
+                    joint.startNewSubPath(anchor.x-radius,anchor.y);
+                    joint.quadraticTo(anchor.x-radius*.7f,83,140-radius*1.25f,89);
+                    joint.lineTo(140+radius*1.25f,89);
+                    joint.quadraticTo(anchor.x+radius*.7f,83,anchor.x+radius,anchor.y);
+                    joint.closeSubPath();
+                    juce::ColourGradient neckLight(neck.brighter(.12f).withAlpha(alpha),
+                        anchor.x-radius,anchor.y,neck.darker(.25f).withAlpha(alpha),
+                        anchor.x+radius,anchor.y,false);
+                    g.setGradientFill(neckLight);
+                    g.fillPath(joint);
+                }
                 juce::Graphics::ScopedSaveState headTransform(g);
-                g.addTransform(juce::AffineTransform::rotation(pose.angle*(1.f-.18f*h),140,70)
-                    .translated(pose.x*(1.f-.18f*h),pose.y*(1.f-.24f*h)));
+                g.addTransform(headPose);
                 g.drawImage(figure.head,frame);
                 if (spill>.003f) {
                     g.setColour(accent.withAlpha(juce::jlimit(0.f,.12f,spill)));

@@ -345,12 +345,13 @@ for h,name in ((0,"skeleton"),(1,"humanized")):
 clear_geometry()
 # True 3D glass with internal dark chamber, physical rim and studio reflections.
 # Strip lighting avoids three bright circular lamp reflections.
-key=bpy.data.objects["Broad studio key"]; key.data.shape="RECTANGLE"
-key.data.size=4.8; key.data.size_y=1.35; key.data.energy=320
-key.location=(-4,-4,5); look(key,(0,0,0))
-fill=bpy.data.objects["Cool fill"]; fill.data.shape="RECTANGLE"
-fill.data.size=.85; fill.data.size_y=4.8; fill.data.energy=65
-bpy.data.objects["Lower reflection"].data.energy=14
+key=bpy.data.objects["Broad studio key"]; key.data.shape="ELLIPSE"
+key.data.size=5.0; key.data.size_y=1.7; key.data.energy=225
+key.location=(-4,-4,6); look(key,(0,0,0))
+fill=bpy.data.objects["Cool fill"]; fill.data.shape="ELLIPSE"
+fill.data.size=.65; fill.data.size_y=5.8; fill.data.energy=35
+bpy.data.objects["Lower reflection"].data.energy=0
+glass.node_tree.nodes.get("Principled BSDF").inputs["Roughness"].default_value=.185
 ell("Inner emerald chamber",140,140,112,112,112,inside,segments=96,rings=64)
 ell("Thick outer glass sphere",140,140,122,122,122,glass,segments=128,rings=64)
 bpy.ops.mesh.primitive_torus_add(major_segments=96,minor_segments=16,
@@ -364,8 +365,11 @@ bpy.ops.wm.save_as_mainfile(filepath=str(OUT/"orb.blend"),compress=True)
 clear_geometry()
 # Smooth turned-metal dial, camera looking directly down the rotational axis.
 # Wide uninterrupted cap with a rounded bevel, no decorative lines or logos.
-key.data.energy=520; key.data.size=4.8; key.data.size_y=3.0
-fill.data.energy=115; fill.data.size=2.5; fill.data.size_y=4.8
+key.data.shape="RECTANGLE"; key.data.energy=520; key.data.size=4.8; key.data.size_y=3.0
+fill.data.shape="RECTANGLE"; fill.data.energy=115; fill.data.size=2.5; fill.data.size_y=4.8
+# Restore the established hardware illumination before baking the knob.
+key.location=(-4,-4,5); look(key,(0,0,0))
+bpy.data.objects["Lower reflection"].data.energy=14
 bpy.ops.mesh.primitive_cylinder_add(vertices=128,radius=2.38,depth=.32,
     location=(0,0,0),rotation=(math.pi/2,0,0))
 obj=finish(bpy.context.object,metal,"Turned metal dial cap")
