@@ -2,6 +2,8 @@
 #include "SkellyTuneRunes.h"
 #include "BlenderArtwork.h"
 #include "BrandMark.h"
+#include "DialSurface.h"
+#include <array>
 #include <JuceHeader.h>
 #include <cmath>
 
@@ -20,11 +22,13 @@ inline juce::Image makeFilledEmblem() {
   skellytune::brand::Alpha original{};
   for(int y=0;y<n;++y)for(int x=0;x<n;++x)
     original[y*n+x]=source.getPixelAt(x,y).getAlpha();
-  const auto alpha=skellytune::brand::filledEmblem(original);
+  const auto inside=skellytune::brand::silhouette(original);
   auto filled=source.createCopy();
   for(int y=0;y<n;++y)for(int x=0;x<n;++x)
-    if(alpha[y*n+x]!=original[y*n+x])
-      filled.setPixelAt(x,y,juce::Colour(skellytune::brand::green).withAlpha(alpha[y*n+x]/255.f));
+    if(inside[y*n+x]) {
+      const auto ink=skellytune::brand::faceInk(static_cast<float>(x),static_cast<float>(y));
+      filled.setPixelAt(x,y,juce::Colour(skellytune::brand::green).interpolatedWith(juce::Colours::black,ink));
+    }
   return filled;
 }
 struct Palette {
@@ -51,6 +55,7 @@ public:
   }
   void setScale(float value) { scale = juce::jmax(0.1f, value); }
   float getScale() const { return scale; }
+  unsigned dialCacheBuilds() const noexcept { return dialBuildCount; }
   void setTheme(int theme) {
     palette = Palette{};
     if (theme == 1) {
@@ -137,67 +142,38 @@ public:
       g.strokePath(path, juce::PathStrokeType(thickness,
           juce::PathStrokeType::curved, juce::PathStrokeType::rounded));
     };
-    // A compact machined instrument control: recessed well, actual
-    // fluted gunmetal cap, restrained travel arc and inlaid green index.
-    const float face=r*(small?.83f:.79f);
-    const float track=r*.94f;
-    const auto bounds=[&](float radius){return juce::Rectangle<float>(cx-radius,cy-radius,2*radius,2*radius);};
-    if(!small) {
-      g.setColour(juce::Colours::black.withAlpha(.8f));
-      g.fillEllipse(bounds(r).translated(0,2*unit));
-      juce::ColourGradient housing(juce::Colour(0xff5e625f),cx-r,cy-r,
-          juce::Colour(0xff101210),cx+r,cy+r,false);
-      housing.addColour(.4,juce::Colour(0xff292c29));
-      g.setGradientFill(housing);g.fillEllipse(bounds(r));
-      g.setColour(juce::Colour(0xff080a09));g.fillEllipse(bounds(r*.965f));
-      ring(track,start,end,juce::Colour(0xff303530),juce::jmax(.7f,1.4f*unit));
-      // Functional scale marks, not illuminated decoration. Track and marks
-      // fit inside existing bounds and remain distinct at the minimum size.
-      for(int i=0;i<=10;++i){
-        const float t=i/10.f,a=start+t*(end-start);
-        const bool major=i==0||i==5||i==10;
-        const float ri=r*(major?.845f:.875f),ro=r*.91f;
-        g.setColour(juce::Colour(0xff757c76).withAlpha(major?.75f:.38f));
-        g.drawLine(cx+std::sin(a)*ri,cy-std::cos(a)*ri,
-                   cx+std::sin(a)*ro,cy-std::cos(a)*ro,juce::jmax(.65f,unit));
+    // Satin nickel, low profile, broad metal face. Static material is
+    // generated once at the actual logical pixel diameter, with a simple
+    // value index over it. No per-frame Blender atlas resampling or grip cuts.
+    const int pixels=juce::jmax(2,juce::roundToInt(2*r));
+    auto& surface=dialSurfaces[small?1u:0u];
+    if(!surface.isValid()||surface.getWidth()!=pixels) {
+      surface=juce::Image(juce::Image::ARGB,pixels,pixels,true);
+      for(int py=0;py<pixels;++py)for(int px=0;px<pixels;++px) {
+        const auto p=skellytune::dial::surface((2*px+1.f)/pixels-1.f,
+                                              (2*py+1.f)/pixels-1.f,2.f/pixels);
+        surface.setPixelAt(px,py,juce::Colour(p.r,p.g,p.b,p.a));
       }
-    } else {
-      g.setColour(juce::Colour(0xff080a09));g.fillEllipse(bounds(r));
-      ring(track,start,end,juce::Colour(0xff303530),.65f);
+      ++dialBuildCount;
     }
+    g.setOpacity(slider.isEnabled()?1.f:.55f);
+    g.drawImageAt(surface,juce::roundToInt(cx-pixels*.5f),juce::roundToInt(cy-pixels*.5f));
+    g.setOpacity(1.f);
     const float from=bipolar?centre:start;
-    const float lo=juce::jmin(from,angle),hi=juce::jmax(from,angle);
-    if(!small)
-      ring(track,lo,hi,active.withAlpha(.14f+.08f*illumination),juce::jmax(1.2f,3.3f*unit));
-    ring(track,lo,hi,active,juce::jmax(small?.75f:1.f,1.65f*unit));
-    // Maintain a physically legible fallback for non-atlas developer builds.
-    juce::ColourGradient collar(juce::Colour(0xff626863),cx-face,cy-face,
-        juce::Colour(0xff101410),cx+face,cy+face,false);
-    g.setGradientFill(collar);g.fillEllipse(bounds(face));
-    juce::ColourGradient recess(juce::Colour(0xff303430),cx,cy-face*.67f,
-        juce::Colour(0xff111511),cx,cy+face*.67f,false);
-    g.setGradientFill(recess);g.fillEllipse(bounds(face*.70f));
-    if (skellytune::visual::available()) {
-      const float imageR=face*1.1765f;
-      g.setOpacity(1.f);
-      g.setImageResamplingQuality(juce::Graphics::highResamplingQuality);
-      g.drawImage(skellytune::visual::tile(19),bounds(imageR));
-    }
-    if (bipolar&&!small) {
-      g.setColour(palette.textDim);
-      g.drawLine(cx+std::sin(centre)*r*.97f,cy-std::cos(centre)*r*.97f,
-                 cx+std::sin(centre)*r*.995f,cy-std::cos(centre)*r*.995f,
-                 juce::jmax(.7f,unit));
-    }
+    const float track=r*.916f;
+    ring(track,start,end,juce::Colour(0xff323a33),juce::jmax(.7f,1.1f*unit));
+    ring(track,juce::jmin(from,angle),juce::jmax(from,angle),active.withAlpha(.82f),
+         juce::jmax(.85f,1.55f*unit));
+    // One crisp radial slot: readable on the brighter metal at all sizes.
     const auto marker=[&](juce::Colour colour,float width) {
       g.setColour(colour);
-      g.drawLine(cx+std::sin(angle)*face*.44f,cy-std::cos(angle)*face*.44f,
-                 cx+std::sin(angle)*face*.68f,cy-std::cos(angle)*face*.68f,width);
+      g.drawLine(cx+std::sin(angle)*r*.35f,cy-std::cos(angle)*r*.35f,
+                 cx+std::sin(angle)*r*.66f,cy-std::cos(angle)*r*.66f,width);
     };
-    marker(juce::Colours::black.withAlpha(.95f),juce::jmax(1.4f,4.2f*unit));
-    marker(active,juce::jmax(.85f,2.35f*unit));
+    marker(juce::Colour(0xff151915),juce::jmax(2.f,5.5f*unit));
+    marker(active,juce::jmax(.85f,2.15f*unit));
     if(slider.isMouseOverOrDragging()||slider.hasKeyboardFocus(true)){
-      g.setColour(active.withAlpha(.75f));g.drawEllipse(bounds(r),juce::jmax(.7f,1.1f*unit));
+      g.setColour(active.withAlpha(.75f));g.drawEllipse(cx-r,cy-r,2*r,2*r,juce::jmax(.7f,1.1f*unit));
     }
   }
   juce::Button *createSliderButton(juce::Slider &, bool up) override {
@@ -309,7 +285,7 @@ public:
             button.getProperties().getWithDefault("themeEmblem", false))) {
       juce::Graphics::ScopedSaveState state(g);
       const auto bounds=button.getLocalBounds().toFloat();
-      // Filled skull and crossed bones inside the original silhouette.
+      // Solid skull and crossed bones, black opaque facial ink, original silhouette.
       // The source PNG remains unchanged; only this editor presentation differs.
       if(emblem.isValid()) {
         g.setOpacity(button.isEnabled()?1.f:.45f);
@@ -515,6 +491,8 @@ public:
 private:
   // Filled presentation is cached once per editor; original image remains intact.
   juce::Image emblem;
+  std::array<juce::Image,2> dialSurfaces;
+  unsigned dialBuildCount=0;
   float scale = 1;
 };
 } // namespace humtune

@@ -272,8 +272,6 @@ HumHouseVocalTuneEditor::HumHouseVocalTuneEditor(HumHouseVocalTuneProcessor &p)
         std::make_unique<ButtonAttach>(apvts, "note" + juce::String(i), btn);
   }
 
-  heatmapDetected.fill(0.0f);
-  heatmapTarget.fill(0.0f);
 
   // Readable at the design size, with proportional resizing.
   setResizable(true, true);
@@ -323,22 +321,6 @@ HumHouseVocalTuneEditor::HumHouseVocalTuneEditor(HumHouseVocalTuneProcessor &p)
     menu.showMenuAsync(juce::PopupMenu::Options().withTargetComponent(&settingsButton)
                            .withParentComponent(this));
   };
-  const auto atlas = juce::ImageCache::getFromMemory(
-      SkellyTuneRunes::rune_atlas_png, SkellyTuneRunes::rune_atlas_pngSize);
-  juce::Random runeRandom(142857);
-  for (size_t i = 0; i < runeSprites.size(); ++i) {
-    const auto glyph = runeRandom.nextInt(40);
-    const auto tile = atlas.getClippedImage({(glyph % 8) * 32, (glyph / 8) * 32, 32, 32});
-    const int size = 9 + runeRandom.nextInt(5);
-    runeSprites[i] = juce::Image(juce::Image::ARGB, size, size, true);
-    juce::Graphics sprite(runeSprites[i]);
-    const float mix = .5f + .5f * std::cos(static_cast<float>(i) * .39f);
-    const auto tint = mix < .55f
-        ? juce::Colour(0xff9b5cff).interpolatedWith(juce::Colour(skellytune::brand::green), mix / .55f)
-        : juce::Colour(skellytune::brand::green).interpolatedWith(juce::Colour(0xff3affd9), (mix - .55f) / .45f);
-    sprite.setColour(tint.interpolatedWith(juce::Colour(0xffe8e6da), .52f));
-    sprite.drawImageTransformed(tile, juce::AffineTransform::scale(size / 32.f), true);
-  }
   applyAppearance();
   lastAnimationTick = juce::Time::getMillisecondCounterHiRes();
   startTimerHz(30);
@@ -451,8 +433,6 @@ void HumHouseVocalTuneEditor::timerCallback() {
     repaint();
   }
 
-  displayDetectedHz = powered ? proc.getDetectedHz() : 0;
-  displayTargetHz = powered ? proc.getTargetHz() : 0;
   displayConfidence = powered ? proc.getConfidence() : 0;
   displayDetectedMidi = powered ? proc.getDetectedMidiNote() : -1;
   displayTargetMidi = powered ? proc.getTargetMidiNote() : -1;
@@ -463,25 +443,6 @@ void HumHouseVocalTuneEditor::timerCallback() {
   // parameter change, so a timer tick cannot replace a pending user selection.
   if (voice != lastDisplayedVoice)
     refreshVoiceType(voice);
-  const auto slot = static_cast<size_t>(heatmapWriteIdx);
-  if (displayDetectedHz > 0 || displayTargetHz > 0 || historyFrames > 0 || powerChanged
-      || previousDetected != displayDetectedMidi || previousTarget != displayTargetMidi) {
-    if (displayDetectedHz > 0 || displayTargetHz > 0)
-      historyFrames = kHeatmapWidth;
-    else if (historyFrames > 0)
-      --historyFrames;
-    if (!powered) {
-      heatmapDetected.fill(0);
-      heatmapTarget.fill(0);
-      historyFrames = 0;
-    }
-    heatmapDetected[slot] = displayDetectedHz;
-    heatmapTarget[slot] = displayTargetHz;
-    heatmapWriteIdx = (heatmapWriteIdx + 1) % kHeatmapWidth;
-    repaint(juce::Rectangle<float>(24, 386, 652, 48).transformedBy(juce::AffineTransform::scale(scaleFactor()))
-                .getSmallestIntegerContainer());
-  }
-
   // Reflect host automation and presets. Only rewrite the keyboard when the
   // named scale or root actually changes, so a user's manual key mask is not
   // overwritten.
@@ -522,7 +483,7 @@ void HumHouseVocalTuneEditor::timerCallback() {
       now - lastOrbRepaint >= (orb.activity > 0.015f ? 30.0 : 65.0))) {
     lastOrbRepaint = now;
     orb.repaint();
-    repaint(juce::Rectangle<float>(50, 408, 604, 24)
+    repaint(juce::Rectangle<float>(24, 386, 652, 48)
                 .transformedBy(juce::AffineTransform::scale(scaleFactor()))
                 .getSmallestIntegerContainer());
   }
@@ -656,10 +617,28 @@ void HumHouseVocalTuneEditor::paintBackdrop(juce::Graphics &g) {
        juce::Justification::centredLeft);
   text("INPUT TYPE", 234, 4, 140, 20, 11, p.bodyText,
        juce::Justification::centredLeft);
-  // Full-width rectangular instrument strip; 48px high instead of 64.
-  panel({24, 386, 652, 48}, p.bgDark, 3);
-  text("ORIGINAL", 51, 387, 66, 20, 10, p.heatCold);
-  text("TARGET", 164, 387, 60, 20, 10, p.heatWarm);
+  // One glass instrument chamber. No graph, octave captions or pitch
+  // badges. Controls remain readable above the floating rune school.
+  {
+    juce::Graphics::ScopedSaveState chamber(g);
+    const juce::Rectangle<float> tank(24,386,652,48);
+    juce::Path wall;wall.addRoundedRectangle(tank,5.f);
+    g.setColour(juce::Colour(0xff010402));g.fillPath(wall);
+    g.reduceClipRegion(wall);
+    juce::ColourGradient depth(p.accentDeep.withAlpha(.65f),350,405,
+        juce::Colours::black,350,445,true);
+    g.setGradientFill(depth);g.fillPath(wall);
+    // Long curved surface reflections, not the old pitch guide lines.
+    juce::Path meniscus;
+    meniscus.startNewSubPath(29,395);
+    meniscus.cubicTo(114,381,248,389,320,392);
+    meniscus.startNewSubPath(389,430);
+    meniscus.cubicTo(464,435,596,431,670,425);
+    g.setColour(p.accent.withAlpha(.17f));g.strokePath(meniscus,juce::PathStrokeType(1.1f));
+    g.setColour(p.metalHigh.withAlpha(.12f));
+    g.drawRoundedRectangle(tank.reduced(2.f),3.5f,.8f);
+    g.setColour(p.edge);g.drawRoundedRectangle(tank,5.f,1.f);
+  }
   text("FORMANT", 273, 389, 56, 15, 10, p.bodyText);
   text("A4", 481, 387, 30, 20, 10, p.textDim);
   // Black recessed mounting pocket, no raised housing. The dial remains
@@ -674,14 +653,6 @@ void HumHouseVocalTuneEditor::paintBackdrop(juce::Graphics &g) {
   g.drawLine(319, 413, 325, 413, 1.15f);
   g.drawLine(375, 413, 381, 413, 1.15f);
   g.drawLine(378, 410, 378, 416, 1.15f);
-  for (int midi : {36, 84}) {
-    const float y = 429 - (midi - 36) * 14 / 48.0f;
-    g.setColour(p.accentDeep.withAlpha(.40f));
-    g.drawLine(50, y, 290, y, .65f);
-    g.drawLine(410, y, 631, y, .65f);
-    text("C" + juce::String(midi / 12 - 1), 29, static_cast<int>(y) - 5,
-         20, 10, 8, p.textDim);
-  }
   // The piano itself is the note selector; no redundant heading or wasted row.
   panel({24, 446, 652, 168}, p.bgDark, 8);
 }
@@ -696,107 +667,57 @@ void HumHouseVocalTuneEditor::paint(juce::Graphics &g) {
     imageGraphics.addTransform(juce::AffineTransform::scale(rasterScale));
     paintBackdrop(imageGraphics);
   }
+  g.setOpacity(1.f);
   g.drawImage(backdrop, getLocalBounds().toFloat());
-  g.addTransform(juce::AffineTransform::scale(scaleFactor()));
-  if (!g.getClipBounds().intersects(juce::Rectangle<int>(24, 386, 652, 48)))
-    return;
-  const auto &p = lnf.palette;
-  const auto drawNote = [&](int midi, int x, juce::Colour colour) {
-    if (midi < 0) return;
-    g.setColour(colour);
-    g.setFont(juce::Font(juce::FontOptions(juce::jmax(12.f,9.f/scaleFactor())).withStyle("Bold")));
-    g.drawFittedText(kNoteNames[midi % 12] + juce::String(midi / 12 - 1),
-               x, 387, 34, 20, juce::Justification::centred, 1, .85f);
+  const auto scale=scaleFactor();
+  const auto physical=[scale](skellytune::runes::Region r){
+    return juce::Rectangle<float>(r.x*scale,r.y*scale,r.w*scale,r.h*scale).getSmallestIntegerContainer();
   };
-  drawNote(displayDetectedMidi, 118, p.heatCold);
-  drawNote(displayTargetMidi, 230, p.heatWarm);
-  if (g.getClipBounds().intersects(juce::Rectangle<int>(50, 408, 604, 24))) {
-    const float travel = orb.reducedMotion ? 0.0f : static_cast<float>(orb.phase);
-    const float energy = orb.reducedMotion ? 0.0f : orb.activity;
-    juce::Graphics::ScopedSaveState runeState(g);
-    g.reduceClipRegion({50, 408, 581, 24});
-    g.excludeClipRegion({290, 408, 120, 24});
-    for (int i = 0; i < static_cast<int>(runeSprites.size()); ++i) {
-      constexpr int columns = 36;
-      const int column = i % columns, row = i / columns;
-      const float slot = static_cast<float>(column) / columns;
-      float cluster = 0.0f;
-      for (int j = 0; j < 3; ++j) {
-        const float head = travel * (.025f + .014f * j) + j / 3.0f;
-        const float distance = std::abs(std::remainder(slot - head, 1.0f));
-        cluster = std::max(cluster, std::max(0.0f, 1.0f - distance * 13.0f));
-      }
-      const float pulse = std::max(0.0f, std::sin(travel * .83f + i * 2.399963f));
-      g.setOpacity(juce::jlimit(0.0f, 1.0f,
-          .76f + (.08f + .12f * energy) * cluster + .07f * energy * pulse * pulse));
-      const int bankColumn = column % 18;
-      const int x = column < 18 ? 50 + bankColumn * 13 : 410 + bankColumn * 12;
-      const auto& glyph = runeSprites[static_cast<size_t>(i)];
-      const float size = static_cast<float>(juce::jmin(10, glyph.getWidth()));
-      g.drawImage(glyph, juce::Rectangle<float>(static_cast<float>(x),
-          408.0f + row * 11 + (column % 2), size, size));
+  if(!g.getClipBounds().intersects(physical({24,386,652,48})))return;
+  if(runeRasterWidth!=getWidth())rebuildRuneSprites();
+  // Cached, individually rotated glyphs at this editor size. Render
+  // only small sprite blits, with independent drift and apparent depth.
+  for(int bank=0;bank<2;++bank) {
+    juce::Graphics::ScopedSaveState glass(g);
+    const auto area=bank?skellytune::runes::right:skellytune::runes::left;
+    g.reduceClipRegion(physical(area));
+    for(int i=bank?skellytune::runes::leftCount:0;
+        i<(bank?skellytune::runes::count:skellytune::runes::leftCount);++i) {
+      const auto& glyph=runeSprites[static_cast<size_t>(i)];
+      if(!glyph.isValid())continue;
+      const auto s=skellytune::runes::sample(runeSchool[static_cast<size_t>(i)],
+                                            orb.phase,orb.activity,orb.reducedMotion||orb.bypassed);
+      g.setOpacity(s.opacity);
+      g.drawImageAt(glyph,juce::roundToInt(s.x*scale-glyph.getWidth()*.5f),
+                          juce::roundToInt(s.y*scale-glyph.getHeight()*.5f));
     }
   }
-  if (historyFrames == 0) return;
-  const auto pitchY = [](float hz) {
-    const float midi = 69 + 12 * std::log2(juce::jmax(1.0f, hz) / 440.0f);
-    return juce::jlimit(415.0f, 429.0f, 429 - (midi - 36) * 14 / 48);
-  };
-  juce::Path sung, target;
-  bool sungOpen = false, targetOpen = false;
-  for (int i = 0; i < kHeatmapWidth; ++i) {
-    const auto index =
-        static_cast<size_t>((heatmapWriteIdx + i) % kHeatmapWidth);
-    const float x = 50 + i * 581.0f / (kHeatmapWidth - 1);
-    const float original = heatmapDetected[index],
-                corrected = heatmapTarget[index];
-    if (original >= 35) {
-      if (sungOpen)
-        sung.lineTo(x, pitchY(original));
-      else
-        sung.startNewSubPath(x, pitchY(original));
-      sungOpen = true;
-    } else
-      sungOpen = false;
-    if (corrected >= 35) {
-      if (targetOpen)
-        target.lineTo(x, pitchY(corrected));
-      else
-        target.startNewSubPath(x, pitchY(corrected));
-      targetOpen = true;
-    } else
-      targetOpen = false;
-  }
-  juce::Graphics::ScopedSaveState traceClip(g);
-  g.reduceClipRegion({50, 408, 581, 24});
-  g.excludeClipRegion({290, 408, 120, 24});
-  // Draw the wider target first so both colours remain visible where notes agree.
-  g.setColour(p.heatWarm.withAlpha(.88f));
-  g.strokePath(target, juce::PathStrokeType(3.1f));
-  g.setColour(p.heatCold);
-  g.strokePath(sung, juce::PathStrokeType(1.25f));
-
 }
 
+void HumHouseVocalTuneEditor::rebuildRuneSprites() {
+  const auto atlas=juce::ImageCache::getFromMemory(
+      SkellyTuneRunes::rune_atlas_png,SkellyTuneRunes::rune_atlas_pngSize);
+  if(!atlas.isValid())return;
+  const float scale=scaleFactor();
+  for(size_t i=0;i<runeSprites.size();++i) {
+    const auto& p=runeSchool[i];
+    const auto tile=atlas.getClippedImage({(p.glyph%8)*32,(p.glyph/8)*32,32,32});
+    const float d=juce::jmax(3.f,p.diameter*scale);
+    const int n=juce::jmax(5,juce::roundToInt(d*1.55f)+2);
+    runeSprites[i]=juce::Image(juce::Image::ARGB,n,n,true);
+    juce::Graphics sprite(runeSprites[i]);
+    const auto green=juce::Colour(skellytune::brand::green);
+    const auto tint=(i%9==0?juce::Colour(0xffc4b8f4):(i%7==0?juce::Colour(0xffa4edcd):green));
+    sprite.setColour(tint.interpolatedWith(juce::Colours::white,.13f+.26f*p.depth));
+    sprite.setImageResamplingQuality(juce::Graphics::highResamplingQuality);
+    sprite.drawImageTransformed(tile,juce::AffineTransform::translation(-16.f,-16.f)
+      .scaled(d/32.f).rotated(p.tilt).translated(n*.5f,n*.5f),true);
+  }
+  runeRasterWidth=getWidth();
+}
 
 void HumHouseVocalTuneEditor::paintOverChildren(juce::Graphics &g) {
   g.addTransform(juce::AffineTransform::scale(scaleFactor()));
-  // Tinted front window over the two rune banks; no overlay on the
-  // recessed Formant knob, A4 buttons, numeric values, or text labels.
-  for (const auto bounds : {juce::Rectangle<float>(50,408,240,24),
-                             juce::Rectangle<float>(410,408,221,24)}) {
-    juce::Graphics::ScopedSaveState glass(g);
-    g.reduceClipRegion(bounds.toNearestInt());
-    juce::ColourGradient tint(lnf.palette.accentDeep.withAlpha(.17f),
-      bounds.getX(),bounds.getY(),juce::Colours::black.withAlpha(.08f),
-      bounds.getX(),bounds.getBottom(),false);
-    g.setGradientFill(tint);
-    g.fillRect(bounds);
-    g.setColour(juce::Colours::white.withAlpha(.10f));
-    g.drawHorizontalLine(408,bounds.getX()+1,bounds.getRight()-1);
-    g.setColour(juce::Colours::black.withAlpha(.42f));
-    g.drawHorizontalLine(431,bounds.getX(),bounds.getRight());
-  }
   if (displayDetectedMidi >= 0 && enableBtn.getToggleState()) {
     const auto bounds =
         noteButtons[static_cast<size_t>(displayDetectedMidi % 12)]

@@ -43,8 +43,10 @@ def sculpt_head(h,c):
     def relief(x,y):
         r=0.
         for s in (-1,1):
-            r+=.069*ga(x,y,s*7.5,55.2,3.1,2.5)-.046*ga(x,y,s*8,51.1,4.2,1.9)-.074*ga(x,y,s*10,61,3.7,2.9)+.043*ga(x,y,s*10.5,68,2.8,3.6)-.024*ga(x,y,s*2,64.9,1.1,1.45)
-        return r-.085*ga(x,y,0,59.1,1.65,4.3)-.154*ga(x,y,0,64,1.75,1.65)-.029*(ga(x,y,2.1,65,1.0,1.15)+ga(x,y,-2.1,65,1.0,1.15))-.031*ga(x,y,0,70.2,3.9,1.1)-.039*ga(x,y,0,72.3,3.4,1)+.025*ga(x,y,0,73.8,4.5,.75)+.020*ga(x,y,0,66.9,1.2,1.05)+.014*ga(x,y,0,69,0.55,1.25)+.014*ga(x,y,0,75.0,3.7,.95)+.025*(ga(x,y,5.2,69.7,1.3,3.0)+ga(x,y,-5.2,69.7,1.3,3.0))
+            # Supraorbital ridge, tear trough, zygomatic plane and masseter.
+            r+=.081*ga(x,y,s*7.5,55.3,3.2,2.2)-.050*ga(x,y,s*7.6,51.4,4.3,1.7)-.081*ga(x,y,s*10.1,60.5,3.7,2.8)+.040*ga(x,y,s*9.6,65.2,2.9,2.3)-.025*ga(x,y,s*10.0,69.0,2.9,3.2)-.028*ga(x,y,s*2.1,64.9,1.2,1.45)
+            r+=.018*ga(x,y,s*4.2,67.4,.8,2.3)-.022*ga(x,y,s*3.2,69.8,1.2,1.35)
+        return r-.095*ga(x,y,0,59.1,1.65,4.5)-.163*ga(x,y,0,63.8,1.65,1.65)-.029*(ga(x,y,2.1,65,1.0,1.15)+ga(x,y,-2.1,65,1.0,1.15))-.031*ga(x,y,0,70.2,3.9,1.1)-.039*ga(x,y,0,72.3,3.4,1)+.025*ga(x,y,0,73.8,4.5,.75)+.020*ga(x,y,0,66.9,1.2,1.05)+.024*ga(x,y,0,68.8,0.62,1.55)+.014*ga(x,y,0,75.0,3.7,.95)+.025*(ga(x,y,5.2,69.7,1.3,3.0)+ga(x,y,-5.2,69.7,1.3,3.0))
     def frontal(x,y):
         width,front,_=interp(y);co=math.sqrt(max(0.,1-(x/max(.01,width))**2))
         return -.005-front*co+relief(x,y)*co*co
@@ -81,6 +83,7 @@ def sculpt_head(h,c):
             max(.02,.088+.006*cheek+.012*lip-.006*socket+mottling*.3),1)
     nodes=facial.node_tree.nodes;links=facial.node_tree.links;attr=nodes.new('ShaderNodeVertexColor');attr.layer_name=pigment.name
     bsdf=nodes.get('Principled BSDF');links.new(attr.outputs['Color'],bsdf.inputs['Base Color'])
+    add_skin_microgeometry(facial)
     obj.data.materials.clear();obj.data.materials.append(facial)
     def pos(x,y,off=0):return (140+x*g,78+(y-78)*g,(frontal(x,y)+off)*g)
     # Registered soft-tissue patches use the same facial coordinates as
@@ -251,4 +254,18 @@ def pigment_body(obj,skin):
     nodes=mat.node_tree.nodes;links=mat.node_tree.links
     pigment=nodes.new('ShaderNodeVertexColor');pigment.layer_name=attr.name
     links.new(pigment.outputs['Color'],nodes.get('Principled BSDF').inputs['Base Color'])
+    add_skin_microgeometry(mat)
     obj.data.materials.clear();obj.data.materials.append(mat)
+
+
+def add_skin_microgeometry(mat):
+    # Fine isotropic pores, a subtle real surface response rather than painted speckle.
+    nodes=mat.node_tree.nodes;links=mat.node_tree.links
+    bsdf=nodes.get('Principled BSDF');coords=nodes.new('ShaderNodeTexCoord')
+    pore=nodes.new('ShaderNodeTexNoise');pore.inputs['Scale'].default_value=86
+    pore.inputs['Detail'].default_value=2; pore.inputs['Roughness'].default_value=.65
+    links.new(coords.outputs['Object'],pore.inputs['Vector'])
+    bump=nodes.new('ShaderNodeBump');bump.inputs['Strength'].default_value=.095
+    bump.inputs['Distance'].default_value=.0009
+    links.new(pore.outputs['Fac'],bump.inputs['Height'])
+    links.new(bump.outputs['Normal'],bsdf.inputs['Normal'])

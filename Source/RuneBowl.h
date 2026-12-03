@@ -1,0 +1,52 @@
+#pragma once
+#include <array>
+#include <algorithm>
+#include <cmath>
+#include <cstdint>
+namespace skellytune::runes {
+constexpr int count=108;
+constexpr int leftCount=64;
+constexpr float pi=3.14159265358979323846f;
+struct Region {float x,y,w,h;};
+constexpr Region left{31,390,235,40},right{389,409,243,21};
+struct Particle {float x,y,diameter,phase,tilt,depth;int glyph,bank,speed;};
+struct Sample {float x,y,opacity;};
+inline float random(std::uint32_t& s) noexcept {s^=s<<13;s^=s>>17;s^=s<<5;return float(s&0xffffffu)/16777216.f;}
+inline std::array<Particle,count> school() noexcept {
+    std::array<Particle,count> result{};std::uint32_t seed=0x7a513d29u;
+    for(int i=0;i<count;++i){
+        const int bank=i>=leftCount;const auto area=bank?right:left;
+        const float depth=random(seed),d=5.3f+depth*(bank?5.1f:8.6f);
+        // Best-candidate random spacing, not uniform rows. Larger nearby runes
+        // repel one another at rest; tiny ones can sit in the deeper layer.
+        float best=-1,bx=0,by=0;
+        for(int k=0;k<24;++k){
+            const float x=d*.65f+random(seed)*(area.w-d*1.3f);
+            const float y=d*.65f+random(seed)*(area.h-d*1.3f);
+            float score=10000.f;
+            for(int j=bank?leftCount:0;j<i;++j){
+                const auto& p=result[j];const float dx=x-p.x,dy=y-p.y;
+                score=std::min(score,(dx*dx+dy*dy)/(d+p.diameter));
+            }
+            if(score>best){best=score;bx=x;by=y;}
+        }
+        result[i]={bx,by,d,random(seed)*2*pi,(random(seed)-.5f)*1.05f,depth,
+            int(random(seed)*40),bank,1+int(random(seed)*4)};
+    }
+    return result;
+}
+inline Sample sample(const Particle& p,double phase,float energy,bool still) noexcept {
+    const auto area=p.bank?right:left;
+    const float t=still||!std::isfinite(phase)?0.f:static_cast<float>(std::remainder(phase,200.0*3.14159265358979323846));
+    const float e=still||!std::isfinite(energy)?0.f:std::clamp(energy,0.f,1.f);
+    const float pad=p.diameter*.66f;
+    // Integer harmonics of the editor's 200*pi phase wrap. Individual
+    // curved trajectories drift at different rates with a smooth loop.
+    const float sx=std::sin(t*(.16f+.04f*p.speed)+p.phase)-std::sin(p.phase);
+    const float sy=std::sin(t*(.22f+.03f*p.speed)+p.phase*2)-std::sin(p.phase*2);
+    const float x=std::clamp(p.x+sx*(5.f+9.f*p.depth),pad,area.w-pad);
+    const float y=std::clamp(p.y+sy*(1.6f+2.3f*p.depth),pad,area.h-pad);
+    const float sparkle=.5f+.5f*std::sin(t*.19f+p.phase);
+    return {area.x+x,area.y+y,std::clamp(.25f+.55f*p.depth+.16f*e*sparkle,.2f,1.f)};
+}
+} // namespace skellytune::runes

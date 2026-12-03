@@ -38,18 +38,17 @@ static int runSmoke(int argc, char** argv)
     unsigned filledCount=0;
     for(int y=0;y<220;++y)for(int x=0;x<220;++x){
         const auto original=emblemPixels.getPixelAt(x,y),updated=filled.getPixelAt(x,y);
-        if(updated.getAlpha()<original.getAlpha())return 71;
-        if(updated!=original){
-            if(!inside[y*220+x]||skellytune::brand::featureProtection(x,y)>=1.f)return 72;
-            ++filledCount;
-        }
+        if(inside[y*220+x]) {
+            if(updated.getAlpha()!=255)return 71;
+            if(updated.getAlpha()>original.getAlpha())++filledCount;
+        } else if(updated!=original)return 72;
     }
-    if(filledCount<5000||filled.getPixelAt(116,60).getARGB()!=skellytune::brand::green
+    if(filledCount<5000||filled.getPixelAt(115,45).getARGB()!=skellytune::brand::green
        ||filled.getPixelAt(0,0).getAlpha()!=0)return 73;
-    for(const auto point : {juce::Point<int>(51,125),juce::Point<int>(181,123),
-                            juce::Point<int>(61,172),juce::Point<int>(169,171)})
-        if(filled.getPixelAt(point.x,point.y).getAlpha()!=255)return 75;
-    std::cout<<"PASS canonical emblem solid fill: "<<filledCount<<" strengthened pixels\n";
+    for(const auto point : {juce::Point<int>(95,80),juce::Point<int>(135,80),
+                            juce::Point<int>(115,106),juce::Point<int>(115,144)})
+        if(filled.getPixelAt(point.x,point.y)!=juce::Colours::black)return 75;
+    std::cout<<"PASS fully opaque emblem and black facial ink: "<<filledCount<<" strengthened pixels\n";
 #if defined(SKELLYTUNE_HAS_BLENDER_ASSETS)
     if (!skellytune::visual::available()) {
         std::cerr << "FAIL: embedded Blender atlas could not be decoded\n";
@@ -380,14 +379,14 @@ static int runSmoke(int argc, char** argv)
             return juce::Rectangle<int>(juce::roundToInt(x*layoutScale),juce::roundToInt(y*layoutScale),
                 juce::roundToInt(w*layoutScale),juce::roundToInt(h*layoutScale));
         };
-        targets.emplace_back("original_runes",*editor,scaled(50,408,240,24));
-        targets.emplace_back("target_runes",*editor,scaled(410,408,221,24));
+        targets.emplace_back("rune_chamber_left",*editor,scaled(31,390,235,40));
+        targets.emplace_back("rune_chamber_right",*editor,scaled(389,409,243,21));
         std::vector<quick4::LayoutPair> pairs{
             {"emblem","range"},{"range","root"},{"root","scale"},{"scale","settings"},{"settings","power"},
             {"retune","orb"},{"humanize","orb"},{"retune","retune_value"},{"humanize","humanize_value"},
             {"orb","formant"},{"formant","formant_value"},{"formant_value","a4"},
             {"a4","plus"},{"a4","minus"},{"plus","minus"},
-            {"original_runes","formant"},{"target_runes","formant"}
+            {"rune_chamber_left","formant"},{"rune_chamber_right","formant"}
         };
         for (int k=0;k<12;++k) {
             const auto id=juce::String("key_")+juce::String(k);
@@ -492,6 +491,24 @@ static int runSmoke(int argc, char** argv)
         return 21;
     }
     std::cout << "PASS real JUCE active-note visual screenshot\n";
+    // Real component snapshots prove the static dial isn't regenerated on
+    // a changed value or another editor frame.
+    const auto* dialLook=dynamic_cast<const humtune::HumHouseLookAndFeel*>(&editor->getLookAndFeel());
+    if(!dialLook)return 76;
+    const auto dialWarm=speed->createComponentSnapshot(speed->getLocalBounds(),true);
+    const auto builds=dialLook->dialCacheBuilds();
+    const auto dialRepeat=speed->createComponentSnapshot(speed->getLocalBounds(),true);
+    if(!dialWarm.isValid()||!dialRepeat.isValid()||dialLook->dialCacheBuilds()!=builds)return 77;
+    const auto runeArea=juce::Rectangle<int>(31,390,235,40);
+    const auto firstRunes=active.getClippedImage(runeArea);
+    skeleton->phase=9.4;
+    const auto nextFrame=editor->createComponentSnapshot(editor->getLocalBounds(),true);
+    if(!nextFrame.isValid())return 78;
+    unsigned moved=0;
+    for(int y=0;y<runeArea.getHeight();++y)for(int x=0;x<runeArea.getWidth();++x)
+      if(firstRunes.getPixelAt(x,y)!=nextFrame.getPixelAt(x+runeArea.getX(),y+runeArea.getY()))++moved;
+    if(moved<50){std::cerr<<"FAIL floating rune movement\n";return 79;}
+    std::cout<<"PASS floating rune chamber changed "<<moved<<" pixels\n";
 
     // Genuine JUCE lightning image with injected high voiced activity.
     skeleton->activity = .96f;

@@ -129,6 +129,7 @@ if(SKELLYTUNE_DSP_TESTS_ONLY)
         skeleton_motion_regression
         body_articulation_regression
         orb_optics_regression
+        visual_chamber_regression
     )
 
     if(SKELLYTUNE_EXPERIMENTAL_EPOCH_REFINEMENT)
