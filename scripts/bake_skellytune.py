@@ -9,7 +9,7 @@ import sys
 from pathlib import Path
 from mathutils import Vector, Matrix
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from anatomy_sculpt import sculpt_head, sculpt_hand, sculpt_foot, sculpt_shoulder, sculpt_torso, growth
+from anatomy_sculpt import sculpt_head, sculpt_hand, sculpt_foot, sculpt_shoulder, sculpt_torso, growth, pigment_body
 from dial_sculpt import sculpt_dial
 
 OUT = Path(sys.argv[sys.argv.index("--")+1]).resolve()
@@ -365,7 +365,7 @@ def flesh_body(h):
              (18.5,234,-.01,3.1,3.1)]
         swept_limb("Continuous hip thigh knee and calf",[(140+s*x,y,d,rx,ry) for x,y,d,rx,ry in leg],f)
         sculpt_foot(s,f,globals())
-    if h>=.375: fuse_skin("Continuous body sculpture",.0075)
+    if h>=.375: pigment_body(fuse_skin("Continuous body sculpture",.0075),skin)
 
 def body(h):
     if h<.92:

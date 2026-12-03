@@ -142,7 +142,9 @@ def sculpt_head(h,c):
     # Adult cranial proportions: reduce excess crown height and width as
     # soft tissue matures. The jaw pivot stays registered to the neck.
     pivot=P(140,78,0)
-    transform=Matrix.Translation(pivot) @ Matrix.Diagonal((1-.18*f,1-.13*f,1-.16*f,1)) @ Matrix.Translation(-pivot)
+    # Keep the head adult-sized without exaggerating the visible neck.
+    # The small vertical translation is staged with tissue growth only.
+    transform=Matrix.Translation(P(140,140+1.8*f,0)) @ Matrix.Translation(pivot) @ Matrix.Diagonal((1-.13*f,1-.11*f,1-.12*f,1)) @ Matrix.Translation(-pivot)
     bpy.context.view_layer.update()
     for obj in list(bpy.data.objects):
         if obj not in original_objects:obj.matrix_world=transform @ obj.matrix_world
@@ -168,14 +170,17 @@ def sculpt_foot(s,f,c):
 
 def sculpt_shoulder(s,f,c):
     ell,shaft,skin=(c[k] for k in ('ell','shaft','skin'))
-    shaft('Sloping trapezius',(140+s*4,84,0),(140+s*23,97,.025),[(0,2.8*f,3.5*f),(.27,4.8*f,5*f),(.65,4.9*f,5.4*f),(1,4*f,4.1*f)],skin)
+    shaft('Sloping trapezius',(140+s*4,82,0),(140+s*23,96,.025),[(0,3.2*f,3.7*f),(.27,5.5*f,5.4*f),(.65,5.0*f,5.5*f),(1,4*f,4.1*f)],skin)
+    # Continuous sternocleidomastoid volume; fused with the neck and torso.
+    shaft('Sternocleidomastoid',(140+s*4.0,78,.005),(140+s*2.6,94,-.13),
+          [(0,1.7*f,1.8*f),(.35,2.5*f,2.6*f),(.65,2.2*f,2.2*f),(1,1.5*f,1.3*f)],skin,n=24)
     ell('Deltoid cap',140+s*24,99,6.3*f,6.8*f,6.9*f,skin,.015)
 
 def sculpt_torso(f,c):
     # One registered quad surface: anatomical relief is sculpted into the
     # continuous ring topology, rather than pasted-on chest/abdominal spheres.
     P,finish,ell,skin=(c[k] for k in ('P','finish','ell','skin'))
-    raw=[(80,2+5*f,2+5*f),(85,3+5.5*f,3+5.5*f),(94,3+18*f,3+9*f),
+    raw=[(80,2+5.6*f,2+5.2*f),(85,3+6.5*f,3+5.5*f),(94,3+19*f,3+9*f),
          (102,4+22*f,4+12.7*f),(112,4+21*f,4+13.4*f),(124,4+18.3*f,4+11.7*f),
          (139,3+15.5*f,3+10.2*f),(151,4+16*f,4+10.4*f),
          (162,3+15*f,3+9*f),(173,3+9*f,3+7*f)]
@@ -191,13 +196,14 @@ def sculpt_torso(f,c):
     def relief(x,y):
         # Clavicles, pectorals, sternum, rib margins, abdominal planes and iliac crest.
         ax=abs(x)
-        return (-2.9*ga(ax,y,10,106,8,5.6)+1.15*ga(ax,y,0,107,1.9,8)
-            +1.25*ga(ax,y,11,116,8.1,1.5)-.8*ga(ax,y,7,122,5.5,4.5)
+        return (-3.3*ga(ax,y,10.5,105,8.2,5.5)+1.45*ga(ax,y,0,107,1.75,8)
+            +1.45*ga(ax,y,11,116,8.1,1.6)-1.0*ga(ax,y,7,122,5.5,4.5)
             -1.15*ga(ax,y,5.8,130,4.3,3.5)-.75*ga(ax,y,5.4,139,4.0,3.4)
             +.6*ga(ax,y,0,132,1.2,12)+.6*ga(ax,y,0,143,1.8,2.3)
             -1.35*ga(ax,y,14,151,3.3,4.5)+.55*ga(ax,y,9,158,3.4,2.6)
             -1.1*ga(ax,y,13,94,7,1.8)+.55*ga(ax,y,8,97,4.7,1.6)
-            -.44*ga(ax,y,11,126,3.1,6.6))
+            -.6*ga(ax,y,11,126,3.1,6.6)+.9*ga(ax,y,0,92.8,2.0,1.75)
+            -1.1*ga(ax,y,15,98,6.6,1.55)+.65*ga(ax,y,10.5,138,2.3,5.4))
     n=96;rows=94;verts=[];faces=[]
     for j in range(rows):
         y=80+93*j/(rows-1);width,depth=section(y)
@@ -217,5 +223,32 @@ def sculpt_torso(f,c):
     # Overlap the registered jaw, then flare toward the clavicles.
     shaft=c['shaft']
     shaft('Continuous neck',(140,75,.034),(140,91,.010),
-          [(0,4.6*f,4.7*f),(.18,5.3*f,5.1*f),(.42,5.1*f,4.9*f),
-           (.72,6.1*f,5.5*f),(1,8.5*f,6.2*f)],skin,n=32)
+          [(0,5.2*f,4.8*f),(.18,5.8*f,5.2*f),(.42,5.7*f,5.2*f),
+           (.72,6.7*f,5.8*f),(1,8.5*f,6.2*f)],skin,n=32)
+
+
+def pigment_body(obj,skin):
+    # Anatomically registered pigment after voxel fusion, so joins and
+    # generated UV boundaries do not produce different skin colours.
+    # Retain point-domain data for the actual 3D export as well as the bake.
+    if obj is None:return
+    bpy.context.view_layer.update()
+    mat=skin.copy();mat.name='Continuous anatomical skin pigment'
+    attr=obj.data.color_attributes.new(name='AnatomicalPigment',type='FLOAT_COLOR',domain='POINT')
+    def ga(x,y,cx,cy,sx,sy):return math.exp(-.5*((x-cx)/sx)**2-.5*((y-cy)/sy)**2)
+    for v in obj.data.vertices:
+        p=obj.matrix_world @ v.co;x=abs(p.x*50);y=140-p.z*50
+        front=max(0.,min(1.,-p.y/.12))
+        knees=ga(x,y,14,197,5.2,4.0);elbows=ga(x,y,38,137,4.0,5.0)
+        digits=ga(x,y,43,184,5.0,6.0);shoulder=ga(x,y,25,100,6.4,6.0)
+        warm=.58*knees+.48*elbows+.44*digits+.18*shoulder
+        sternum=front*ga(x,y,0,106,2.0,10.0)
+        clavicle=front*ga(x,y,14,94,6.5,2.7)
+        mottling=.006*math.sin(x*2.9+y*.83)*math.sin(y*1.61)
+        attr.data[v.index].color=(.30+.045*warm+.020*clavicle-.014*sternum+mottling,
+            .145-.017*warm+.009*clavicle-.009*sternum+mottling*.5,
+            .088+.009*warm+.005*clavicle-.002*sternum+mottling*.35,1)
+    nodes=mat.node_tree.nodes;links=mat.node_tree.links
+    pigment=nodes.new('ShaderNodeVertexColor');pigment.layer_name=attr.name
+    links.new(pigment.outputs['Color'],nodes.get('Principled BSDF').inputs['Base Color'])
+    obj.data.materials.clear();obj.data.materials.append(mat)

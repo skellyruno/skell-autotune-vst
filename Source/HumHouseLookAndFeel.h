@@ -20,7 +20,7 @@ inline juce::Image makeFilledEmblem() {
   skellytune::brand::Alpha original{};
   for(int y=0;y<n;++y)for(int x=0;x<n;++x)
     original[y*n+x]=source.getPixelAt(x,y).getAlpha();
-  const auto alpha=skellytune::brand::filledCrown(original);
+  const auto alpha=skellytune::brand::filledEmblem(original);
   auto filled=source.createCopy();
   for(int y=0;y<n;++y)for(int x=0;x<n;++x)
     if(alpha[y*n+x]!=original[y*n+x])
@@ -309,7 +309,7 @@ public:
             button.getProperties().getWithDefault("themeEmblem", false))) {
       juce::Graphics::ScopedSaveState state(g);
       const auto bounds=button.getLocalBounds().toFloat();
-      // Original source silhouette with the requested filled crown.
+      // Filled skull and crossed bones inside the original silhouette.
       // The source PNG remains unchanged; only this editor presentation differs.
       if(emblem.isValid()) {
         g.setOpacity(button.isEnabled()?1.f:.45f);

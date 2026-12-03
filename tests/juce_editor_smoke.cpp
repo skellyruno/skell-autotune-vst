@@ -31,18 +31,25 @@ static int runSmoke(int argc, char** argv)
     }
     const auto filled=humtune::makeFilledEmblem();
     if(!filled.isValid()||filled.getWidth()!=220||filled.getHeight()!=220)return 70;
+    skellytune::brand::Alpha originalAlpha{};
+    for(int y=0;y<220;++y)for(int x=0;x<220;++x)
+        originalAlpha[y*220+x]=emblemPixels.getPixelAt(x,y).getAlpha();
+    const auto inside=skellytune::brand::silhouette(originalAlpha);
     unsigned filledCount=0;
     for(int y=0;y<220;++y)for(int x=0;x<220;++x){
         const auto original=emblemPixels.getPixelAt(x,y),updated=filled.getPixelAt(x,y);
         if(updated.getAlpha()<original.getAlpha())return 71;
         if(updated!=original){
-            if(y<25||y>=86)return 72;
+            if(!inside[y*220+x]||skellytune::brand::featureProtection(x,y)>=1.f)return 72;
             ++filledCount;
         }
     }
-    if(filledCount<1500||filled.getPixelAt(116,60).getARGB()!=skellytune::brand::green
+    if(filledCount<5000||filled.getPixelAt(116,60).getARGB()!=skellytune::brand::green
        ||filled.getPixelAt(0,0).getAlpha()!=0)return 73;
-    std::cout<<"PASS canonical emblem filled crown: "<<filledCount<<" strengthened pixels\n";
+    for(const auto point : {juce::Point<int>(51,125),juce::Point<int>(181,123),
+                            juce::Point<int>(61,172),juce::Point<int>(169,171)})
+        if(filled.getPixelAt(point.x,point.y).getAlpha()!=255)return 75;
+    std::cout<<"PASS canonical emblem solid fill: "<<filledCount<<" strengthened pixels\n";
 #if defined(SKELLYTUNE_HAS_BLENDER_ASSETS)
     if (!skellytune::visual::available()) {
         std::cerr << "FAIL: embedded Blender atlas could not be decoded\n";
