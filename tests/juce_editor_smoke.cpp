@@ -232,6 +232,25 @@ static int runSmoke(int argc, char** argv)
             return 28;
         }
         const float layoutScale = scene.width / 700.0f;
+        // Readability is a physical-pixel contract, not only proportional
+        // component geometry. Check real LookAndFeel font and menu metrics.
+        auto& look=editor->getLookAndFeel();
+        for(auto* control : {root,range,scaleSelector}) {
+            auto* combo=dynamic_cast<juce::ComboBox*>(control);
+            if(!combo || look.getComboBoxFont(*combo).getHeight()<9.99f) {
+                std::cerr << "FAIL compact selector type " << scene.name << "\n";return 64;
+            }
+        }
+        int menuW=0,menuH=0;
+        const juce::String longItem="MetaTune 2.5: native formants";
+        look.getIdealPopupMenuItemSize(longItem,false,0,menuW,menuH);
+        juce::GlyphArrangement glyphs;
+        glyphs.addLineOfText(look.getPopupMenuFont().boldened(),longItem,0.f,0.f);
+        if(look.getPopupMenuFont().getHeight()<11.49f || menuH<24
+           || menuW<glyphs.getBoundingBox(0,-1,true).getWidth()+50*layoutScale
+           || look.getLabelFont(*formantNumber).getHeight()<9.49f) {
+            std::cerr << "FAIL compact popup/readout metrics " << scene.name << "\n";return 65;
+        }
         if (std::abs(skeleton->getWidth() - juce::roundToInt(256 * layoutScale)) > 1
             || std::abs(formant->getWidth() - juce::roundToInt(34 * layoutScale)) > 1
             || std::abs(formant->getBounds().getCentreX() - scene.width / 2) > 1

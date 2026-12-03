@@ -166,15 +166,15 @@ def sculpt_foot(s,f,c):
 def sculpt_shoulder(s,f,c):
     ell,shaft,skin=(c[k] for k in ('ell','shaft','skin'))
     shaft('Sloping trapezius',(140+s*4,84,0),(140+s*23,97,.025),[(0,2.8*f,3.5*f),(.27,4.8*f,5*f),(.65,4.9*f,5.4*f),(1,4*f,4.1*f)],skin)
-    ell('Deltoid cap',140+s*24,99,6.9*f,7.1*f,7.4*f,skin,.015)
+    ell('Deltoid cap',140+s*24,99,6.3*f,6.8*f,6.9*f,skin,.015)
 
 def sculpt_torso(f,c):
     # One registered quad surface: anatomical relief is sculpted into the
     # continuous ring topology, rather than pasted-on chest/abdominal spheres.
     P,finish,ell,skin=(c[k] for k in ('P','finish','ell','skin'))
     raw=[(80,2+5*f,2+5*f),(85,3+5.5*f,3+5.5*f),(94,3+18*f,3+9*f),
-         (102,4+23*f,4+12*f),(112,4+21*f,4+13*f),(124,4+18*f,4+11*f),
-         (139,3+15*f,3+9.8*f),(151,4+15.5*f,4+10.2*f),
+         (102,4+22*f,4+12.7*f),(112,4+21*f,4+13.4*f),(124,4+18.3*f,4+11.7*f),
+         (139,3+15.5*f,3+10.2*f),(151,4+16*f,4+10.4*f),
          (162,3+15*f,3+9*f),(173,3+9*f,3+7*f)]
     def section(y):
         for i in range(len(raw)-1):
@@ -188,12 +188,13 @@ def sculpt_torso(f,c):
     def relief(x,y):
         # Clavicles, pectorals, sternum, rib margins, abdominal planes and iliac crest.
         ax=abs(x)
-        return (-2.6*ga(ax,y,10,106,8,5.3)+.95*ga(ax,y,0,107,2.1,8)
+        return (-2.9*ga(ax,y,10,106,8,5.6)+1.15*ga(ax,y,0,107,1.9,8)
             +1.25*ga(ax,y,11,116,8.1,1.5)-.8*ga(ax,y,7,122,5.5,4.5)
             -1.15*ga(ax,y,5.8,130,4.3,3.5)-.75*ga(ax,y,5.4,139,4.0,3.4)
             +.6*ga(ax,y,0,132,1.2,12)+.6*ga(ax,y,0,143,1.8,2.3)
             -1.35*ga(ax,y,14,151,3.3,4.5)+.55*ga(ax,y,9,158,3.4,2.6)
-            -.8*ga(ax,y,13,94,7,1.9))
+            -1.1*ga(ax,y,13,94,7,1.8)+.55*ga(ax,y,8,97,4.7,1.6)
+            -.44*ga(ax,y,11,126,3.1,6.6))
     n=96;rows=94;verts=[];faces=[]
     for j in range(rows):
         y=80+93*j/(rows-1);width,depth=section(y)
@@ -210,4 +211,8 @@ def sculpt_torso(f,c):
     import bmesh
     bm=bmesh.new();bm.from_mesh(me);bmesh.ops.recalc_face_normals(bm,faces=bm.faces);bm.to_mesh(me);bm.free()
     obj=bpy.data.objects.new('Sculpted anatomical trunk',me);bpy.context.scene.collection.objects.link(obj);finish(obj,skin,'Sculpted anatomical trunk')
-    ell('Continuous neck',140,79,5.8*f,5.3*f,8*f,skin,.015)
+    # Overlap the registered jaw, then flare toward the clavicles.
+    shaft=c['shaft']
+    shaft('Continuous neck',(140,75,.034),(140,91,.010),
+          [(0,4.6*f,4.7*f),(.18,5.3*f,5.1*f),(.42,5.1*f,4.9*f),
+           (.72,6.1*f,5.5*f),(1,8.5*f,6.2*f)],skin,n=32)

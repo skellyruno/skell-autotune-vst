@@ -27,8 +27,10 @@ public:
     addAndMakeVisible(button);
   }
   void getIdealSize(int& width, int& height) override {
-    width = juce::roundToInt(158 * zoom);
-    height = juce::roundToInt(29 * zoom);
+    const juce::Font font(juce::FontOptions(juce::jmax(11.5f,14*zoom)));
+    width = juce::jmax(170,juce::roundToInt(158*zoom),
+        juce::roundToInt(humtune::measureLabel(font,caption)+38*zoom+4));
+    height = juce::jmax(24,juce::roundToInt(29*zoom));
   }
   void resized() override { button.setBounds(getLocalBounds()); }
   void paintOverChildren(juce::Graphics& g) override {
@@ -38,9 +40,9 @@ public:
       g.fillRoundedRectangle(area.toFloat(), 4.0f);
     }
     g.setColour(colour);
-    g.setFont(juce::Font(juce::FontOptions(14 * zoom)));
+    g.setFont(juce::Font(juce::FontOptions(juce::jmax(11.5f,14 * zoom))));
     auto mark = area.removeFromRight(juce::roundToInt(18 * zoom)).toFloat();
-    g.drawText(caption, area, juce::Justification::centredLeft, false);
+    g.drawFittedText(caption, area, juce::Justification::centredLeft, 1, .88f);
     if (active) {
       const auto c = mark.getCentre();
       juce::Path check;
@@ -115,6 +117,8 @@ HumHouseVocalTuneEditor::HumHouseVocalTuneEditor(HumHouseVocalTuneProcessor &p)
   humanizeAtt = std::make_unique<SliderAttach>(apvts, "humanize", humanizeKnob);
   formantAtt = std::make_unique<SliderAttach>(apvts, "formantShift", formantKnob);
   formantValue.setName("Formant shift number");
+  formantValue.getProperties().set("compactReadout",true);
+  formantValue.setBorderSize(juce::BorderSize<int>(0));
   formantValue.setJustificationType(juce::Justification::centred);
   formantValue.setInterceptsMouseClicks(false, false);
   addAndMakeVisible(formantValue);
@@ -562,8 +566,12 @@ void HumHouseVocalTuneEditor::paintBackdrop(juce::Graphics &g) {
                   juce::Colour colour,
                   juce::Justification align = juce::Justification::centred) {
     g.setColour(colour);
-    g.setFont(juce::Font(juce::FontOptions(size).withStyle("Bold")));
-    g.drawText(value, x, y, w, h, align, false);
+    // Physical-pixel font floor at compact zoom; decorative tiny captions
+    // remain subordinate. Fitted single lines respect their design boxes.
+    const float floor=(size>=10.f?8.7f:6.8f)/scale;
+    const float fitted=juce::jmin(float(h)-.5f,juce::jmax(size,floor));
+    g.setFont(juce::Font(juce::FontOptions(fitted).withStyle("Bold")));
+    g.drawFittedText(value, x, y, w, h, align, 1, .82f);
   };
   auto panel = [&](juce::Rectangle<float> bounds, juce::Colour fill,
                    float radius) {
@@ -622,16 +630,16 @@ void HumHouseVocalTuneEditor::paintBackdrop(juce::Graphics &g) {
   g.setGradientFill(logo);
   g.drawText("SKELLYTUNE", 72, 23, 148, 26,
              juce::Justification::centredLeft, false);
-  text("PITCH CORRECTION", 73, 49, 156, 11, 9, p.textDim,
+  text("PITCH CORRECTION", 73, 48, 142, 14, 9, p.textDim,
        juce::Justification::centredLeft);
 
   panel({24, 84, 652, 286}, p.surface, 12);
   text("RETUNE", 36, 124, 160, 22, 16, p.bodyText);
   text("HUMANIZE", 504, 124, 160, 22, 16, p.bodyText);
-  text("KEY", 386, 8, 52, 14, 11, p.bodyText, juce::Justification::centredLeft);
-  text("SCALE", 450, 8, 154, 14, 11, p.bodyText,
+  text("KEY", 386, 4, 52, 20, 11, p.bodyText, juce::Justification::centredLeft);
+  text("SCALE", 450, 4, 154, 20, 11, p.bodyText,
        juce::Justification::centredLeft);
-  text("INPUT TYPE", 234, 8, 140, 14, 11, p.bodyText,
+  text("INPUT TYPE", 234, 4, 140, 20, 11, p.bodyText,
        juce::Justification::centredLeft);
   // Full-width rectangular instrument strip; 48px high instead of 64.
   panel({24, 386, 652, 48}, p.bgDark, 3);
@@ -681,9 +689,9 @@ void HumHouseVocalTuneEditor::paint(juce::Graphics &g) {
   const auto drawNote = [&](int midi, int x, juce::Colour colour) {
     if (midi < 0) return;
     g.setColour(colour);
-    g.setFont(juce::Font(juce::FontOptions(12.0f).withStyle("Bold")));
-    g.drawText(kNoteNames[midi % 12] + juce::String(midi / 12 - 1),
-               x, 387, 34, 20, juce::Justification::centred);
+    g.setFont(juce::Font(juce::FontOptions(juce::jmax(12.f,9.f/scaleFactor())).withStyle("Bold")));
+    g.drawFittedText(kNoteNames[midi % 12] + juce::String(midi / 12 - 1),
+               x, 387, 34, 20, juce::Justification::centred, 1, .85f);
   };
   drawNote(displayDetectedMidi, 118, p.heatCold);
   drawNote(displayTargetMidi, 230, p.heatWarm);
@@ -810,7 +818,7 @@ void HumHouseVocalTuneEditor::resized() {
   retuneValue.setBounds(rect(40, 307, 152, 32));
   humanizeValue.setBounds(rect(508, 307, 152, 32));
   formantKnob.setBounds(rect(333, 393, 34, 34));
-  formantValue.setBounds(rect(385, 387, 44, 18));
+  formantValue.setBounds(rect(385, 387, 64, 18));
   orb.setBounds(rect(222, 102, 256, 256));
   rootNoteBox.setBounds(rect(382, 26, 62, 30));
   scaleBox.setBounds(rect(450, 26, 154, 30));

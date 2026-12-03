@@ -57,6 +57,13 @@ def build_and_export(out,body_objects,head_objects):
         mat=next((m for m in me.materials if m),None);rgb=tuple(mat.diffuse_color[:3]) if mat else (.6,.6,.6)
         pigment=me.color_attributes.get('AnatomicalPigment')
         if pigment is not None and pigment.domain!='POINT':pigment=None
+        # Snapshot RNA color data BEFORE creating or modifying deform groups.
+        # Vertex-group writes can reallocate mesh custom-data storage and
+        # invalidate the color attribute handle (observed NaN RGB in rig_08).
+        colors=None if pigment is None else [tuple(c.color[:3]) for c in pigment.data]
+        if colors is not None:
+            if len(colors)!=len(me.vertices) or not all(math.isfinite(x) and 0<=x<=1 for c in colors for x in c):
+                raise ValueError(f'{obj.name}: invalid evaluated anatomical pigment')
         groups=[new.vertex_groups.new(name=b[0]) for b in BONES]
         for v in me.vertices:
             p=to_screen(v.co);n=(v.normal.x,-v.normal.z,v.normal.y)
@@ -64,8 +71,8 @@ def build_and_export(out,body_objects,head_objects):
             ids=[j for j,w in ws];ww=[w/total for j,w in ws]
             for j,w in zip(ids,ww):groups[j].add([v.index],w,'REPLACE')
             ids+=(4-len(ids))*[0];ww+=(4-len(ww))*[0.]
-            color=tuple(pigment.data[v.index].color[:3]) if pigment is not None else rgb
-            if pigment is not None:pigmented_vertices+=1
+            color=colors[v.index] if colors is not None else rgb
+            if colors is not None:pigmented_vertices+=1
             verts.append((*p,*n,*color,*ids,*ww))
         for t in me.loop_triangles:faces.append(tuple(base+i for i in t.vertices))
         mod=new.modifiers.new('Live 3D skinning','ARMATURE');mod.object=rig;new.parent=rig;meshes.append(new)

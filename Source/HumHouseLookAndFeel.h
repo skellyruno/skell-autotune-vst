@@ -5,6 +5,12 @@
 #include <cmath>
 
 namespace humtune {
+// Glyph bounds use actual font metrics, including long scale names.
+inline float measureLabel(const juce::Font& font, const juce::String& text) {
+  juce::GlyphArrangement glyphs;
+  glyphs.addLineOfText(font,text,0.f,0.f);
+  return glyphs.getBoundingBox(0,-1,true).getWidth();
+}
 struct Palette {
   juce::Colour body{0xffdedbd1}, surface{0xffebe8df}, edge{0xffaba99e},
       bodyText{0xff252b26};
@@ -95,9 +101,9 @@ public:
                         juce::Slider::SliderStyle style, juce::Slider &slider) override {
     if (static_cast<bool>(slider.getProperties().getWithDefault("referenceReadout", false))) {
       g.setColour(palette.textValue);
-      g.setFont(juce::Font(juce::FontOptions(15 * scale)));
-      g.drawText(slider.getTextFromValue(slider.getValue()), x, y, w, h,
-                 juce::Justification::centred, false);
+      g.setFont(juce::Font(juce::FontOptions(juce::jmax(10.5f,15 * scale))));
+      g.drawFittedText(slider.getTextFromValue(slider.getValue()), x, y, w, h,
+                       juce::Justification::centred, 1, .85f);
       return;
     }
     LookAndFeel_V4::drawLinearSlider(g, x, y, w, h, position, minimum,
@@ -412,11 +418,11 @@ public:
                     ? juce::Colour(0xfff2f5f1)
                     : juce::Colour(0xff17231d));
     g.setFont(juce::Font(
-        juce::FontOptions((key == 0 ? 13 : 15) * scale).withStyle("Bold")));
+        juce::FontOptions(juce::jmax(10.f,(key == 0 ? 13 : 15) * scale)).withStyle("Bold")));
     auto b = button.getLocalBounds();
     if (key != 0)
       b = b.removeFromBottom(juce::roundToInt(26 * scale));
-    g.drawText(button.getButtonText(), b, juce::Justification::centred, false);
+    g.drawFittedText(button.getButtonText(), b, juce::Justification::centred, 1, .85f);
   }
   void drawComboBox(juce::Graphics &g, int w, int h, bool, int, int, int, int,
                     juce::ComboBox &box) override {
@@ -433,12 +439,13 @@ public:
     g.fillPath(p);
   }
   juce::Font getPopupMenuFont() override {
-    return juce::Font(juce::FontOptions(juce::jmax(10.f, 12 * scale)));
+    return juce::Font(juce::FontOptions(juce::jmax(11.5f, 12 * scale)));
   }
-  void getIdealPopupMenuItemSize(const juce::String &, bool separator, int,
+  void getIdealPopupMenuItemSize(const juce::String &text, bool separator, int,
                                  int &width, int &height) override {
-    width = juce::roundToInt(190 * scale);
-    height = separator ? 4 : juce::jmax(18, juce::roundToInt(29 * scale));
+    const int measured=juce::roundToInt(measureLabel(getPopupMenuFont().boldened(),text)+56*scale+4);
+    width = juce::jmax(170, juce::roundToInt(190 * scale), measured);
+    height = separator ? 4 : juce::jmax(24, juce::roundToInt(29 * scale));
   }
   void drawPopupMenuBackground(juce::Graphics &g, int w, int h) override {
     g.fillAll(palette.surface);
@@ -452,7 +459,7 @@ public:
                                   const juce::Rectangle<int> &area,
                                   const juce::String &text) override {
     g.setColour(palette.textDim);
-    g.setFont(juce::Font(juce::FontOptions(11 * scale).withStyle("Bold")));
+    g.setFont(juce::Font(juce::FontOptions(juce::jmax(10.5f,11 * scale)).withStyle("Bold")));
     g.drawText(text.toUpperCase(), area.reduced(14 * scale, 0),
                juce::Justification::centredLeft, false);
   }
@@ -475,11 +482,11 @@ public:
     g.setColour((ticked ? palette.bodyText.interpolatedWith(palette.accentDim, .45f)
                         : palette.bodyText).withAlpha(active ? 1.f : .4f));
     g.setFont(ticked ? getPopupMenuFont().boldened() : getPopupMenuFont());
-    g.drawText(text,
+    g.drawFittedText(text,
                b.withTrimmedLeft(9 * scale)
                    .withTrimmedRight(35 * scale)
                    .toNearestInt(),
-               juce::Justification::centredLeft, false);
+               juce::Justification::centredLeft, 1, .88f);
     auto check = juce::Rectangle<float>(b.getRight() - 25 * scale,
                                         b.getCentreY() - 8 * scale, 16 * scale,
                                         16 * scale);
@@ -497,7 +504,7 @@ public:
     }
   }
   juce::Font getComboBoxFont(juce::ComboBox &) override {
-    return juce::Font(juce::FontOptions(13 * scale));
+    return juce::Font(juce::FontOptions(juce::jmax(10.f,13 * scale)));
   }
   void positionComboBoxText(juce::ComboBox &box, juce::Label &label) override {
     const bool key = static_cast<bool>(box.getProperties().getWithDefault("keyReadout", false));
@@ -505,9 +512,15 @@ public:
     const auto arrow = juce::roundToInt(18 * scale);
     label.setBounds(inset, 1, juce::jmax(1, box.getWidth() - inset - arrow),
                     box.getHeight() - 2);
+    label.setBorderSize(juce::BorderSize<int>(0));
+    label.setMinimumHorizontalScale(.75f);
     label.setFont(getComboBoxFont(box));
   }
   juce::Font getLabelFont(juce::Label &label) override {
+    if (auto* box=dynamic_cast<juce::ComboBox*>(label.getParentComponent()))
+      return getComboBoxFont(*box);
+    if (static_cast<bool>(label.getProperties().getWithDefault("compactReadout",false)))
+      return juce::Font(juce::FontOptions(juce::jmax(9.5f,12*scale)).withStyle("Bold"));
     if (static_cast<bool>(label.getProperties().getWithDefault("majorReadout", false)))
       return juce::Font(juce::FontOptions(21 * scale).withStyle("Bold"));
     return juce::Font(juce::FontOptions(

@@ -80,7 +80,12 @@ def satin_toolgrain(mat):
 satin_toolgrain(metal)
 edge = material("Machined bevel",(.44,.47,.45),.17,.95)
 black = material("Blackened steel",(.027,.032,.029),.31,.7)
-glass = material("Smoky emerald glass",(.04,.18,.068),.12,.05,.82)
+glass = material("Smoky emerald glass",(.84,.95,.87),.12,0,1.0)
+# Absorption belongs in the glass wall volume, not an opaque solid sphere.
+absorb=glass.node_tree.nodes.new("ShaderNodeVolumeAbsorption")
+absorb.inputs["Color"].default_value=(.22,.76,.39,1)
+absorb.inputs["Density"].default_value=.48
+glass.node_tree.links.new(absorb.outputs["Volume"],glass.node_tree.nodes.get("Material Output").inputs["Volume"])
 inside = material("Dark emerald chamber",(.013,.055,.024),.29,.12)
 # Subtle procedural roughness on bone and skin, no etched knob ornament.
 for mat, scale, strength in ((bone,36,.16),(skin,42,.08),(skin_hi,42,.08)):
@@ -215,17 +220,25 @@ def cut(obj, tool):
 def skull():
     cranium=ell("Cranium",140,51,17,14.3,16.8,bone,.045,segments=64,rings=40)
     ell("Occipital vault",140,48,13.2,12.4,11.5,bone,.10,segments=40,rings=24)
-    ell("Maxilla",140,64,11.4,8.2,7.1,bone,-.09)
+    maxilla=ell("Maxilla",140,64,11.4,8.2,7.1,bone,-.09)
     # True concave sockets carved into the cranium, rather than black decals.
     for s in (-1,1):
-        tool=ell("Socket cutter",140+s*7.8,55.3,6.1,8.6,5.8,cavity,-.245,segments=40,rings=24)
+        tool=ell("Socket cutter",140+s*7.7,55.5,5.9,8.6,4.9,cavity,-.245,segments=40,rings=24)
+        tool.rotation_euler.y=s*.16
         cut(cranium,tool)
-        ell("Socket interior",140+s*8,55,5.8,3.2,5.7,cavity,-.105)
+        interior=ell("Socket interior",140+s*7.7,55.5,5.35,2.7,4.4,cavity,-.105)
+        interior.rotation_euler.y=s*.16
         tube("Zygomatic arch",[(140+s*7,62,-.155),(140+s*13,61,-.09),(140+s*15,57,.07)],1.7,bone)
         ell("Mastoid process",140+s*12.8,62.5,2.6,3.4,3.8,joint,.065)
         tube("Brow ridge",[(140+s*2.5,49,-.16),(140+s*8,47.5,-.20),(140+s*13,50,-.13)],1.4)
-    ell("Nasal recess",140,62,2.3,2.3,3.6,cavity,-.25)
-    tube("Nasal bridge",[(140,57,-.19),(140,59,-.225),(140,61,-.24)],.9,bone)
+    # Paired tapered cavities give the nasal aperture real depth.
+    for side in (-1,1):
+        tool=ell("Nasal aperture cutter",140+side*1.0,63.0,1.8,4.1,3.5,cavity,-.235,segments=32,rings=20)
+        tool.rotation_euler.y=side*.20
+        cut(maxilla,tool)
+        ell("Nasal aperture interior",140+side*.98,63.1,1.48,1.5,2.85,cavity,-.135)
+    tube("Nasal bridge",[(140,57,-.19),(140,59,-.225),(140,61,-.24)],.82,bone)
+    tube("Nasal septum",[(140,61,-.205),(140,64,-.192),(140,66,-.16)],.35,joint)
     tube("Mandible",[(128,63,0),(129,73,-.04),(134,77,-.12),(146,77,-.12),(151,73,-.04),(152,63,0)],2.5,joint)
     for row,y in ((0,69.3),(1,73.0)):
         for i in range(10):
@@ -337,15 +350,17 @@ def flesh_body(h):
     sculpt_torso(f,globals())
     for s in (-1,1):
         sculpt_shoulder(s,f,globals())
-        arm=[(21,96,0,7.8,7.0),(25,100,0,8.1,7.5),(28,109,.01,7.2,6.6),
-             (32,119,.02,6.8,6.5),(36,131,.025,4.8,5.1),(38,137,.025,4.2,4.6),
-             (40,146,.015,5.3,5.3),(41.5,156,.005,4.7,4.7),(43,169,-.01,3.2,3.1),
-             (43,177,-.01,3.0,2.8),(43,181,-.02,4.0,2.8),(43,186,-.02,3.1,2.2)]
+        arm=[(21,96,0,7.3,6.8),(25,100,0,7.7,7.5),(28,107,-.015,6.7,6.8),
+             (30,114,-.032,6.2,6.9),(33,122,-.016,5.8,6.2),(36,131,.025,4.6,4.7),
+             (38,137,.025,4.0,4.7),(39,141,.01,4.8,5.2),(40,147,-.014,5.1,5.0),
+             (41.5,156,-.005,4.4,4.3),(43,165,-.015,3.4,3.2),(43,173,-.01,2.8,2.7),
+             (43,177,-.01,2.9,2.6),(43,181,-.02,3.7,2.6),(43,186,-.02,3.0,2.1)]
         swept_limb("Continuous shoulder arm and wrist",[(140+s*x,y,d,rx,ry) for x,y,d,rx,ry in arm],f)
         sculpt_hand(s,f,globals())
-        leg=[(8,158,0,10.5,9.4),(10,166,0,10.2,9.2),(11,177,.01,9.3,8.6),
-             (13,190,.015,6.0,6.2),(14,197,.015,4.7,5.1),(15,204,.01,5.4,5.5),
-             (16,213,.005,6.1,5.8),(17,221,0,4.5,4.8),(18,230,0,3.1,3.4),
+        leg=[(8,158,0,10.1,9.6),(10,166,-.015,10.0,9.6),(11,174,-.045,9.1,9.2),
+             (12,182,-.042,7.8,8.1),(13,190,-.008,5.9,6.0),(14,197,-.04,4.8,5.3),
+             (14.5,201,.01,4.4,4.5),(15,205,.055,5.4,5.7),(16,211,.068,6.0,6.2),
+             (17,219,.045,4.8,5.0),(18,226,.006,3.35,3.5),(18,230,0,2.9,3.25),
              (18.5,234,-.01,3.1,3.1)]
         swept_limb("Continuous hip thigh knee and calf",[(140+s*x,y,d,rx,ry) for x,y,d,rx,ry in leg],f)
         sculpt_foot(s,f,globals())
@@ -391,14 +406,20 @@ clear_geometry()
 # True 3D glass with internal dark chamber, physical rim and studio reflections.
 # Strip lighting avoids three bright circular lamp reflections.
 key=bpy.data.objects["Broad studio key"]; key.data.shape="ELLIPSE"
-key.data.size=5.0; key.data.size_y=1.7; key.data.energy=225
+key.data.size=4.2; key.data.size_y=1.25; key.data.energy=210
 key.location=(-4,-4,6); look(key,(0,0,0))
 fill=bpy.data.objects["Cool fill"]; fill.data.shape="ELLIPSE"
-fill.data.size=.65; fill.data.size_y=5.8; fill.data.energy=35
+fill.data.size=.40; fill.data.size_y=5.1; fill.data.energy=42
 bpy.data.objects["Lower reflection"].data.energy=0
-glass.node_tree.nodes.get("Principled BSDF").inputs["Roughness"].default_value=.185
+bpy.data.objects["Emerald rim"].data.energy=235
+glass.node_tree.nodes.get("Principled BSDF").inputs["Roughness"].default_value=.125
 ell("Inner emerald chamber",140,140,112,112,112,inside,segments=96,rings=64)
-ell("Thick outer glass sphere",140,140,122,122,122,glass,segments=128,rings=64)
+shell=ell("Hollow optical glass wall",140,140,122,122,122,glass,segments=128,rings=96)
+bpy.context.view_layer.objects.active=shell
+bpy.ops.object.select_all(action="DESELECT");shell.select_set(True)
+bpy.ops.object.transform_apply(location=False,rotation=False,scale=True)
+wall=shell.modifiers.new("Actual 4.5-unit glass wall","SOLIDIFY");wall.thickness=.09;wall.offset=-1
+wall.use_even_offset=True
 bpy.ops.mesh.primitive_torus_add(major_segments=96,minor_segments=16,
     location=P(140,140,-.02),rotation=(math.pi/2,0,0),major_radius=2.53,minor_radius=.07)
 finish(bpy.context.object,black,"Blackened mounting ring")
@@ -415,11 +436,30 @@ fill.data.shape="RECTANGLE"; fill.data.energy=115; fill.data.size=2.5; fill.data
 # Restore the established hardware illumination before baking the knob.
 key.location=(-4,-4,5); look(key,(0,0,0))
 bpy.data.objects["Lower reflection"].data.energy=14
-bpy.ops.mesh.primitive_cylinder_add(vertices=128,radius=2.38,depth=.32,
-    location=(0,0,0),rotation=(math.pi/2,0,0))
-obj=finish(bpy.context.object,metal,"Turned metal dial cap")
-mod=obj.modifiers.new("Machined chamfer","BEVEL"); mod.width=.11; mod.segments=6
-obj.modifiers.new("Weighted normals","WEIGHTED_NORMAL")
+bpy.data.objects["Emerald rim"].data.energy=420
+# Lathe the uninterrupted cap from a slightly crowned, eased profile.
+# A narrow chamfer and blackened lower skirt are actual material boundaries.
+profile=[(.001,-.215),(1.15,-.211),(1.95,-.195),(2.12,-.182),(2.20,-.166),
+         (2.29,-.129),(2.35,-.070),(2.38,-.005),(2.38,.125),(2.33,.158),(.001,.158)]
+n=192;verts=[];faces=[]
+for r,d in profile:
+    for i in range(n):
+        a=2*math.pi*i/n;verts.append((r*math.cos(a),d,r*math.sin(a)))
+for j in range(len(profile)-1):
+    for i in range(n):
+        k=j*n+i;faces.append((k,k+n,(j+1)*n+(i+1)%n,j*n+(i+1)%n))
+faces.extend((tuple(reversed(range(n))),tuple(range((len(profile)-1)*n,len(profile)*n))))
+me=bpy.data.meshes.new("Lathed dial profile");me.from_pydata(verts,[],faces);me.update()
+obj=bpy.data.objects.new("Crowned machined dial cap",me);scene.collection.objects.link(obj);finish(obj,metal,obj.name)
+import bmesh
+bm=bmesh.new();bm.from_mesh(me);bmesh.ops.recalc_face_normals(bm,faces=list(bm.faces));bm.to_mesh(me);bm.free()
+obj.data.materials.append(edge);obj.data.materials.append(black)
+for p in me.polygons:
+    r=math.hypot(p.center.x,p.center.z)
+    p.material_index=2 if p.center.y>-.002 else (1 if r>2.2 else 0)
+# Toolgrain is generated in the lathe plane (XZ), never axial stripes.
+for node in metal.node_tree.nodes:
+    if node.bl_idname=='ShaderNodeTexWave':node.rings_direction='Y' 
 render("knob")
 bpy.ops.wm.save_as_mainfile(filepath=str(OUT/"knob.blend"),compress=True)
 print("SKELLYTUNE_BLENDER_BAKE_COMPLETE", bpy.app.version_string)
