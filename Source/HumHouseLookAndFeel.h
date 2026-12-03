@@ -1,6 +1,7 @@
 #pragma once
 #include "SkellyTuneRunes.h"
 #include "BlenderArtwork.h"
+#include "BrandMark.h"
 #include <JuceHeader.h>
 #include <cmath>
 
@@ -11,25 +12,41 @@ inline float measureLabel(const juce::Font& font, const juce::String& text) {
   glyphs.addLineOfText(font,text,0.f,0.f);
   return glyphs.getBoundingBox(0,-1,true).getWidth();
 }
+inline juce::Image makeFilledEmblem() {
+  const auto source=juce::ImageCache::getFromMemory(
+      SkellyTuneRunes::skell_emblem_png,SkellyTuneRunes::skell_emblem_pngSize);
+  constexpr int n=skellytune::brand::size;
+  if(!source.isValid() || source.getWidth()!=n || source.getHeight()!=n)return source;
+  skellytune::brand::Alpha original{};
+  for(int y=0;y<n;++y)for(int x=0;x<n;++x)
+    original[y*n+x]=source.getPixelAt(x,y).getAlpha();
+  const auto alpha=skellytune::brand::filledCrown(original);
+  auto filled=source.createCopy();
+  for(int y=0;y<n;++y)for(int x=0;x<n;++x)
+    if(alpha[y*n+x]!=original[y*n+x])
+      filled.setPixelAt(x,y,juce::Colour(skellytune::brand::green).withAlpha(alpha[y*n+x]/255.f));
+  return filled;
+}
 struct Palette {
   juce::Colour body{0xffdedbd1}, surface{0xffebe8df}, edge{0xffaba99e},
       bodyText{0xff252b26};
   juce::Colour metalHigh{0xffe4e4dc}, metalLow{0xff787e77};
   juce::Colour bgDark{0xff080e0b}, bgDeep{0xff030806}, bgPanel{0xff101713},
       bgSection{0xff18221c};
-  juce::Colour accent{0xff75ce40}, accentBright{0xffacfa78},
-      accentDim{0xff3b713a}, accentDeep{0xff1b3320};
+  juce::Colour accent{skellytune::brand::green}, accentBright{skellytune::brand::green},
+      accentDim{0xff187a0b}, accentDeep{0xff0b2f05};
   juce::Colour textBright{0xffedf2e9}, textDim{0xffa0afa4},
-      textValue{0xffb8fa95};
-  juce::Colour heatCold{0xffdbe9df}, heatWarm{0xff8fe85e};
+      textValue{skellytune::brand::green};
+  juce::Colour heatCold{0xffdbe9df}, heatWarm{skellytune::brand::green};
 };
 class HumHouseLookAndFeel : public juce::LookAndFeel_V4 {
 public:
   Palette palette;
   float illumination = .6f, flare = 0, lightPhase = 0;
   HumHouseLookAndFeel() {
-    emblem=juce::Drawable::createFromImageData(
-        SkellyTuneRunes::skell_emblem_png,SkellyTuneRunes::skell_emblem_pngSize);
+    emblem=makeFilledEmblem();
+    if(emblem.isValid() && emblem.getWidth()==220 && emblem.getHeight()==220)
+      emblem=emblem.getClippedImage({20,20,192,184});
     setTheme(0);
   }
   void setScale(float value) { scale = juce::jmax(0.1f, value); }
@@ -46,14 +63,8 @@ public:
     } else if (theme == 2) {
       palette.body = juce::Colour(0xff041007);
       palette.surface = juce::Colour(0xff0a2110);
-      palette.edge = juce::Colour(0xff285c35);
+      palette.edge = juce::Colour(0xff1b4a10);
       palette.bodyText = juce::Colour(0xffdcffdc);
-      palette.accent = juce::Colour(0xff48ff67);
-      palette.accentBright = juce::Colour(0xffb0ff86);
-      palette.accentDim = juce::Colour(0xff287b3e);
-      palette.accentDeep = juce::Colour(0xff0a3116);
-      palette.heatWarm = palette.accentBright;
-      palette.textValue = palette.accentBright;
     } else if (theme == 3) {
       palette.body = juce::Colour(0xffc9c1ae);
       palette.surface = juce::Colour(0xffddd5c3);
@@ -61,9 +72,6 @@ public:
       palette.bodyText = juce::Colour(0xff292c23);
       palette.metalHigh = juce::Colour(0xffe1dac7);
       palette.metalLow = juce::Colour(0xff817d6d);
-      palette.accent = juce::Colour(0xffa1ca48);
-      palette.accentBright = juce::Colour(0xffc5ef75);
-      palette.heatWarm = palette.accentBright;
     }
     // All four appearance choices now share a BLACK outer chassis.
     // Accent/metal treatment still varies, with restrained near-black
@@ -129,93 +137,67 @@ public:
       g.strokePath(path, juce::PathStrokeType(thickness,
           juce::PathStrokeType::curved, juce::PathStrokeType::rounded));
     };
-    if (small) {
-      // Recessed matte black cap within the panel's mounting pocket.
-      const float face = r * .83f;
-      juce::ColourGradient insetFace(juce::Colour(0xff292c2a), cx, cy-face,
-          juce::Colour(0xff070908), cx, cy+face, false);
-      insetFace.addColour(.55, juce::Colour(0xff131614));
-      g.setGradientFill(insetFace);
-      g.fillEllipse(cx-face, cy-face, 2*face, 2*face);
-      g.setColour(juce::Colour(0xff3b403d));
-      g.drawEllipse(cx-face, cy-face, 2*face, 2*face, .65f);
-      ring(r*.94f, start, end, juce::Colour(0xff242924), .65f);
-      ring(r*.94f, juce::jmin(centre,angle), juce::jmax(centre,angle),
-          active.withAlpha(.66f), .95f);
-      g.setColour(active.withAlpha(.9f));
-      g.drawLine(cx+std::sin(angle)*face*.42f, cy-std::cos(angle)*face*.42f,
-                 cx+std::sin(angle)*face*.87f, cy-std::cos(angle)*face*.87f,
-                 juce::jmax(.8f,1.35f*scale));
-      if (slider.isMouseOverOrDragging() || slider.hasKeyboardFocus(true)) {
-        g.setColour(active.withAlpha(.6f));
-        g.drawEllipse(cx-r, cy-r, 2*r, 2*r, .8f);
+    // A compact machined instrument control: recessed well, actual
+    // fluted gunmetal cap, restrained travel arc and inlaid green index.
+    const float face=r*(small?.83f:.79f);
+    const float track=r*.94f;
+    const auto bounds=[&](float radius){return juce::Rectangle<float>(cx-radius,cy-radius,2*radius,2*radius);};
+    if(!small) {
+      g.setColour(juce::Colours::black.withAlpha(.8f));
+      g.fillEllipse(bounds(r).translated(0,2*unit));
+      juce::ColourGradient housing(juce::Colour(0xff5e625f),cx-r,cy-r,
+          juce::Colour(0xff101210),cx+r,cy+r,false);
+      housing.addColour(.4,juce::Colour(0xff292c29));
+      g.setGradientFill(housing);g.fillEllipse(bounds(r));
+      g.setColour(juce::Colour(0xff080a09));g.fillEllipse(bounds(r*.965f));
+      ring(track,start,end,juce::Colour(0xff303530),juce::jmax(.7f,1.4f*unit));
+      // Functional scale marks, not illuminated decoration. Track and marks
+      // fit inside existing bounds and remain distinct at the minimum size.
+      for(int i=0;i<=10;++i){
+        const float t=i/10.f,a=start+t*(end-start);
+        const bool major=i==0||i==5||i==10;
+        const float ri=r*(major?.845f:.875f),ro=r*.91f;
+        g.setColour(juce::Colour(0xff757c76).withAlpha(major?.75f:.38f));
+        g.drawLine(cx+std::sin(a)*ri,cy-std::cos(a)*ri,
+                   cx+std::sin(a)*ro,cy-std::cos(a)*ro,juce::jmax(.65f,unit));
       }
-      return;
+    } else {
+      g.setColour(juce::Colour(0xff080a09));g.fillEllipse(bounds(r));
+      ring(track,start,end,juce::Colour(0xff303530),.65f);
     }
-    // Smooth turned-metal collar, matte face and one clear position index.
-    // No lathe rings, spokes, grip cuts, centre badge or decorative face marks.
-    g.setColour(juce::Colours::black.withAlpha(.7f));
-    g.fillEllipse(cx-r, cy-r+2*unit, 2*r, 2*r);
-    juce::ColourGradient bezel(juce::Colour(0xffa7aaa7), cx-r, cy-r,
-        juce::Colour(0xff181b19), cx+r, cy+r, false);
-    bezel.addColour(.48, juce::Colour(0xff4b4e4c));
-    g.setGradientFill(bezel);
-    g.fillEllipse(cx-r, cy-r, 2*r, 2*r);
-    const float inset = r * .92f;
-    g.setColour(juce::Colour(0xff080a09));
-    g.fillEllipse(cx-inset, cy-inset, 2*inset, 2*inset);
-    const float track = r * .84f;
-    ring(track, start, end, juce::Colour(0xff252b27), juce::jmax(1.0f, 3.3f*unit));
-    const float from = bipolar ? centre : start;
-    ring(track, juce::jmin(from,angle), juce::jmax(from,angle),
-         active.withAlpha(.22f + .14f*illumination), juce::jmax(1.5f, 7.0f*unit));
-    ring(track, juce::jmin(from,angle), juce::jmax(from,angle),
-         active, juce::jmax(1.0f, 2.5f*unit));
-    const float face = r * .73f;
-    // A narrow bevel adds depth without decorating the cap.
-    juce::ColourGradient bevel(juce::Colour(0xffd3d6d3), cx-face, cy-face,
-        juce::Colour(0xff333936), cx+face, cy+face, false);
-    bevel.addColour(.5, juce::Colour(0xff747a76));
-    g.setGradientFill(bevel);
-    g.fillEllipse(cx-face, cy-face, 2*face, 2*face);
-    const float capR = face*.955f;
-    juce::ColourGradient cap(juce::Colour(0xffaeb4b1), cx-face*.33f, cy-face,
-        juce::Colour(0xff535a56), cx+face*.45f, cy+face, false);
-    cap.addColour(.22, juce::Colour(0xff969e99));
-    cap.addColour(.70, juce::Colour(0xff666e69));
-    g.setGradientFill(cap);
-    g.fillEllipse(cx-capR, cy-capR, 2*capR, 2*capR);
-    juce::ColourGradient specular(juce::Colours::white.withAlpha(.085f), cx-capR*.35f, cy-capR*.65f,
-        juce::Colours::white.withAlpha(0.0f), cx+capR*.66f, cy+capR*.55f, true);
-    g.setGradientFill(specular);
-    g.fillEllipse(cx-capR,cy-capR,2*capR,2*capR);
+    const float from=bipolar?centre:start;
+    const float lo=juce::jmin(from,angle),hi=juce::jmax(from,angle);
+    if(!small)
+      ring(track,lo,hi,active.withAlpha(.14f+.08f*illumination),juce::jmax(1.2f,3.3f*unit));
+    ring(track,lo,hi,active,juce::jmax(small?.75f:1.f,1.65f*unit));
+    // Maintain a physically legible fallback for non-atlas developer builds.
+    juce::ColourGradient collar(juce::Colour(0xff626863),cx-face,cy-face,
+        juce::Colour(0xff101410),cx+face,cy+face,false);
+    g.setGradientFill(collar);g.fillEllipse(bounds(face));
+    juce::ColourGradient recess(juce::Colour(0xff303430),cx,cy-face*.67f,
+        juce::Colour(0xff111511),cx,cy+face*.67f,false);
+    g.setGradientFill(recess);g.fillEllipse(bounds(face*.70f));
     if (skellytune::visual::available()) {
-      // Rendered physical metal cap fills the existing rotary face only.
-      const float imageR=face*1.1765f; // Blender cylinder radius 2.38 / 2.8
-      g.drawImage(skellytune::visual::tile(19),
-          juce::Rectangle<float>(cx-imageR,cy-imageR,2*imageR,2*imageR));
+      const float imageR=face*1.1765f;
+      g.setOpacity(1.f);
+      g.setImageResamplingQuality(juce::Graphics::highResamplingQuality);
+      g.drawImage(skellytune::visual::tile(19),bounds(imageR));
     }
-    g.setColour(juce::Colours::black.withAlpha(.65f));
-    g.drawEllipse(cx-face, cy-face, 2*face, 2*face, juce::jmax(.65f,1.2f*unit));
-    ring(face*.98f, -1.55f, .35f, juce::Colours::white.withAlpha(.40f),
-         juce::jmax(.6f,1.3f*unit));
-    if (bipolar) {
+    if (bipolar&&!small) {
       g.setColour(palette.textDim);
-      g.drawLine(cx+std::sin(centre)*r*.92f, cy-std::cos(centre)*r*.92f,
-                 cx+std::sin(centre)*r*.99f, cy-std::cos(centre)*r*.99f,
-                 juce::jmax(.7f,1.1f*unit));
+      g.drawLine(cx+std::sin(centre)*r*.97f,cy-std::cos(centre)*r*.97f,
+                 cx+std::sin(centre)*r*.995f,cy-std::cos(centre)*r*.995f,
+                 juce::jmax(.7f,unit));
     }
-    g.setColour(juce::Colours::black.withAlpha(.5f));
-    g.drawLine(cx+std::sin(angle)*face*.56f+unit, cy-std::cos(angle)*face*.56f+unit,
-               cx+std::sin(angle)*face*.89f+unit, cy-std::cos(angle)*face*.89f+unit,
-               juce::jmax(1.3f,3.5f*unit));
-    g.setColour(juce::Colours::white);
-    g.drawLine(cx+std::sin(angle)*face*.56f, cy-std::cos(angle)*face*.56f,
-               cx+std::sin(angle)*face*.89f, cy-std::cos(angle)*face*.89f,
-               juce::jmax(1.0f,2.4f*unit));
-    if (slider.isMouseOverOrDragging() || slider.hasKeyboardFocus(true)) {
-      g.setColour(active.withAlpha(.8f));
-      g.drawEllipse(cx-r, cy-r, 2*r, 2*r, juce::jmax(.8f,1.4f*unit));
+    const auto marker=[&](juce::Colour colour,float width) {
+      g.setColour(colour);
+      g.drawLine(cx+std::sin(angle)*face*.44f,cy-std::cos(angle)*face*.44f,
+                 cx+std::sin(angle)*face*.68f,cy-std::cos(angle)*face*.68f,width);
+    };
+    marker(juce::Colours::black.withAlpha(.95f),juce::jmax(1.4f,4.2f*unit));
+    marker(active,juce::jmax(.85f,2.35f*unit));
+    if(slider.isMouseOverOrDragging()||slider.hasKeyboardFocus(true)){
+      g.setColour(active.withAlpha(.75f));g.drawEllipse(bounds(r),juce::jmax(.7f,1.1f*unit));
     }
   }
   juce::Button *createSliderButton(juce::Slider &, bool up) override {
@@ -327,11 +309,13 @@ public:
             button.getProperties().getWithDefault("themeEmblem", false))) {
       juce::Graphics::ScopedSaveState state(g);
       const auto bounds=button.getLocalBounds().toFloat();
-      // The owner-confirmed skull-and-crossbones PNG is embedded verbatim, not the old
-      // Skell Studio EXE skull or a regenerated approximation.
-      if (emblem)
-        emblem->drawWithin(g,bounds.reduced(1.5f*scale,1.5f*scale),
-            juce::RectanglePlacement::centred,button.isEnabled()?1.f:.45f);
+      // Original source silhouette with the requested filled crown.
+      // The source PNG remains unchanged; only this editor presentation differs.
+      if(emblem.isValid()) {
+        g.setOpacity(button.isEnabled()?1.f:.45f);
+        g.setImageResamplingQuality(juce::Graphics::highResamplingQuality);
+        g.drawImage(emblem,bounds.reduced(2.f*scale,2.f*scale),juce::RectanglePlacement::centred);
+      }
       if (button.isMouseOver() || button.hasKeyboardFocus(true)) {
         g.setColour(palette.accentBright.withAlpha(.75f));
         g.drawRoundedRectangle(bounds.reduced(.8f*scale),4.f*scale,juce::jmax(.65f,scale));
@@ -529,8 +513,8 @@ public:
   }
 
 private:
-  // Instance lifetime follows the editor/message manager, never static JUCE teardown.
-  std::unique_ptr<juce::Drawable> emblem;
+  // Filled presentation is cached once per editor; original image remains intact.
+  juce::Image emblem;
   float scale = 1;
 };
 } // namespace humtune

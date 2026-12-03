@@ -10,6 +10,7 @@ from pathlib import Path
 from mathutils import Vector, Matrix
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from anatomy_sculpt import sculpt_head, sculpt_hand, sculpt_foot, sculpt_shoulder, sculpt_torso, growth
+from dial_sculpt import sculpt_dial
 
 OUT = Path(sys.argv[sys.argv.index("--")+1]).resolve()
 OUT.mkdir(parents=True, exist_ok=True)
@@ -83,10 +84,10 @@ black = material("Blackened steel",(.027,.032,.029),.31,.7)
 glass = material("Smoky emerald glass",(.84,.95,.87),.12,0,1.0)
 # Absorption belongs in the glass wall volume, not an opaque solid sphere.
 absorb=glass.node_tree.nodes.new("ShaderNodeVolumeAbsorption")
-absorb.inputs["Color"].default_value=(.22,.76,.39,1)
+absorb.inputs["Color"].default_value=(.17,.76,.075,1)
 absorb.inputs["Density"].default_value=.48
 glass.node_tree.links.new(absorb.outputs["Volume"],glass.node_tree.nodes.get("Material Output").inputs["Volume"])
-inside = material("Dark emerald chamber",(.013,.055,.024),.29,.12)
+inside = material("Dark green chamber",(.010,.055,.0057),.29,.12)
 # Subtle procedural roughness on bone and skin, no etched knob ornament.
 for mat, scale, strength in ((bone,36,.16),(skin,42,.08),(skin_hi,42,.08)):
     nodes = mat.node_tree.nodes
@@ -141,7 +142,7 @@ def light(name, loc, power, color, size, target=(0,0,0)):
     return obj
 light("Broad studio key",(-3,-5,5),520,(1,.91,.78),4)
 light("Cool fill",(3,-4,1),145,(.76,.87,1),3)
-light("Emerald rim",(2,2,2),420,(.26,1,.38),3)
+light("Emerald rim",(2,2,2),420,(57/255,1,26/255),3)
 light("Lower reflection",(-1,-1,-4),80,(.55,.79,.66),2)
 permanent=set(bpy.data.objects)
 
@@ -449,29 +450,8 @@ fill.data.shape="RECTANGLE"; fill.data.energy=115; fill.data.size=2.5; fill.data
 key.location=(-4,-4,5); look(key,(0,0,0))
 bpy.data.objects["Lower reflection"].data.energy=14
 bpy.data.objects["Emerald rim"].data.energy=420
-# Lathe the uninterrupted cap from a slightly crowned, eased profile.
-# A narrow chamfer and blackened lower skirt are actual material boundaries.
-profile=[(.001,-.215),(1.15,-.211),(1.95,-.195),(2.12,-.182),(2.20,-.166),
-         (2.29,-.129),(2.35,-.070),(2.38,-.005),(2.38,.125),(2.33,.158),(.001,.158)]
-n=192;verts=[];faces=[]
-for r,d in profile:
-    for i in range(n):
-        a=2*math.pi*i/n;verts.append((r*math.cos(a),d,r*math.sin(a)))
-for j in range(len(profile)-1):
-    for i in range(n):
-        k=j*n+i;faces.append((k,k+n,(j+1)*n+(i+1)%n,j*n+(i+1)%n))
-faces.extend((tuple(reversed(range(n))),tuple(range((len(profile)-1)*n,len(profile)*n))))
-me=bpy.data.meshes.new("Lathed dial profile");me.from_pydata(verts,[],faces);me.update()
-obj=bpy.data.objects.new("Crowned machined dial cap",me);scene.collection.objects.link(obj);finish(obj,metal,obj.name)
-import bmesh
-bm=bmesh.new();bm.from_mesh(me);bmesh.ops.recalc_face_normals(bm,faces=list(bm.faces));bm.to_mesh(me);bm.free()
-obj.data.materials.append(edge);obj.data.materials.append(black)
-for p in me.polygons:
-    r=math.hypot(p.center.x,p.center.z)
-    p.material_index=2 if p.center.y>-.002 else (1 if r>2.2 else 0)
-# Toolgrain is generated in the lathe plane (XZ), never axial stripes.
-for node in metal.node_tree.nodes:
-    if node.bl_idname=='ShaderNodeTexWave':node.rings_direction='Y' 
+# Owner-requested new knob shape, actual Blender geometry.
+sculpt_dial(scene,metal,edge,black,finish)
 render("knob")
 bpy.ops.wm.save_as_mainfile(filepath=str(OUT/"knob.blend"),compress=True)
 print("SKELLYTUNE_BLENDER_BAKE_COMPLETE", bpy.app.version_string)

@@ -139,7 +139,10 @@ def sculpt_head(h,c):
                 rows.append(row)
             patch('Upper vermilion' if upper else 'Lower vermilion',rows,lip)
         tube('Lip separation',[pos(x,seam(x),-.009*(1-abs(x)/4.4)) for x in (-4.4,-2.5,-1.25,0,1.25,2.5,4.4)],.065*g,dark)
-    pivot=P(140,78,0);transform=Matrix.Translation(pivot) @ Matrix.Scale(1-.095*f,4) @ Matrix.Translation(-pivot)
+    # Adult cranial proportions: reduce excess crown height and width as
+    # soft tissue matures. The jaw pivot stays registered to the neck.
+    pivot=P(140,78,0)
+    transform=Matrix.Translation(pivot) @ Matrix.Diagonal((1-.18*f,1-.13*f,1-.16*f,1)) @ Matrix.Translation(-pivot)
     bpy.context.view_layer.update()
     for obj in list(bpy.data.objects):
         if obj not in original_objects:obj.matrix_world=transform @ obj.matrix_world

@@ -11,7 +11,7 @@
 class SkeletonOrb : public juce::Component {
   public:
     SkeletonOrb() { setInterceptsMouseClicks(false, false); }
-    juce::Colour accent{0xff86dc50}, metalHigh{0xffdeded3}, metalLow{0xff777b6e};
+    juce::Colour accent{0xff39ff1a}, metalHigh{0xffdeded3}, metalLow{0xff777b6e};
     float activity = 0;
     float humanize = 0.0f; // visual morph only
     float motionLevel = 0;
@@ -626,12 +626,12 @@ class SkeletonOrb : public juce::Component {
         g.fillEllipse(5, 5, 270, 270);
         g.setColour(juce::Colour(0xff07100b));
         g.fillEllipse(11, 11, 258, 258);
-        juce::ColourGradient glass(juce::Colour(0xff42734e), 87, 67, juce::Colour(0xff010302), 238, 243,
-                                   true);
-        glass.addColour(.19, juce::Colour(0xff285b3c));
-        glass.addColour(.40, juce::Colour(0xff163623));
-        glass.addColour(.72, juce::Colour(0xff07190f));
-        glass.addColour(.93, juce::Colour(0xff020704));
+        juce::ColourGradient glass(juce::Colours::black.interpolatedWith(accent,.40f),
+            87,67,juce::Colour(0xff010302),238,243,true);
+        glass.addColour(.19,juce::Colours::black.interpolatedWith(accent,.27f));
+        glass.addColour(.40,juce::Colours::black.interpolatedWith(accent,.15f));
+        glass.addColour(.72,juce::Colours::black.interpolatedWith(accent,.065f));
+        glass.addColour(.93,juce::Colours::black.interpolatedWith(accent,.018f));
         g.setGradientFill(glass);
         g.fillEllipse(18, 18, 244, 244);
         // Cached refractive layers increase spherical depth at low GPU cost.

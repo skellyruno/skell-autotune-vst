@@ -4,6 +4,7 @@
 #include "SkeletonOrb.h"
 #include "SkeletonMotion.h"
 #include "SkellyTuneRunes.h"
+#include "HumHouseLookAndFeel.h"
 #include <JuceHeader.h>
 #include <array>
 #include <cmath>
@@ -28,6 +29,20 @@ static int runSmoke(int argc, char** argv)
         || emblemPixels.getPixelAt(0,0).getAlpha()!=0) {
         std::cerr << "FAIL canonical Skell emblem asset\n"; return 52;
     }
+    const auto filled=humtune::makeFilledEmblem();
+    if(!filled.isValid()||filled.getWidth()!=220||filled.getHeight()!=220)return 70;
+    unsigned filledCount=0;
+    for(int y=0;y<220;++y)for(int x=0;x<220;++x){
+        const auto original=emblemPixels.getPixelAt(x,y),updated=filled.getPixelAt(x,y);
+        if(updated.getAlpha()<original.getAlpha())return 71;
+        if(updated!=original){
+            if(y<25||y>=86)return 72;
+            ++filledCount;
+        }
+    }
+    if(filledCount<1500||filled.getPixelAt(116,60).getARGB()!=skellytune::brand::green
+       ||filled.getPixelAt(0,0).getAlpha()!=0)return 73;
+    std::cout<<"PASS canonical emblem filled crown: "<<filledCount<<" strengthened pixels\n";
 #if defined(SKELLYTUNE_HAS_BLENDER_ASSETS)
     if (!skellytune::visual::available()) {
         std::cerr << "FAIL: embedded Blender atlas could not be decoded\n";
@@ -241,6 +256,13 @@ static int runSmoke(int argc, char** argv)
         // Readability is a physical-pixel contract, not only proportional
         // component geometry. Check real LookAndFeel font and menu metrics.
         auto& look=editor->getLookAndFeel();
+        const auto* branded=dynamic_cast<const humtune::HumHouseLookAndFeel*>(&look);
+        if(!branded||branded->palette.accent.getARGB()!=skellytune::brand::green
+            ||branded->palette.accentBright.getARGB()!=skellytune::brand::green
+            ||branded->palette.textValue.getARGB()!=skellytune::brand::green
+            ||branded->palette.heatWarm.getARGB()!=skellytune::brand::green){
+            std::cerr<<"FAIL common brand palette "<<scene.name<<"\n";return 74;
+        }
         for(auto* control : {root,range,scaleSelector}) {
             auto* combo=dynamic_cast<juce::ComboBox*>(control);
             if(!combo || look.getComboBoxFont(*combo).getHeight()<9.99f) {

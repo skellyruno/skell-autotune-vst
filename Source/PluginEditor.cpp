@@ -334,8 +334,8 @@ HumHouseVocalTuneEditor::HumHouseVocalTuneEditor(HumHouseVocalTuneProcessor &p)
     juce::Graphics sprite(runeSprites[i]);
     const float mix = .5f + .5f * std::cos(static_cast<float>(i) * .39f);
     const auto tint = mix < .55f
-        ? juce::Colour(0xff9b5cff).interpolatedWith(juce::Colour(0xff75ff45), mix / .55f)
-        : juce::Colour(0xff75ff45).interpolatedWith(juce::Colour(0xff3affd9), (mix - .55f) / .45f);
+        ? juce::Colour(0xff9b5cff).interpolatedWith(juce::Colour(skellytune::brand::green), mix / .55f)
+        : juce::Colour(skellytune::brand::green).interpolatedWith(juce::Colour(0xff3affd9), (mix - .55f) / .45f);
     sprite.setColour(tint.interpolatedWith(juce::Colour(0xffe8e6da), .52f));
     sprite.drawImageTransformed(tile, juce::AffineTransform::scale(size / 32.f), true);
   }
@@ -787,7 +787,7 @@ void HumHouseVocalTuneEditor::paintOverChildren(juce::Graphics &g) {
                              juce::Rectangle<float>(410,408,221,24)}) {
     juce::Graphics::ScopedSaveState glass(g);
     g.reduceClipRegion(bounds.toNearestInt());
-    juce::ColourGradient tint(juce::Colour(0xff0c2015).withAlpha(.17f),
+    juce::ColourGradient tint(lnf.palette.accentDeep.withAlpha(.17f),
       bounds.getX(),bounds.getY(),juce::Colours::black.withAlpha(.08f),
       bounds.getX(),bounds.getBottom(),false);
     g.setGradientFill(tint);

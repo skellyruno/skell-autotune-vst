@@ -86,7 +86,7 @@ jobs:
         id: artwork-cache
         with:
           path: reports/blender
-          key: skellytune-blender-ubuntu24-v2-${{ hashFiles('scripts/bake_skellytune.py', 'scripts/anatomy_sculpt.py', 'scripts/rig3d_bake.py', 'scripts/rig3d_export.py', 'scripts/assemble_skellytune_atlas.py') }}
+          key: skellytune-blender-ubuntu24-v2-${{ hashFiles('scripts/bake_skellytune.py', 'scripts/dial_sculpt.py', 'scripts/anatomy_sculpt.py', 'scripts/rig3d_bake.py', 'scripts/rig3d_export.py', 'scripts/assemble_skellytune_atlas.py') }}
       - name: Install offline asset authoring tools on cache miss
         if: steps.artwork-cache.outputs.cache-hit != 'true'
         run: |
@@ -137,6 +137,7 @@ jobs:
           name: SkellyTune-Blender-authoring-source
           path: |
             scripts/bake_skellytune.py
+            scripts/dial_sculpt.py
             scripts/anatomy_sculpt.py
             scripts/rig3d_bake.py
             scripts/rig3d_export.py
