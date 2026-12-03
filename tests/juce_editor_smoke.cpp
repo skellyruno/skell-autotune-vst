@@ -396,6 +396,19 @@ int main(int argc, char** argv)
             : (amount == 0.5 ? "skellytune-humanize-50" : "skellytune-humanize-100");
         if (!capturePose(name, .94, false)) return 34;
     }
+#if defined(SKELLYTUNE_HAS_3D_RIG)
+    if (!skeleton->has3DRig()) return 47;
+    skeleton->experimental3D=true;
+    for (const double amount : {0.0, 0.5, 1.0}) {
+        humanize->setValue(amount, juce::sendNotificationSync);
+        const char* name=amount==0.0?"skellytune-real3d-00":
+            (amount==0.5?"skellytune-real3d-50":"skellytune-real3d-100");
+        if (!capturePose(name,1.3,false) || !skeleton->last3DRendered) return 48;
+    }
+    if (!capturePose("skellytune-real3d-other-pose",3.4,false) || !skeleton->last3DRendered
+        || !capturePose("skellytune-real3d-reduced-motion",1.3,true) || !skeleton->last3DRendered) return 49;
+    skeleton->experimental3D=false;
+#endif
     // Capture the combined most crowded state at minimum supported scale.
     editor->setSize(420, 408);
     humanize->setValue(1.0, juce::sendNotificationSync);

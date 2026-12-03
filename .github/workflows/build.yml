@@ -86,7 +86,7 @@ jobs:
         id: artwork-cache
         with:
           path: reports/blender
-          key: skellytune-blender-ubuntu24-v1-${{ hashFiles('scripts/bake_skellytune.py', 'scripts/assemble_skellytune_atlas.py') }}
+          key: skellytune-blender-ubuntu24-v2-${{ hashFiles('scripts/bake_skellytune.py', 'scripts/anatomy_sculpt.py', 'scripts/rig3d_bake.py', 'scripts/rig3d_export.py', 'scripts/assemble_skellytune_atlas.py') }}
       - name: Install offline asset authoring tools on cache miss
         if: steps.artwork-cache.outputs.cache-hit != 'true'
         run: |
@@ -100,6 +100,33 @@ jobs:
           blender --version
           blender -b -t 4 --python-exit-code 1 --python scripts/bake_skellytune.py -- reports/blender
           /usr/bin/python3 scripts/assemble_skellytune_atlas.py reports/blender
+          blender -b -t 4 --python-exit-code 1 --python scripts/rig3d_bake.py -- reports/blender/rigs
+      - name: Test actual 3D geometry skinning and rasterization
+        run: |
+          mkdir -p reports/rig3d
+          c++ -O3 -std=c++20 -UNDEBUG -ISource tests/rig3d_regression.cpp -o reports/rig3d/regression
+          set -o pipefail
+          for stage in 00 04 08; do
+            case "$stage" in 00) h=0 ;; 04) h=0.5 ;; 08) h=1 ;; esac
+            reports/rig3d/regression "reports/blender/rigs/rig_${stage}.sk3d" "reports/rig3d/pose_${stage}_" "$h"
+          done | tee reports/rig3d/results.txt
+      - name: Upload verified experimental 3D assets
+        uses: actions/upload-artifact@v6
+        with:
+          name: SkellyTune-Blender-rigs
+          path: reports/blender/rigs/*.sk3d
+          if-no-files-found: error
+      - name: Upload Blender armature projects and regression evidence
+        uses: actions/upload-artifact@v6
+        with:
+          name: SkellyTune-3D-armature-evidence
+          path: |
+            reports/blender/rigs/*.blend
+            reports/blender/rigs/rig_manifest.json
+            reports/rig3d/*.rgba
+            reports/rig3d/results.txt
+          if-no-files-found: error
+          retention-days: 30
       - name: Upload authoring scripts for reproducible offline bake
         if: always()
         uses: actions/upload-artifact@v6
@@ -107,6 +134,9 @@ jobs:
           name: SkellyTune-Blender-authoring-source
           path: |
             scripts/bake_skellytune.py
+            scripts/anatomy_sculpt.py
+            scripts/rig3d_bake.py
+            scripts/rig3d_export.py
             scripts/assemble_skellytune_atlas.py
           if-no-files-found: error
       - name: Upload validated atlas
@@ -160,8 +190,15 @@ jobs:
           name: SkellyTune-Blender-atlas
           path: Assets/Blender
 
+      - name: Download verified experimental armature assets for PR tests
+        if: github.event_name == 'pull_request'
+        uses: actions/download-artifact@v4
+        with:
+          name: SkellyTune-Blender-rigs
+          path: Assets/Blender
+
       - name: Configure Windows x64
-        run: cmake -S . -B build -A x64 -DSKELLYTUNE_REQUIRE_BLENDER_ASSETS=ON
+        run: cmake -S . -B build -A x64 -DSKELLYTUNE_REQUIRE_BLENDER_ASSETS=ON -DSKELLYTUNE_ENABLE_3D_RIG=${{ github.event_name == 'pull_request' && 'ON' || 'OFF' }}
 
       - name: Build VST3 target only
         run: cmake --build build --config Release --target HumHouseVocalTune_VST3 --parallel 2

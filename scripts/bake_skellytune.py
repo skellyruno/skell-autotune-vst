@@ -8,6 +8,8 @@ import os
 import sys
 from pathlib import Path
 from mathutils import Vector
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from anatomy_sculpt import sculpt_head, sculpt_hand, sculpt_foot, sculpt_shoulder, sculpt_torso
 
 OUT = Path(sys.argv[sys.argv.index("--")+1]).resolve()
 OUT.mkdir(parents=True, exist_ok=True)
@@ -221,45 +223,7 @@ def fuse_skin(name, voxel):
     return obj
 
 def head(h):
-    if h < .92: skull()
-    if h <= 0: return
-    # Grow soft tissue from the original skull landmarks. The surface only
-    # reaches the facial bones near the later stages, rather than jumping.
-    f=h*h*(3-2*h)
-    g=.23+.77*f
-    ell("Forehead",140,49,(16.8+2*f)*g,(13+3*f)*g,14.2*g,skin,.025)
-    ell("Facial mask",140,60,(11.5+5*f)*g,(10+4*f)*g,(14+2*f)*g,skin_hi,-.035)
-    ell("Jaw volume",140,72,(10+3*f)*g,(8+3*f)*g,8.4*g,skin,-.035)
-    for sign in (-1,1):
-        ell("Cheek plane",140+sign*9,63,(4.4+2*f)*g,6.2*g,7*g,skin_hi,-.14*f)
-        ell("Ear",140+sign*(15+2.7*f),57,2.7*g,3.1*g,4.8*g,skin,-.005)
-    ell("Nasal bridge",140,61,2.5*g,4.0*g,5.4*g,skin_hi,-.25*f)
-    ell("Nose tip",140,65,3*g,3*g,2.5*g,skin_hi,-.32*f)
-    ell("Lower lip",140,73.6,4.2*g,1.8*g,1.3*g,skin,-.25*f)
-    if h>=.5: fuse_skin("Continuous facial sculpture",.009)
-    if h>=.375:
-        e=.55+.45*f
-        for sign in (-1,1):
-            x=140+sign*7.6
-            # Deep-set, narrow eyes; no protruding toy eyeballs.
-            ell("Eye recess",x,55.8,3.6*e,1.1,1.4*e,skin_dark,-.285*f-.085)
-            ell("Eye globe",x,55.9,2.55*e,1.0,0.84*e,white,-.285*f-.100)
-            ell("Iris",x,55.9,.70*e,.7,.75*e,iris,-.285*f-.119)
-            tube("Upper eyelid",[(x-3.1*e,55.9,-.285*f-.106),(x,54.6,-.285*f-.125),(x+3.1*e,55.9,-.285*f-.106)],.66*e,skin)
-            tube("Lower eyelid",[(x-2.9*e,56.1,-.285*f-.107),(x,57.0,-.285*f-.116),(x+2.9*e,56.1,-.285*f-.107)],.40*e,skin)
-            tube("Brow plane",[(x-3.6*e,51.8,-.26*f-.055),(x,50.7,-.28*f-.060),(x+3.7*e,52.1,-.26*f-.055)],.83*e,skin)
-            ell("Nostril",140+sign*1.45,66.6,.68*e,1.0,.55*e,skin_dark,-.32*f-.035)
-        tube("Mouth",[(135.5,72,-.24*f),(140,72.2,-.32*f),(144.5,72,-.24*f)],.38*e,skin_dark)
-    # Keep neck registration while reducing the toy-like cranial proportions.
-    # Scale all head geometry around the base of the jaw in one transform.
-    from mathutils import Matrix
-    pivot=P(140,78,0)
-    k=1-.12*f
-    transform=Matrix.Translation(pivot) @ Matrix.Scale(k,4) @ Matrix.Translation(-pivot)
-    bpy.context.view_layer.update()
-    for obj in list(bpy.data.objects):
-        if obj not in permanent:
-            obj.matrix_world=transform @ obj.matrix_world
+    sculpt_head(h, globals())
 
 def skeleton_body():
     for i in range(15):
@@ -326,29 +290,22 @@ def flesh_body(h):
     f=h*h*(3-2*h)
     if f<=0: return
     # Continuous rib-to-pelvis envelope with a narrower waist and a soft neck.
-    shaft("Continuous torso",(140,80,.015),(140,173,.015),
-        [(0,2+5*f,2+5*f),(.10,3+10*f,3+8*f),(.19,3+23*f,3+12*f),
-         (.29,4+24*f,4+15*f),(.47,4+18*f,4+12*f),(.65,3+15*f,3+10*f),
-         (.82,4+17*f,4+12*f),(.94,3+14*f,3+9*f),(1,3+10*f,3+7*f)],skin)
+    sculpt_torso(f,globals())
     for s in (-1,1):
-        ell("Pectoral muscle",140+s*11,104,10*f,5.5*f,8*f,skin_hi,-.18)
-        ell("Trapezius",140+s*11,91,11*f,7*f,5.8*f,skin)
+        sculpt_shoulder(s,f,globals())
         arm=[(21,96,0,7.8,7.0),(25,100,0,8.1,7.5),(28,109,.01,7.2,6.6),
              (32,119,.02,6.8,6.5),(36,131,.025,4.8,5.1),(38,137,.025,4.2,4.6),
              (40,146,.015,5.3,5.3),(41.5,156,.005,4.7,4.7),(43,169,-.01,3.2,3.1),
              (43,177,-.01,3.0,2.8),(43,181,-.02,4.0,2.8),(43,186,-.02,3.1,2.2)]
         swept_limb("Continuous shoulder arm and wrist",[(140+s*x,y,d,rx,ry) for x,y,d,rx,ry in arm],f)
-        for i in range(5):
-            x=140+s*43+(i-2)*1.45
-            shaft("Finger",(x,183,-.02),(x+s*(i-2)*.48,190+(2-abs(i-2)),-.03),
-                [(0,1.08*f,1.1*f),(.5,.95*f,.95*f),(1,.64*f,.68*f)],skin)
+        sculpt_hand(s,f,globals())
         leg=[(8,158,0,10.5,9.4),(10,166,0,10.2,9.2),(11,177,.01,9.3,8.6),
              (13,190,.015,6.0,6.2),(14,197,.015,4.7,5.1),(15,204,.01,5.4,5.5),
              (16,213,.005,6.1,5.8),(17,221,0,4.5,4.8),(18,230,0,3.1,3.4),
              (18.5,234,-.01,3.1,3.1)]
         swept_limb("Continuous hip thigh knee and calf",[(140+s*x,y,d,rx,ry) for x,y,d,rx,ry in leg],f)
-        ell("Foot",140+s*21,234,8*f,5*f,4.4*f,skin)
-    if h>=.375: fuse_skin("Continuous body sculpture",.010)
+        sculpt_foot(s,f,globals())
+    if h>=.375: fuse_skin("Continuous body sculpture",.0075)
 
 def body(h):
     if h<.92: skeleton_body()
@@ -360,12 +317,14 @@ def render(name):
 
 # All states have the same orthographic framing. Heads are separate so the
 # existing voice-reactive bounce remains live; no offline animation runtime.
-for i in ([0,4,8] if os.environ.get("SKELLY_ART_PREVIEW")=="1" else range(9)):
+for i in ([int(os.environ["SKELLY_ART_STAGE"])] if "SKELLY_ART_STAGE" in os.environ else ([0,4,8] if os.environ.get("SKELLY_ART_PREVIEW")=="1" else range(9))):
     h=i/8
     clear_geometry(); body(h)
     render("body_%02d"%i)
     clear_geometry(); head(h)
     render("head_%02d"%i)
+if "SKELLY_ART_STAGE" in os.environ:
+    sys.exit(0)
 # Editable reference scenes, not screenshot mockups.
 for h,name in ((0,"skeleton"),(1,"humanized")):
     clear_geometry(); body(h); head(h)

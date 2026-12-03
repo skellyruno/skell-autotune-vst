@@ -327,6 +327,21 @@ else()
     message(STATUS "Using existing vector artwork: offline Blender atlas not present")
 endif()
 
+# Optional real 3D character path for draft engineering captures.
+option(SKELLYTUNE_ENABLE_3D_RIG "Compile experimental CPU 3D armature renderer" OFF)
+if(SKELLYTUNE_ENABLE_3D_RIG)
+    set(SKELLYTUNE_RIG_ASSETS Assets/Blender/rig_00.sk3d Assets/Blender/rig_04.sk3d Assets/Blender/rig_08.sk3d)
+    foreach(asset IN LISTS SKELLYTUNE_RIG_ASSETS)
+        if(NOT EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/${asset}")
+            message(FATAL_ERROR "Missing experimental 3D asset: ${asset}; run scripts/rig3d_bake.py")
+        endif()
+    endforeach()
+    juce_add_binary_data(SkellyTuneRig3DAssets HEADER_NAME SkellyTuneRig3DAssets.h
+        NAMESPACE SkellyTuneRig3DAssets SOURCES ${SKELLYTUNE_RIG_ASSETS})
+    target_link_libraries(HumHouseVocalTune PUBLIC SkellyTuneRig3DAssets)
+    target_compile_definitions(HumHouseVocalTune PUBLIC SKELLYTUNE_HAS_3D_RIG=1)
+endif()
+
 target_link_libraries(HumHouseVocalTune
     PRIVATE
         juce::juce_audio_utils

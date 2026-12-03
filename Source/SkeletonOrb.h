@@ -2,6 +2,7 @@
 #include <JuceHeader.h>
 #include "SkeletonMotion.h"
 #include "BlenderArtwork.h"
+#include "Rig3DArtwork.h"
 #include <cmath>
 #include <array>
 
@@ -17,7 +18,12 @@ class SkeletonOrb : public juce::Component {
     float intensity = 1;
     bool bypassed = false;
     bool reducedMotion = false;
+    // Experimental renderer is opt-in; no parameter/state/layout changes.
+    bool experimental3D = false;
+    bool last3DRendered = false;
+    bool has3DRig() const { return rig3dArtwork.available(); }
     void paint(juce::Graphics &graphics) override {
+        last3DRendered=false;
         juce::Graphics::ScopedSaveState saved(graphics);
         graphics.addTransform(juce::AffineTransform::scale(getWidth() / 280.0f, getHeight() / 280.0f));
         auto &g = graphics;
@@ -175,7 +181,14 @@ class SkeletonOrb : public juce::Component {
             g.addTransform(juce::AffineTransform::rotation(
                 static_cast<float>(std::sin(phase) * .065 * movement), 140, 150).translated(0,
                     static_cast<float>(std::sin(phase * .5) * 5 * movement)));
-            if (baked && figure.update(humanize)) {
+            // In experimental builds the character is independently skinned
+            // and depth-rasterized, while the proven glass/lighting stays.
+            const auto rigImage=experimental3D && baked && rig3dArtwork.available()
+                ? rig3dArtwork.render(humanize,activity,phase,reducedMotion) : juce::Image{};
+            if (rigImage.isValid()) {
+                g.drawImage(rigImage, juce::Rectangle<float>(0,0,280,280));
+                last3DRendered=true;
+            } else if (baked && figure.update(humanize)) {
                 const auto frame=juce::Rectangle<float>(0,0,280,280);
                 const auto pose=skellytune::motion::headPose(activity,motionLevel,phase,reducedMotion);
                 // Soft electrical spill; restricted to the figure's own alpha mask.
@@ -497,6 +510,7 @@ class SkeletonOrb : public juce::Component {
   private:
     juce::Image shell;
     skellytune::visual::FigureFrames figure;
+    skellytune::visual::Rig3DArtwork rig3dArtwork;
     juce::Colour cachedAccent, cachedHigh, cachedLow;
 
     void paintShell(juce::Graphics &g) {
