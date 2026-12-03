@@ -180,10 +180,11 @@ class SkeletonOrb : public juce::Component {
                 const auto pose=skellytune::motion::headPose(activity,motionLevel,phase,reducedMotion);
                 // Soft electrical spill; restricted to the figure's own alpha mask.
                 const float spill=reducedMotion ? 0.f : .085f*activity*intensity;
-                g.drawImage(figure.body,frame);
+                const auto& articulated=figure.articulatedBody(activity,motionLevel,humanize,phase,reducedMotion);
+                g.drawImage(articulated,frame);
                 if (spill>.003f) {
                     g.setColour(accent.withAlpha(juce::jlimit(0.f,.12f,spill)));
-                    g.drawImage(figure.body,frame,juce::RectanglePlacement::stretchToFit,true);
+                    g.drawImage(articulated,frame,juce::RectanglePlacement::stretchToFit,true);
                 }
                 // A shaded neck connector remains attached while the head bounces.
                 const float h=juce::jlimit(0.f,1.f,humanize);

@@ -1,5 +1,6 @@
 #pragma once
 #include <JuceHeader.h>
+#include "BodyArticulation.h"
 #if defined(SKELLYTUNE_HAS_BLENDER_ASSETS)
 #include "SkellyTuneBlenderAssets.h"
 #endif
@@ -44,8 +45,23 @@ public:
         blend(head,tile(stages+lower),tile(stages+lower+1),amount);
         return body.isValid() && head.isValid();
     }
+    const juce::Image& articulatedBody(float activity,float motion,float humanize,double phase,bool reduced)
+    {
+        if (!body.isValid()) return body;
+        const auto pose=articulation::pose(activity,motion,humanize,phase,reduced);
+        if (pose.still) return body;
+        if (!posed.isValid()) posed=juce::Image(juce::Image::ARGB,tileSize,tileSize,true);
+        const auto input=body.convertedToFormat(juce::Image::ARGB);
+        const juce::Image::BitmapData src(input,juce::Image::BitmapData::readOnly);
+        juce::Image::BitmapData dst(posed,juce::Image::BitmapData::writeOnly);
+        if (src.pixelStride!=4 || dst.pixelStride!=4 ||
+            !articulation::warp(src.data,src.lineStride,dst.data,dst.lineStride,tileSize,pose))
+            return body; // never show a partially rasterized or inverted mesh
+        return posed;
+    }
     juce::Image body,head;
 private:
+    juce::Image posed;
     int lastKey=-1;
     static void blend(juce::Image& dest,const juce::Image& first,const juce::Image& next,int amount)
     {

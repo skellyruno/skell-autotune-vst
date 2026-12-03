@@ -21,6 +21,17 @@ int main(int argc, char** argv)
     for (const float h : {0.0f, 0.07f, .5f, .93f, 1.0f}) {
         if (!frames.update(h) || !frames.body.isValid() || !frames.head.isValid())
             return 43;
+        // Verify the actual integrated rasterizer produces different poses
+        // and honors reduced motion, not merely a changing phase number.
+        const auto neutral=frames.articulatedBody(1.f,1.f,h,1.3,true);
+        if (neutral!=frames.body) return 44;
+        const auto moving=frames.articulatedBody(1.f,1.f,h,1.3,false).createCopy();
+        const auto other=frames.articulatedBody(1.f,1.f,h,3.4,false);
+        int different=0;
+        for(int y=0;y<moving.getHeight();y+=2)
+            for(int x=0;x<moving.getWidth();x+=2)
+                if(moving.getPixelAt(x,y)!=other.getPixelAt(x,y)) ++different;
+        if(different<30) return 45;
     }
     std::cout << "PASS embedded Blender atlas and interpolated Humanize states\n";
 #endif
@@ -370,6 +381,8 @@ int main(int argc, char** argv)
         stream.flush();
         return output.getSize() >= 1024;
     };
+    if (!capturePose("skellytune-limb-pose-a", 1.3, false)
+        || !capturePose("skellytune-limb-pose-b", 3.4, false)) return 46;
     if (!capturePose("skellytune-head-bounce-high", .94, false)
         || !capturePose("skellytune-head-bounce-low", 2.06, false)
         || !capturePose("skellytune-reduced-motion", .94, true))

@@ -55,11 +55,12 @@ bone = material("Porous warm ivory",(.68,.61,.46),.40)
 joint = material("Cortical bone",(.49,.44,.33),.45)
 tooth = material("Enamel",(.82,.76,.61),.32)
 cavity = material("Deep socket",(.012,.022,.015),.8)
-skin = material("Warm sculpted mannequin",(.34,.17,.095),.43)
-skin_hi = material("Soft facial planes",(.40,.21,.12),.42)
+skin = material("Matte organic skin",(.30,.145,.088),.60)
+skin.node_tree.nodes.get("Principled BSDF").inputs.get("Subsurface Weight",skin.node_tree.nodes.get("Principled BSDF").inputs.get("Subsurface")).default_value = .065
+skin_hi = material("Soft facial planes",(.34,.17,.105),.57)
 skin_dark = material("Lips and recesses",(.095,.036,.023),.54)
 iris = material("Muted iris",(.04,.085,.045),.27)
-white = material("Eye whites",(.53,.48,.36),.36)
+white = material("Eye whites",(.26,.23,.18),.48)
 metal = material("Satin nickel",(.28,.31,.30),.24,.92)
 edge = material("Machined bevel",(.44,.47,.45),.17,.95)
 black = material("Blackened steel",(.027,.032,.029),.31,.7)
@@ -215,8 +216,9 @@ def fuse_skin(name, voxel):
     obj.name=name; obj["fused_skin"]=True
     obj.data.materials.clear(); obj.data.materials.append(skin)
     mod=obj.modifiers.new("Continuous sculpt smoothing","SMOOTH")
-    mod.factor=.56; mod.iterations=5
+    mod.factor=.68; mod.iterations=8
     for poly in obj.data.polygons: poly.use_smooth=True
+    return obj
 
 def head(h):
     if h < .92: skull()
@@ -234,15 +236,30 @@ def head(h):
     ell("Nasal bridge",140,61,2.5*g,4.0*g,5.4*g,skin_hi,-.25*f)
     ell("Nose tip",140,65,3*g,3*g,2.5*g,skin_hi,-.32*f)
     ell("Lower lip",140,73.6,4.2*g,1.8*g,1.3*g,skin,-.25*f)
-    if h>=.5: fuse_skin("Continuous facial sculpture",.012)
+    if h>=.5: fuse_skin("Continuous facial sculpture",.009)
     if h>=.375:
         e=.55+.45*f
         for sign in (-1,1):
             x=140+sign*7.6
-            ell("Eye globe",x,55.5,3.6*e,2.3*e,2.1*e,white,-.225-.04*f)
-            ell("Iris",x,55.5,1.15*e,1.1*e,1.15*e,iris,-.265-.04*f)
-            tube("Upper eyelid",[(x-3.9*e,55.5,-.265-.03*f),(x,53.5,-.28-.03*f),(x+3.9*e,55.5,-.265-.03*f)],.65*e,skin)
-        tube("Mouth",[(134.8,72,-.22*f),(140,72.5,-.29*f),(145.2,72,-.22*f)],.55*e,skin_dark)
+            # Deep-set, narrow eyes; no protruding toy eyeballs.
+            ell("Eye recess",x,55.8,3.6*e,1.1,1.4*e,skin_dark,-.285*f-.085)
+            ell("Eye globe",x,55.9,2.55*e,1.0,0.84*e,white,-.285*f-.100)
+            ell("Iris",x,55.9,.70*e,.7,.75*e,iris,-.285*f-.119)
+            tube("Upper eyelid",[(x-3.1*e,55.9,-.285*f-.106),(x,54.6,-.285*f-.125),(x+3.1*e,55.9,-.285*f-.106)],.66*e,skin)
+            tube("Lower eyelid",[(x-2.9*e,56.1,-.285*f-.107),(x,57.0,-.285*f-.116),(x+2.9*e,56.1,-.285*f-.107)],.40*e,skin)
+            tube("Brow plane",[(x-3.6*e,51.8,-.26*f-.055),(x,50.7,-.28*f-.060),(x+3.7*e,52.1,-.26*f-.055)],.83*e,skin)
+            ell("Nostril",140+sign*1.45,66.6,.68*e,1.0,.55*e,skin_dark,-.32*f-.035)
+        tube("Mouth",[(135.5,72,-.24*f),(140,72.2,-.32*f),(144.5,72,-.24*f)],.38*e,skin_dark)
+    # Keep neck registration while reducing the toy-like cranial proportions.
+    # Scale all head geometry around the base of the jaw in one transform.
+    from mathutils import Matrix
+    pivot=P(140,78,0)
+    k=1-.12*f
+    transform=Matrix.Translation(pivot) @ Matrix.Scale(k,4) @ Matrix.Translation(-pivot)
+    bpy.context.view_layer.update()
+    for obj in list(bpy.data.objects):
+        if obj not in permanent:
+            obj.matrix_world=transform @ obj.matrix_world
 
 def skeleton_body():
     for i in range(15):
@@ -283,38 +300,55 @@ def skeleton_body():
     tube("Sternum",[(140,93,-.24),(140,111,-.30),(140,130,-.25)],2.1)
     ell("Sacrum",140,153,4.8,4,8,bone,.10)
 
+def swept_limb(name, rings, f):
+    # A continuous anatomically tapered limb: one mesh from root to wrist/ankle.
+    # Ring coordinates are (x,y,depth, width-radius, depth-radius) in orb space.
+    n=24; verts=[]; faces=[]
+    centers=[P(x,y,d) for x,y,d,_,_ in rings]
+    for j,(_,_,_,rx,ry) in enumerate(rings):
+        axis=(centers[min(j+1,len(rings)-1)]-centers[max(0,j-1)]).normalized()
+        u=axis.cross(Vector((0,1,0))).normalized(); v=axis.cross(u).normalized()
+        for i in range(n):
+            ang=2*math.pi*i/n
+            verts.append(tuple(centers[j]+u*(rx*f/50*math.cos(ang))+v*(ry*f/50*math.sin(ang))))
+    faces.append(tuple(reversed(range(n))))
+    for j in range(len(rings)-1):
+        for i in range(n):
+            k=j*n+i; q=j*n+(i+1)%n; faces.append((k,q,q+n,k+n))
+    faces.append(tuple(range((len(rings)-1)*n,len(rings)*n)))
+    me=bpy.data.meshes.new(name); me.from_pydata(verts,[],faces); me.update()
+    obj=bpy.data.objects.new(name,me); scene.collection.objects.link(obj)
+    finish(obj,skin,name)
+    mod=obj.modifiers.new("Continuous anatomical surface","SUBSURF"); mod.levels=2; mod.render_levels=2
+    return obj
+
 def flesh_body(h):
-    # Elliptical muscle masses cover anatomical landmarks progressively.
     f=h*h*(3-2*h)
     if f<=0: return
-    def muscle(name,a,b,r1,r2):
-        shaft(name,a,b,[(0,r1*.55*f,r2*.55*f),(.10,r1*f,r2*f),
-            (.36,r1*1.08*f,r2*1.02*f),(.70,r1*.72*f,r2*.78*f),
-            (1,r1*.40*f,r2*.44*f)],skin)
-    # One continuous sculpted torso with neck, shoulders, waist and hips.
-    shaft("Continuous torso",(140,85,.015),(140,170,.015),
-        [(0,2+6*f,2+6*f),(.10,3+23*f,3+14*f),
-         (.23,4+24*f,4+15*f),(.43,4+19*f,4+13*f),
-         (.65,3+15*f,3+11*f),(.82,4+16*f,4+12*f),(1,3+10*f,3+7*f)],skin)
+    # Continuous rib-to-pelvis envelope with a narrower waist and a soft neck.
+    shaft("Continuous torso",(140,80,.015),(140,173,.015),
+        [(0,2+5*f,2+5*f),(.10,3+10*f,3+8*f),(.19,3+23*f,3+12*f),
+         (.29,4+24*f,4+15*f),(.47,4+18*f,4+12*f),(.65,3+15*f,3+10*f),
+         (.82,4+17*f,4+12*f),(.94,3+14*f,3+9*f),(1,3+10*f,3+7*f)],skin)
     for s in (-1,1):
         ell("Pectoral muscle",140+s*11,104,10*f,5.5*f,8*f,skin_hi,-.18)
-        ell("Deltoid",140+s*26,98,7*f,7*f,9*f,skin)
-        muscle("Upper arm",(140+s*26,97,0),(140+s*38,137,.025),7.6,7)
-        ell("Elbow",140+s*38,137,4.6*f,4.6*f,4.8*f,skin)
-        muscle("Forearm",(140+s*38,137,.025),(140+s*43,176,-.01),5.8,5.6)
-        ell("Wrist tissue",140+s*43,176,3.8*f,3.3*f,5.8*f,skin)
-        ell("Palm",140+s*43,181,4.5*f,2.8*f,6.5*f,skin)
+        ell("Trapezius",140+s*11,91,11*f,7*f,5.8*f,skin)
+        arm=[(21,96,0,7.8,7.0),(25,100,0,8.1,7.5),(28,109,.01,7.2,6.6),
+             (32,119,.02,6.8,6.5),(36,131,.025,4.8,5.1),(38,137,.025,4.2,4.6),
+             (40,146,.015,5.3,5.3),(41.5,156,.005,4.7,4.7),(43,169,-.01,3.2,3.1),
+             (43,177,-.01,3.0,2.8),(43,181,-.02,4.0,2.8),(43,186,-.02,3.1,2.2)]
+        swept_limb("Continuous shoulder arm and wrist",[(140+s*x,y,d,rx,ry) for x,y,d,rx,ry in arm],f)
         for i in range(5):
-            x=140+s*43+(i-2)*1.55
-            muscle("Finger",(x,183,-.02),(x+s*(i-2)*.5,189+(2-abs(i-2)),-.03),1.35,1.25)
-        ell("Hip musculature",140+s*10,160,10*f,8.5*f,9*f,skin)
-        muscle("Thigh",(140+s*10,164,0),(140+s*14,197,.015),10,9)
-        ell("Knee",140+s*14,197,4.8*f,4.9*f,5.4*f,skin)
-        muscle("Calf",(140+s*14,197,.015),(140+s*18,231,0),6.5,6.5)
-        ell("Ankle tissue",140+s*18,231,4.0*f,4.2*f,5.2*f,skin)
+            x=140+s*43+(i-2)*1.45
+            shaft("Finger",(x,183,-.02),(x+s*(i-2)*.48,190+(2-abs(i-2)),-.03),
+                [(0,1.08*f,1.1*f),(.5,.95*f,.95*f),(1,.64*f,.68*f)],skin)
+        leg=[(8,158,0,10.5,9.4),(10,166,0,10.2,9.2),(11,177,.01,9.3,8.6),
+             (13,190,.015,6.0,6.2),(14,197,.015,4.7,5.1),(15,204,.01,5.4,5.5),
+             (16,213,.005,6.1,5.8),(17,221,0,4.5,4.8),(18,230,0,3.1,3.4),
+             (18.5,234,-.01,3.1,3.1)]
+        swept_limb("Continuous hip thigh knee and calf",[(140+s*x,y,d,rx,ry) for x,y,d,rx,ry in leg],f)
         ell("Foot",140+s*21,234,8*f,5*f,4.4*f,skin)
-    ell("Neck base",140,84,6.4*f,6*f,8*f,skin)
-    if h>=.5: fuse_skin("Continuous body sculpture",.013)
+    if h>=.375: fuse_skin("Continuous body sculpture",.010)
 
 def body(h):
     if h<.92: skeleton_body()
@@ -326,7 +360,7 @@ def render(name):
 
 # All states have the same orthographic framing. Heads are separate so the
 # existing voice-reactive bounce remains live; no offline animation runtime.
-for i in range(9):
+for i in ([0,4,8] if os.environ.get("SKELLY_ART_PREVIEW")=="1" else range(9)):
     h=i/8
     clear_geometry(); body(h)
     render("body_%02d"%i)
