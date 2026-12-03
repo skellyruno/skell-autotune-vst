@@ -21,7 +21,11 @@ class HumHouseLookAndFeel : public juce::LookAndFeel_V4 {
 public:
   Palette palette;
   float illumination = .6f, flare = 0, lightPhase = 0;
-  HumHouseLookAndFeel() { setTheme(0); }
+  HumHouseLookAndFeel() {
+    emblem=juce::Drawable::createFromImageData(
+        SkellyTuneRunes::skell_emblem_svg,SkellyTuneRunes::skell_emblem_svgSize);
+    setTheme(0);
+  }
   void setScale(float value) { scale = juce::jmax(0.1f, value); }
   float getScale() const { return scale; }
   void setTheme(int theme) {
@@ -319,10 +323,8 @@ public:
       const auto bounds=button.getLocalBounds().toFloat();
       // The source-accurate emblem is embedded as SVG, not the old
       // Skell Studio EXE skull or a regenerated approximation.
-      static const auto emblem=juce::Drawable::createFromImageData(
-          SkellyTuneRunes::skell_emblem_svg,SkellyTuneRunes::skell_emblem_svgSize);
       if (emblem)
-        emblem->drawWithin(g,bounds.reduced(2.5f*scale,2.f*scale),
+        emblem->drawWithin(g,bounds.reduced(1.5f*scale,1.5f*scale),
             juce::RectanglePlacement::centred,button.isEnabled()?1.f:.45f);
       if (button.isMouseOver() || button.hasKeyboardFocus(true)) {
         g.setColour(palette.accentBright.withAlpha(.75f));
@@ -347,8 +349,11 @@ public:
     // Scale exclusions need to be immediately legible, not indicated
     // only by a tiny grey dash. Preserve ivory/ebony distinction.
     if (key!=0 && !allowed) {
-      top=top.interpolatedWith(juce::Colour(0xff26302a),black?.48f:.30f);
-      bottom=bottom.interpolatedWith(juce::Colour(0xff26302a),black?.35f:.35f);
+      // The previous black-key lower gradient blended TOWARD a brighter
+      // grey: at one third height the contrast was only ~0.009. Both
+      // stops now darken monotonically. White keys remain ivory.
+      top=black?juce::Colour(0xff17221b):juce::Colour(0xffbbc1b7);
+      bottom=black?juce::Colour(0xff060d09):juce::Colour(0xff9ea89d);
     }
     if (target && button.isEnabled() && allowed) {
       top = top.interpolatedWith(palette.accentBright, .46f);
@@ -404,8 +409,8 @@ public:
     const int key =
         static_cast<int>(button.getProperties().getWithDefault("pianoKey", 0));
     g.setColour(key == 2
-                    ? juce::Colours::white
-                    : juce::Colour(0xff253029));
+                    ? juce::Colour(0xfff2f5f1)
+                    : juce::Colour(0xff17231d));
     g.setFont(juce::Font(
         juce::FontOptions((key == 0 ? 13 : 15) * scale).withStyle("Bold")));
     auto b = button.getLocalBounds();
@@ -511,6 +516,8 @@ public:
   }
 
 private:
+  // Instance lifetime follows the editor/message manager, never static JUCE teardown.
+  std::unique_ptr<juce::Drawable> emblem;
   float scale = 1;
 };
 } // namespace humtune

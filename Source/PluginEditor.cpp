@@ -193,8 +193,10 @@ HumHouseVocalTuneEditor::HumHouseVocalTuneEditor(HumHouseVocalTuneProcessor &p)
     lastAppliedRoot = currentRoot();
     repaint();
   };
+  scaleBox.setName("Scale selector");
   addAndMakeVisible(scaleBox);
 
+  enableBtn.setName("Plugin power");
   enableBtn.setTooltip("Turn pitch correction on or off.");
   addAndMakeVisible(enableBtn);
   enableAtt = std::make_unique<ButtonAttach>(apvts, "enabled", enableBtn);
@@ -208,6 +210,7 @@ HumHouseVocalTuneEditor::HumHouseVocalTuneEditor(HumHouseVocalTuneProcessor &p)
       "Soprano: 180 Hz floor; Alto/Tenor: 100 Hz; Low Male: 80 Hz. A new "
       "selection uses "
       "its own range.");
+  rangeBox.setName("Voice range");
   addAndMakeVisible(rangeBox);
   refreshVoiceType(
       static_cast<int>(proc.getAPVTS().getRawParameterValue("range")->load()));
@@ -235,6 +238,7 @@ HumHouseVocalTuneEditor::HumHouseVocalTuneEditor(HumHouseVocalTuneProcessor &p)
   rootNoteBox.setSelectedItemIndex(0, juce::dontSendNotification);
   rootNoteBox.setTooltip("The key of your song.\nChanging it re-lights the "
                          "piano keys for the chosen scale.");
+  rootNoteBox.setName("Root note");
   addAndMakeVisible(rootNoteBox);
   rootNoteLabel.setText("KEY", juce::dontSendNotification);
   rootNoteLabel.setJustificationType(juce::Justification::centredRight);

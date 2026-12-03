@@ -200,8 +200,17 @@ jobs:
           name: SkellyTune-Blender-rigs
           path: Assets/Blender
 
+      - name: Retrieve pinned Quick4 native QA headers
+        uses: actions/checkout@v6
+        with:
+          repository: skellyruno/quick4
+          ref: b0c9aebdb07f7aee6b9b76fb8e0b03b93e757547
+          path: .quick4
+          sparse-checkout: include/quick4
+          persist-credentials: false
+
       - name: Configure Windows x64
-        run: cmake -S . -B build -A x64 -DSKELLYTUNE_REQUIRE_BLENDER_ASSETS=ON -DSKELLYTUNE_ENABLE_3D_RIG=${{ github.event_name == 'pull_request' && 'ON' || 'OFF' }}
+        run: cmake -S . -B build -A x64 -DSKELLYTUNE_REQUIRE_BLENDER_ASSETS=ON -DSKELLYTUNE_ENABLE_3D_RIG=${{ github.event_name == 'pull_request' && 'ON' || 'OFF' }} -DSKELLYTUNE_QUICK4_INCLUDE="$env:GITHUB_WORKSPACE/.quick4/include"
 
       - name: Build VST3 target only
         run: cmake --build build --config Release --target HumHouseVocalTune_VST3 --parallel 2
@@ -210,7 +219,11 @@ jobs:
         shell: pwsh
         run: |
           cmake --build build --config Release --target skellytune_editor_smoke --parallel 2
+          $env:SKELLYTUNE_SOURCE_COMMIT = (git rev-parse HEAD)
           & "build/Release/skellytune_editor_smoke.exe" "reports/ui"
+          $code = $LASTEXITCODE
+          Write-Host "Native editor exit code: $code"
+          if ($code -ne 0) { exit $code }
 
       - name: Upload real editor screenshots
         if: always()
@@ -218,7 +231,8 @@ jobs:
         with:
           name: SkellyTune-editor-screenshots
           path: |
-            reports/ui/*.png
+            reports/ui/**/*.png
+            reports/ui/**/*.json
             reports/ui/native-render-timing.csv
           if-no-files-found: warn
           retention-days: 30

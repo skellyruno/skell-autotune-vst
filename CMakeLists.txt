@@ -378,6 +378,14 @@ if(WIN32)
         HumHouseVocalTune juce::juce_audio_utils juce::juce_dsp
         SkellCore::UI)
     target_compile_features(skellytune_editor_smoke PRIVATE cxx_std_20)
+    set(SKELLYTUNE_QUICK4_INCLUDE "" CACHE PATH "Optional pinned Quick4 native QA headers (test-only)")
+    if(SKELLYTUNE_QUICK4_INCLUDE)
+        if(NOT EXISTS "${SKELLYTUNE_QUICK4_INCLUDE}/quick4/Quality.h")
+            message(FATAL_ERROR "Quick4 QA include directory is invalid")
+        endif()
+        target_include_directories(skellytune_editor_smoke PRIVATE "${SKELLYTUNE_QUICK4_INCLUDE}")
+        target_compile_definitions(skellytune_editor_smoke PRIVATE SKELLYTUNE_WITH_QUICK4=1)
+    endif()
 
     add_executable(skellytune_vst3_smoke EXCLUDE_FROM_ALL tests/vst3_binary_smoke.cpp)
     target_include_directories(skellytune_vst3_smoke PRIVATE

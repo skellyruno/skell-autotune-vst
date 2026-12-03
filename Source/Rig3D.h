@@ -224,7 +224,7 @@ public:
             cachedMorph_=h;
         }
         for(size_t i=v0;i<v1;++i){auto v=bind_[i];if(model.morph()&&i>=model.boneVertices&&!reduced&&std::isfinite(phase))v.p=expression(v.p,h,activity,static_cast<float>(phase));const auto q=deformSurface(v,t);vertices_[i]={q.p,shadeSurface(q.n,materials_[i],reduced?0.f:activity)};vertices_[i].p.x*=scale;vertices_[i].p.y*=scale;}
-        std::fill(depth_.begin(),depth_.end(),std::numeric_limits<float>::infinity());std::fill(rgba.begin(),rgba.end(),0);
+        std::fill(depth_.begin(),depth_.end(),std::numeric_limits<float>::infinity());std::fill(rgba.begin(),rgba.end(),std::uint8_t{0});
         for(size_t ti=t0;ti<t1;++ti){auto tri=model.tris[ti];auto a=vertices_[tri.a],b=vertices_[tri.b],c=vertices_[tri.c];float area=edge(a.p,b.p,c.p);if(std::abs(area)<.001f)continue;const float invArea=1.f/area;
             // Only visit pixel centers inside the projected triangle bounds.
             // The old floor/ceil bounds visited up to nine pixels for each

@@ -12,8 +12,11 @@
 #include <chrono>
 #include <algorithm>
 #include <vector>
+#if defined(SKELLYTUNE_WITH_QUICK4)
+#include <quick4/Quality.h>
+#endif
 
-int main(int argc, char** argv)
+static int runSmoke(int argc, char** argv)
 {
     juce::ScopedJuceInitialiser_GUI juceGui;
     const auto emblem=juce::Drawable::createFromImageData(SkellyTuneRunes::skell_emblem_svg,
@@ -61,6 +64,7 @@ int main(int argc, char** argv)
     juce::TextButton* plus = nullptr;
     juce::TextButton* minus = nullptr;
     juce::Button* cycleTheme = nullptr;
+    juce::Component *range=nullptr,*root=nullptr,*scaleSelector=nullptr,*power=nullptr,*settings=nullptr;
     juce::Label* speedNumber = nullptr;
     juce::Label* humanizeNumber = nullptr;
     juce::Label* formantNumber = nullptr;
@@ -83,6 +87,11 @@ int main(int argc, char** argv)
             plus = dynamic_cast<juce::TextButton*>(child);
         if (child->getName() == "A4 decrease")
             minus = dynamic_cast<juce::TextButton*>(child);
+        if (child->getName()=="Voice range") range=child;
+        if (child->getName()=="Root note") root=child;
+        if (child->getName()=="Scale selector") scaleSelector=child;
+        if (child->getName()=="Plugin power") power=child;
+        if (child->getName()=="Settings") settings=child;
         if (child->getName() == "Cycle theme")
             cycleTheme = dynamic_cast<juce::Button*>(child);
         if (child->getName() == "Retune number")
@@ -111,7 +120,7 @@ int main(int argc, char** argv)
         return 2;
     }
     if (!cycleTheme || !cycleTheme->onClick || !speedNumber || !humanizeNumber || !skeleton
-        || !a4Value || !plus || !minus)
+        || !a4Value || !plus || !minus || !range || !root || !scaleSelector || !power || !settings)
     {
         std::cerr << "FAIL: actual theme-cycle button callback missing\n";
         return 3;
@@ -182,6 +191,19 @@ int main(int argc, char** argv)
         {1050, 960, 3, "large-theme3"}
     }};
     std::array<juce::Colour, 4> sampledPanelMaterials{};
+#if defined(SKELLYTUNE_WITH_QUICK4)
+    auto nativeQuality=quick4::object();
+    const auto sourceCommit=juce::SystemStats::getEnvironmentVariable("SKELLYTUNE_SOURCE_COMMIT","local-unrecorded");
+    quick4::put(nativeQuality,"source_commit",sourceCommit);
+    auto provenance=quick4::object();
+    quick4::put(provenance,"source_commit",sourceCommit);
+    quick4::put(provenance,"quick4_commit","b0c9aebdb07f7aee6b9b76fb8e0b03b93e757547");
+    quick4::put(provenance,"capture","actual JUCE editor, deterministic offscreen states");
+    if (!quick4::writeReport(outputDir.getChildFile("quick4-report.json"),provenance)) return 60;
+    const auto saveNative=[&] {
+        return outputDir.getChildFile("quality-native.json").replaceWithText(juce::JSON::toString(nativeQuality,false));
+    };
+#endif
     for (const auto& scene : scenes)
     {
         // The editor timer deliberately does not fire while hidden in CI.
@@ -277,6 +299,56 @@ int main(int argc, char** argv)
             return 7;
         }
 
+        const auto file = outputDir.getChildFile(
+            "skellytune-" + juce::String(scene.name) + ".png");
+        juce::FileOutputStream stream(file);
+        juce::PNGImageFormat png;
+        if (!stream.openedOk() || !png.writeImageToStream(image, stream))
+        {
+            std::cerr << "FAIL: screenshot PNG write at " << scene.name << "\n";
+            return 9;
+        }
+        stream.flush();
+        if (file.getSize() < 1024)
+        {
+            std::cerr << "FAIL: empty screenshot at " << scene.name << "\n";
+            return 10;
+        }
+#if defined(SKELLYTUNE_WITH_QUICK4)
+        // Use the pinned real Quick4 layout inspector, not inferred image boxes.
+        std::vector<quick4::Target> targets{
+            {"emblem",*cycleTheme},{"range",*range},{"root",*root},{"scale",*scaleSelector},
+            {"settings",*settings},{"power",*power},{"retune",*speed},{"humanize",*humanize},
+            {"orb",*skeleton},{"retune_value",*speedNumber},{"humanize_value",*humanizeNumber},
+            {"formant",*formant},{"formant_value",*formantNumber},{"a4",*a4Value},{"plus",*plus},{"minus",*minus}
+        };
+        const auto scaled=[&](int x,int y,int w,int h) {
+            return juce::Rectangle<int>(juce::roundToInt(x*layoutScale),juce::roundToInt(y*layoutScale),
+                juce::roundToInt(w*layoutScale),juce::roundToInt(h*layoutScale));
+        };
+        targets.emplace_back("original_runes",*editor,scaled(50,408,240,24));
+        targets.emplace_back("target_runes",*editor,scaled(410,408,221,24));
+        std::vector<quick4::LayoutPair> pairs{
+            {"emblem","range"},{"range","root"},{"root","scale"},{"scale","settings"},{"settings","power"},
+            {"retune","orb"},{"humanize","orb"},{"retune","retune_value"},{"humanize","humanize_value"},
+            {"orb","formant"},{"formant","formant_value"},{"formant_value","a4"},
+            {"a4","plus"},{"a4","minus"},{"plus","minus"},
+            {"original_runes","formant"},{"target_runes","formant"}
+        };
+        for (int k=0;k<12;++k) {
+            const auto id=juce::String("key_")+juce::String(k);
+            targets.emplace_back(id,*piano[static_cast<size_t>(k)]);
+            pairs.push_back({"formant",id});
+            pairs.push_back({"a4",id});
+        }
+        const auto layout=quick4::inspectLayout(*editor,targets,pairs);
+        quick4::put(nativeQuality,("layout_"+juce::String(scene.name)).toRawUTF8(),layout);
+        if (!saveNative()) return 61;
+        if (!static_cast<bool>(layout.getProperty("passed",false))) {
+            std::cerr << "FAIL Quick4 layout " << scene.name << ": " << juce::JSON::toString(layout).toStdString() << "\n";
+            return 62;
+        }
+#endif
         // Compare real component snapshots for allowed and blocked states
         // at every supported size. Restore original state without touching
         // APVTS or the scale selection.
@@ -292,7 +364,12 @@ int main(int argc, char** argv)
             const auto sample=[&](const juce::Image& im) {
                 return im.getPixelAt(im.getWidth()/2,im.getHeight()/3).getPerceivedBrightness();
             };
-            if(sample(allowed)<=sample(blocked)+.015f) return 59;
+            const auto on=sample(allowed),off=sample(blocked);
+            std::cout << "Piano contrast " << scene.name << " key " << key << " allowed=" << on << " blocked=" << off << "\n";
+            if(on<=off+.015f) {
+                std::cerr << "FAIL piano contrast " << scene.name << " key " << key << "\n";
+                return 59;
+            }
         }
         // The exterior is TRUE black across all four themes.
         const int bgX = juce::roundToInt(scene.width * 10.0 / 700.0);
@@ -319,21 +396,6 @@ int main(int argc, char** argv)
             }
         sampledPanelMaterials[static_cast<size_t>(scene.theme)] = sample;
 
-        const auto file = outputDir.getChildFile(
-            "skellytune-" + juce::String(scene.name) + ".png");
-        juce::FileOutputStream stream(file);
-        juce::PNGImageFormat png;
-        if (!stream.openedOk() || !png.writeImageToStream(image, stream))
-        {
-            std::cerr << "FAIL: screenshot PNG write at " << scene.name << "\n";
-            return 9;
-        }
-        stream.flush();
-        if (file.getSize() < 1024)
-        {
-            std::cerr << "FAIL: empty screenshot at " << scene.name << "\n";
-            return 10;
-        }
         std::cout << "PASS genuine JUCE editor: " << scene.name
                   << " (" << scene.width << "x" << scene.height
                   << ", distinct theme body=0x" << std::hex
@@ -456,6 +518,16 @@ int main(int argc, char** argv)
     }
     skeleton->reducedMotion=false;
 #endif
+#if defined(SKELLYTUNE_WITH_QUICK4)
+    // Capture real editor animation with the actual Quick4 sequence API.
+    // These are injected states, not measurements of display refresh rate.
+    humanize->setValue(.5,juce::sendNotificationSync);
+    skeleton->activity=.8f; skeleton->motionLevel=.75f;
+    const auto sequence=quick4::captureSequence(*editor,outputDir.getChildFile("quick4-animation"),18,
+        [&](int frame) { skeleton->phase=frame*.17; skeleton->sweepPhase=frame*.09; });
+    quick4::put(nativeQuality,"animation",sequence);
+    if (!saveNative() || !static_cast<bool>(sequence.getProperty("passed",false))) return 63;
+#endif
 #if defined(SKELLYTUNE_HAS_3D_RIG)
     if (!skeleton->has3DRig()) return 47;
     skeleton->experimental3D=true;
@@ -530,4 +602,10 @@ int main(int argc, char** argv)
     std::cout << "PASS approved retune direction: clockwise faster; "
                  "display 0=instant, 100=slow\n";
     return 0;
+}
+
+int main(int argc,char** argv) {
+    const int result=runSmoke(argc,argv);
+    std::cout << "SkellyTune editor smoke exit code " << result << std::endl;
+    return result;
 }
