@@ -353,6 +353,11 @@ if(SKELLYTUNE_ENABLE_3D_RIG)
     target_compile_definitions(HumHouseVocalTune PUBLIC SKELLYTUNE_HAS_3D_RIG=1)
 endif()
 
+option(SKELLYTUNE_LOCAL_QUICK4 "Low-memory Linux editor QA build; never use for shipping" OFF)
+if(SKELLYTUNE_LOCAL_QUICK4 AND NOT (UNIX AND NOT APPLE))
+    message(FATAL_ERROR "Local Quick4 mode is Linux-only")
+endif()
+
 target_link_libraries(HumHouseVocalTune
     PRIVATE
         juce::juce_audio_utils
@@ -361,10 +366,14 @@ target_link_libraries(HumHouseVocalTune
     PUBLIC
         skellytune_dsp_configuration
         skellytune_meta25
-        juce::juce_recommended_config_flags
-        juce::juce_recommended_lto_flags
         juce::juce_recommended_warning_flags
 )
+if(SKELLYTUNE_LOCAL_QUICK4)
+    target_compile_options(HumHouseVocalTune PUBLIC -O1)
+else()
+    target_link_libraries(HumHouseVocalTune PUBLIC
+        juce::juce_recommended_config_flags juce::juce_recommended_lto_flags)
+endif()
 
 if(MINGW AND SKELLYTUNE_MINGW_COMPAT)
     include(cmake/SkellyTuneMinGW.cmake)
@@ -374,7 +383,7 @@ if(MINGW AND SKELLYTUNE_MINGW_COMPAT)
     skellytune_configure_mingw_target(juce_vst3_helper)
 endif()
 
-if(WIN32)
+if(WIN32 OR (UNIX AND NOT APPLE))
     # Capture actual rendered JUCE editor states and exercise the inverted
     # retune GUI mapping. Never use fabricated mockup screenshots as QA.
     add_executable(skellytune_editor_smoke EXCLUDE_FROM_ALL tests/juce_editor_smoke.cpp)
@@ -397,6 +406,9 @@ if(WIN32)
         target_compile_definitions(skellytune_editor_smoke PRIVATE SKELLYTUNE_WITH_QUICK4=1)
     endif()
 
+endif()
+
+if(WIN32)
     add_executable(skellytune_vst3_smoke EXCLUDE_FROM_ALL tests/vst3_binary_smoke.cpp)
     target_include_directories(skellytune_vst3_smoke PRIVATE
         "${juce_SOURCE_DIR}/modules/juce_audio_processors/format_types/VST3_SDK")

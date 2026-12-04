@@ -20,3 +20,5 @@ build HumHouseVocalTune_VST3 in the same directory and use the verified V3
 Quick4ExternalHost. Windows and physical FL Studio tests are still required.
 The new cache workflow and local script require first-run verification; a successful
 cache export alone is not proof that the local editor built.
+
+The editor target now supports Linux independently from the Windows-only SDK hosts. The local script enables an explicit Linux-only -O1/no-LTO mode for low-memory visual QA; shipping builds retain their original configuration. Do not compare this build's CPU performance with the shipping VST3.

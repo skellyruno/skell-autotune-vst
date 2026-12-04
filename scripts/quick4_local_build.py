@@ -86,6 +86,7 @@ def main():
     build = work / "build"
     cmd = ["cmake", "-S", str(source), "-B", str(build), "-G", "Ninja",
            "-DCMAKE_BUILD_TYPE=Release", "-DFETCHCONTENT_FULLY_DISCONNECTED=ON",
+           "-DSKELLYTUNE_LOCAL_QUICK4=ON",
            "-DJUCE_VERSION=8.0.4", "-DSKELLYTUNE_REQUIRE_BLENDER_ASSETS=ON",
            "-DSKELLYTUNE_ENABLE_3D_RIG=ON",
            f"-DSKELLYTUNE_QUICK4_INCLUDE={overrides['quick4'] / 'include'}"]

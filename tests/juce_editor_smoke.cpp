@@ -1,5 +1,5 @@
 // Actual JUCE editor snapshots, plus real-control/appearance checks.
-// This runs on the Windows CI machine after building the VST3.
+// Runs on Windows CI and the local Linux/Xvfb Quick4 build.
 #include "PluginProcessor.h"
 #include "SkeletonOrb.h"
 #include "SkeletonMotion.h"
