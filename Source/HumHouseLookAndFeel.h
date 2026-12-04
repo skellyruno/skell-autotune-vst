@@ -2,7 +2,7 @@
 #include "SkellyTuneRunes.h"
 #include "BlenderArtwork.h"
 #include "BrandMark.h"
-#include "DialSurface.h"
+#include "SkelliereDialArt.h"
 #include <array>
 #include <JuceHeader.h>
 #include <cmath>
@@ -27,10 +27,7 @@ inline juce::Image makeFilledEmblem() {
   for(int y=0;y<n;++y)for(int x=0;x<n;++x)
     if(inside[y*n+x]) {
       const auto ink=skellytune::brand::faceInk(static_cast<float>(x),static_cast<float>(y));
-      const bool edge=x==0||y==0||x==n-1||y==n-1||
-        !inside[y*n+x-1]||!inside[y*n+x+1]||!inside[(y-1)*n+x]||!inside[(y+1)*n+x];
-      const auto colour=skellytune::brand::enamel(static_cast<float>(x),static_cast<float>(y),edge);
-      filled.setPixelAt(x,y,juce::Colour(colour.r,colour.g,colour.b).interpolatedWith(juce::Colours::black,ink));
+      filled.setPixelAt(x,y,juce::Colour(skellytune::brand::green).interpolatedWith(juce::Colours::black,ink));
     }
   return filled;
 }
@@ -128,72 +125,69 @@ public:
   void drawRotarySlider(juce::Graphics &g, int x, int y, int w, int h,
                         float position, float start, float end,
                         juce::Slider &slider) override {
-    const bool small = static_cast<bool>(slider.getProperties().getWithDefault("blackDial", false));
-    const bool bipolar = static_cast<bool>(slider.getProperties().getWithDefault("bipolarDial", false));
-    const float cx = x + w * .5f, cy = y + h * .5f;
-    const float r = juce::jmin(w, h) * .455f;
-    if (r <= 0.0f) return;
-    const float unit = r / 62.0f;
-    const float angle = start + position * (end - start);
-    const float centre = start + .5f * (end - start);
-    const auto active = slider.isEnabled() ? palette.accentBright : palette.textDim;
-    const auto ring = [&](float radius, float a, float b, juce::Colour colour, float thickness) {
-      if (b - a <= 1.0e-5f) return;
-      juce::Path path;
-      path.addCentredArc(cx, cy, radius, radius, 0.0f, a, b, true);
-      g.setColour(colour);
-      g.strokePath(path, juce::PathStrokeType(thickness,
-          juce::PathStrokeType::curved, juce::PathStrokeType::rounded));
-    };
-    // Graphite hardware with machined flutes, turning marks and cut bevel.
-    // Generate once per size; do not resample each frame.
-    const int pixels=juce::jmax(2,juce::roundToInt(2*r));
-    auto& surface=dialSurfaces[small?1u:0u];
-    if(!surface.isValid()||surface.getWidth()!=pixels) {
-      surface=juce::Image(juce::Image::ARGB,pixels,pixels,true);
-      for(int py=0;py<pixels;++py)for(int px=0;px<pixels;++px) {
-        const auto p=skellytune::dial::surface((2*px+1.f)/pixels-1.f,
-                                              (2*py+1.f)/pixels-1.f,2.f/pixels);
-        surface.setPixelAt(px,py,juce::Colour(p.r,p.g,p.b,p.a));
-      }
-      ++dialBuildCount;
+    using namespace skellytune::rackdial;
+    const bool small=static_cast<bool>(slider.getProperties().getWithDefault("blackDial",false));
+    const bool bipolar=static_cast<bool>(slider.getProperties().getWithDefault("bipolarDial",false));
+    const float cx=x+w*.5f,cy=y+h*.5f,size=float(juce::jmin(w,h));
+    const float capR=size*(small?.397f:.405f);
+    if(capR<=0.f)return;
+    const float angle=start+position*(end-start);
+    const auto active=slider.isEnabled()?palette.accentBright:palette.textDim;
+    // Warm the exact Skelliere static assets once. No texture generation on drag.
+    if(!rackDialReady && necromancerArtworkReady()) {
+      rackDialReady=litNecroCap().isValid()&&necroEngraving().isValid()
+                    &&necroEngraving(true).isValid()&&capMount().isValid();
+      if(rackDialReady)++dialBuildCount;
     }
-    g.setOpacity(slider.isEnabled()?1.f:.55f);
-    g.drawImageAt(surface,juce::roundToInt(cx-pixels*.5f),juce::roundToInt(cy-pixels*.5f));
-    g.setOpacity(1.f);
-    const float from=bipolar?centre:start;
-    // Graduations are separated from the rotating face; retain an uncluttered
-    // bipolar centre on the tiny formant control.
-    const float track=r*.965f;
-    ring(track,start,end,juce::Colour(0xff2a302d),juce::jmax(.65f,1.15f*unit));
-    ring(track,juce::jmin(from,angle),juce::jmax(from,angle),active.withAlpha(.92f),
-         juce::jmax(.85f,1.9f*unit));
-    if(!small && r>=28.f) {
-      for(int i=0;i<=16;++i) {
-        const float a=start+(end-start)*float(i)/16.f;
-        const bool major=i%4==0;
-        const float inner=major?.865f:.895f;
-        const bool lit=a>=juce::jmin(from,angle)-.0001f && a<=juce::jmax(from,angle)+.0001f;
-        g.setColour(lit?active.withAlpha(major?.9f:.55f):juce::Colour(major?0xff87918b:0xff4a514d));
-        g.drawLine(cx+std::sin(a)*r*inner,cy-std::cos(a)*r*inner,
-                   cx+std::sin(a)*r*.935f,cy-std::cos(a)*r*.935f,
-                   juce::jmax(.65f,(major?1.4f:.85f)*unit));
-      }
+    juce::Graphics::ScopedSaveState state(g);
+    g.setImageResamplingQuality(juce::Graphics::highResamplingQuality);
+    const float shadowR=capR*192.f/132.f;
+    g.drawImage(capMount(),juce::Rectangle<float>(cx-shadowR,cy-shadowR,2*shadowR,2*shadowR));
+    paintNecromancerCap(g,cx,cy,capR,position,false);
+    // Skelliere's stationary reflected light and thin cut-metal edge.
+    {
+      juce::Graphics::ScopedSaveState save(g);
+      juce::Path clip;clip.addEllipse(cx-capR*.94f,cy-capR*.94f,capR*1.88f,capR*1.88f);
+      g.reduceClipRegion(clip);
+      juce::ColourGradient sheen(juce::Colour(0xffffe8c5).withAlpha(.11f),cx-capR*.65f,cy-capR*.7f,
+          juce::Colours::transparentWhite,cx+capR*.35f,cy+capR*.25f,true);
+      sheen.addColour(.5,juce::Colours::transparentWhite);g.setGradientFill(sheen);
+      g.fillEllipse(cx-capR*.94f,cy-capR*.94f,capR*1.88f,capR*1.88f);
     }
-    // Broad luminous inlay with a chamfered dark socket; readable at both sizes.
-    const float markInner=small?.27f:.25f,markOuter=.56f;
-    const auto marker=[&](juce::Colour colour,float width) {
-      g.setColour(colour);
-      g.drawLine(cx+std::sin(angle)*r*markInner,cy-std::cos(angle)*r*markInner,
-                 cx+std::sin(angle)*r*markOuter,cy-std::cos(angle)*r*markOuter,width);
-    };
-    marker(juce::Colour(0xff070908),juce::jmax(2.f,6.4f*unit));
-    marker(active,juce::jmax(1.1f,3.25f*unit));
-    marker(active.interpolatedWith(juce::Colours::white,.38f),juce::jmax(.45f,.95f*unit));
+    juce::Path edge;edge.addCentredArc(cx,cy,capR*.955f,capR*.955f,0.f,-1.6f,.65f,true);
+    g.setColour(juce::Colour(0xffffebcb).withAlpha(.76f));
+    g.strokePath(edge,juce::PathStrokeType(juce::jmax(.55f,capR*.022f)));
+    // Engrave the graduations on the panel, not another luminous ring.
+    // At minimum scale the small bipolar knob keeps only three ticks.
+    const int marks=small?2:12;
+    const float origin=bipolar?start+.5f*(end-start):start;
+    for(int k=0;k<=marks;++k){
+      const float a=start+(end-start)*float(k)/float(marks);
+      const float sn=std::sin(a),cs=-std::cos(a);
+      const bool major=k==0||k==marks/2||k==marks;
+      const bool lit=a>=juce::jmin(origin,angle)-.0001f&&a<=juce::jmax(origin,angle)+.0001f;
+      g.setColour(lit?active.withAlpha(major?.95f:.60f):
+          juce::Colour(0xffe9ddc6).withAlpha(major?.75f:.38f));
+      const float inner=small?1.08f:(major?1.105f:1.125f);
+      const float outer=small?1.18f:(major?1.205f:1.195f);
+      g.drawLine(cx+sn*capR*inner,cy+cs*capR*inner,cx+sn*capR*outer,cy+cs*capR*outer,
+          juce::jmax(.65f,capR*(major?.033f:.026f)));
+    }
+    // Rack-style engraved pointer stays outside the skull. The green tip
+    // preserves SkellyTune's instantly readable current value.
+    const float sn=std::sin(angle),cs=-std::cos(angle);
+    g.setColour(juce::Colour(0xff10100f));
+    g.drawLine(cx+sn*capR*.51f,cy+cs*capR*.51f,cx+sn*capR*.94f,cy+cs*capR*.94f,
+        juce::jmax(1.5f,capR*.082f));
+    g.setColour(active);
+    g.drawLine(cx+sn*capR*.64f,cy+cs*capR*.64f,cx+sn*capR*.92f,cy+cs*capR*.92f,
+        juce::jmax(.8f,capR*.035f));
     if(slider.isMouseOverOrDragging()||slider.hasKeyboardFocus(true)){
-      g.setColour(active.withAlpha(.75f));g.drawEllipse(cx-r,cy-r,2*r,2*r,juce::jmax(.7f,1.1f*unit));
+      g.setColour(active);const float d=juce::jmax(1.6f,capR*.065f);
+      g.fillEllipse(cx+sn*capR*1.16f-d*.5f,cy+cs*capR*1.16f-d*.5f,d,d);
     }
   }
+
   juce::Button *createSliderButton(juce::Slider &, bool up) override {
     auto *button = new juce::TextButton(up ? "+" : "-");
     button->getProperties().set("referenceStep", true);
@@ -298,18 +292,11 @@ public:
             button.getProperties().getWithDefault("themeEmblem", false))) {
       juce::Graphics::ScopedSaveState state(g);
       const auto bounds=button.getLocalBounds().toFloat();
-      // Recessed enamel badge. Keep the canonical source silhouette and
-      // the same theme-cycle interaction; no global logo asset is replaced.
-      const auto tile=bounds.reduced(.8f*scale,1.8f*scale);
-      const float corner=5.f*scale;
-      g.setColour(juce::Colour(0xff101511));
-      g.fillRoundedRectangle(tile,corner);
-      g.setColour(juce::Colour(0xff354139));
-      g.drawRoundedRectangle(tile,corner,juce::jmax(.55f,.75f*scale));
+      // Unboxed canonical mark. No second tile competes with the header.
       if(emblem.isValid()) {
         g.setOpacity(button.isEnabled()?1.f:.45f);
         g.setImageResamplingQuality(juce::Graphics::highResamplingQuality);
-        g.drawImage(emblem,bounds.reduced(3.f*scale,3.5f*scale),juce::RectanglePlacement::centred);
+        g.drawImage(emblem,bounds.reduced(.7f*scale,.7f*scale),juce::RectanglePlacement::centred);
         g.setOpacity(1.f);
       }
       if (button.isMouseOver() || button.hasKeyboardFocus(true)) {
@@ -511,7 +498,7 @@ public:
 private:
   // Filled presentation is cached once per editor; original image remains intact.
   juce::Image emblem;
-  std::array<juce::Image,2> dialSurfaces;
+  bool rackDialReady=false;
   unsigned dialBuildCount=0;
   float scale = 1;
 };

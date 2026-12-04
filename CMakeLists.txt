@@ -312,8 +312,17 @@ target_compile_definitions(HumHouseVocalTune
         JUCE_DISPLAY_SPLASH_SCREEN=0
 )
 
+# Reuse the exact approved Skelliere release-candidate cap. Pin the source;
+# disconnected builds can point FETCHCONTENT_SOURCE_DIR_SKELLIEREDIALART
+# at an existing checkout. Only the PNG is embedded, never the rack plugin.
+FetchContent_Declare(SkelliereDialArt
+    GIT_REPOSITORY https://github.com/skellyruno/skelliere-rack.git
+    GIT_TAG 11270be7ed2a0ad5852087fad4f6c5f1ddc1a107
+    SOURCE_SUBDIR _asset_only)
+FetchContent_MakeAvailable(SkelliereDialArt)
 juce_add_binary_data(SkellyTuneRunes HEADER_NAME SkellyTuneRunes.h
-    NAMESPACE SkellyTuneRunes SOURCES Assets/rune_atlas.png Assets/skell_emblem.png)
+    NAMESPACE SkellyTuneRunes SOURCES Assets/rune_atlas.png Assets/skell_emblem.png
+    "${skellieredialart_SOURCE_DIR}/assets/knob_cap_big.png")
 target_link_libraries(HumHouseVocalTune PUBLIC SkellyTuneRunes)
 
 # Blender is an offline authoring dependency, never a runtime dependency.
