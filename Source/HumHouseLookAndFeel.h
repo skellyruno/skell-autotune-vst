@@ -21,11 +21,11 @@ inline juce::Image makeFilledEmblem() {
   if(!source.isValid() || source.getWidth()!=n || source.getHeight()!=n)return source;
   skellytune::brand::Alpha original{};
   for(int y=0;y<n;++y)for(int x=0;x<n;++x)
-    original[y*n+x]=source.getPixelAt(x,y).getAlpha();
+    original[static_cast<size_t>(y*n+x)]=source.getPixelAt(x,y).getAlpha();
   const auto inside=skellytune::brand::silhouette(original);
   auto filled=source.createCopy();
   for(int y=0;y<n;++y)for(int x=0;x<n;++x)
-    if(inside[y*n+x]) {
+    if(inside[static_cast<size_t>(y*n+x)]) {
       const auto ink=skellytune::brand::faceInk(static_cast<float>(x),static_cast<float>(y));
       filled.setPixelAt(x,y,juce::Colour(skellytune::brand::green).interpolatedWith(juce::Colours::black,ink));
     }
@@ -114,7 +114,7 @@ public:
                         juce::Slider::SliderStyle style, juce::Slider &slider) override {
     if (static_cast<bool>(slider.getProperties().getWithDefault("referenceReadout", false))) {
       g.setColour(palette.textValue);
-      g.setFont(juce::Font(juce::FontOptions(juce::jmax(10.5f,15 * scale))));
+      g.setFont(juce::Font(juce::FontOptions(juce::jmax(10.5f,15 * scale)).withStyle("Bold")));
       g.drawFittedText(slider.getTextFromValue(slider.getValue()), x, y, w, h,
                        juce::Justification::centred, 1, .85f);
       return;
@@ -129,11 +129,12 @@ public:
     const bool small=static_cast<bool>(slider.getProperties().getWithDefault("blackDial",false));
     const bool bipolar=static_cast<bool>(slider.getProperties().getWithDefault("bipolarDial",false));
     const float cx=x+w*.5f,cy=y+h*.5f,size=float(juce::jmin(w,h));
-    const float capR=size*(small?.410f:.422f);
+    // Larger control travel visually, not physically: the cap, socket, scale
+    // and contact shadow fit inside the existing slider hit area at every size.
+    const float capR=size*(small?.375f:.398f);
     if(capR<=0.f)return;
     const float angle=start+position*(end-start);
     const auto active=slider.isEnabled()?palette.accentBright:palette.textDim;
-    // Warm the exact Skelliere static assets once. No texture generation on drag.
     if(!rackDialReady && necromancerArtworkReady()) {
       rackDialReady=litNecroCap().isValid()&&necroEngraving().isValid()
                     &&necroEngraving(true).isValid()&&capMount().isValid();
@@ -141,51 +142,49 @@ public:
     }
     juce::Graphics::ScopedSaveState state(g);
     g.setImageResamplingQuality(juce::Graphics::highResamplingQuality);
+    const auto disc=[&](float r){return juce::Rectangle<float>(cx-r,cy-r,2*r,2*r);};
+    // A dark counterbore provides a clean physical boundary without a bright
+    // decorative circle. The miniature dial keeps its own uncluttered face.
+    g.setColour(juce::Colour(0xff030504));g.fillEllipse(disc(capR*1.085f));
+    g.setColour(juce::Colour(0xff343b37));g.drawEllipse(disc(capR*1.075f),juce::jmax(.5f,capR*.014f));
     const float shadowR=capR*192.f/132.f;
-    g.drawImage(capMount(),juce::Rectangle<float>(cx-shadowR,cy-shadowR,2*shadowR,2*shadowR));
-    paintNecromancerCap(g,cx,cy,capR,position,false);
-    // Skelliere's stationary reflected light and thin cut-metal edge.
-    {
-      juce::Graphics::ScopedSaveState save(g);
-      juce::Path clip;clip.addEllipse(cx-capR*.94f,cy-capR*.94f,capR*1.88f,capR*1.88f);
-      g.reduceClipRegion(clip);
-      juce::ColourGradient sheen(juce::Colour(0xffd4e7df).withAlpha(.075f),cx-capR*.65f,cy-capR*.7f,
-          juce::Colours::transparentWhite,cx+capR*.35f,cy+capR*.25f,true);
-      sheen.addColour(.5,juce::Colours::transparentWhite);g.setGradientFill(sheen);
-      g.fillEllipse(cx-capR*.94f,cy-capR*.94f,capR*1.88f,capR*1.88f);
-    }
-    juce::Path edge;edge.addCentredArc(cx,cy,capR*.955f,capR*.955f,0.f,-1.6f,.65f,true);
-    g.setColour(juce::Colour(0xffc8d8d0).withAlpha(.58f));
-    g.strokePath(edge,juce::PathStrokeType(juce::jmax(.55f,capR*.022f)));
-    // Engrave the graduations on the panel, not another luminous ring.
-    // At minimum scale the small bipolar knob keeps only three ticks.
-    const int marks=small?2:10;
+    g.drawImage(capMount(),disc(shadowR));
+    if(small)g.drawImage(litNecroCap(),disc(capR));
+    else paintNecromancerCap(g,cx,cy,capR,position,false);
+    const auto arc=[&](float radius,float lo,float hi,juce::Colour colour,float stroke){
+      if(hi-lo<.0001f)return;
+      juce::Path line;line.addCentredArc(cx,cy,radius,radius,0,lo,hi,true);
+      g.setColour(colour);g.strokePath(line,juce::PathStrokeType(stroke,juce::PathStrokeType::curved,juce::PathStrokeType::rounded));
+    };
+    // Restrained scale: thin engraved travel, brighter major graduations,
+    // only one luminous cursor. Never crowd the small bipolar control.
     const float origin=bipolar?start+.5f*(end-start):start;
+    const float track=capR*1.205f;
+    if(!small){
+      arc(track,start,end,juce::Colour(0xff303733),juce::jmax(.65f,capR*.018f));
+      arc(track,juce::jmin(origin,angle),juce::jmax(origin,angle),active.withAlpha(.34f),juce::jmax(.8f,capR*.026f));
+    }
+    const int marks=small?2:10;
     for(int k=0;k<=marks;++k){
       const float a=start+(end-start)*float(k)/float(marks);
       const float sn=std::sin(a),cs=-std::cos(a);
       const bool major=k==0||k==marks/2||k==marks;
-      const bool lit=a>=juce::jmin(origin,angle)-.0001f&&a<=juce::jmax(origin,angle)+.0001f;
-      g.setColour(lit?active.withAlpha(major?.95f:.60f):
-          juce::Colour(0xffb4c1ba).withAlpha(major?.70f:.32f));
-      const float inner=small?1.06f:(major?1.075f:1.105f);
-      const float outer=small?1.16f:(major?1.16f:1.155f);
+      g.setColour(major?juce::Colour(0xffa7b1aa):juce::Colour(0xff717d75));
+      const float inner=small?1.09f:(major?1.095f:1.13f);
+      const float outer=small?1.22f:1.175f;
       g.drawLine(cx+sn*capR*inner,cy+cs*capR*inner,cx+sn*capR*outer,cy+cs*capR*outer,
-          juce::jmax(.65f,capR*(major?.033f:.026f)));
+          juce::jmax(.65f,capR*(major?.030f:.021f)));
     }
-    // Rack-style engraved pointer stays outside the skull. The green tip
-    // preserves SkellyTune's instantly readable current value.
+    // A machined slot with a green inlay, physically separate from the logo.
+    // The tip is sufficiently wide to remain visible at 60% scale.
     const float sn=std::sin(angle),cs=-std::cos(angle);
-    g.setColour(juce::Colour(0xff10100f));
-    g.drawLine(cx+sn*capR*.57f,cy+cs*capR*.57f,cx+sn*capR*.95f,cy+cs*capR*.95f,
-        juce::jmax(1.5f,capR*.082f));
-    g.setColour(active);
-    g.drawLine(cx+sn*capR*.65f,cy+cs*capR*.65f,cx+sn*capR*.92f,cy+cs*capR*.92f,
-        juce::jmax(.9f,capR*.042f));
-    if(slider.isMouseOverOrDragging()||slider.hasKeyboardFocus(true)){
-      g.setColour(active);const float d=juce::jmax(1.6f,capR*.065f);
-      g.fillEllipse(cx+sn*capR*1.16f-d*.5f,cy+cs*capR*1.16f-d*.5f,d,d);
-    }
+    const float inside=small?.30f:.50f, outside=.83f;
+    const auto stroke=[&](juce::Colour c,float width){g.setColour(c);g.drawLine(cx+sn*capR*inside,cy+cs*capR*inside,
+           cx+sn*capR*outside,cy+cs*capR*outside,width);};
+    stroke(juce::Colour(0xff030504),juce::jmax(2.f,capR*.105f));
+    stroke(active,juce::jmax(1.25f,capR*.059f));
+    if(slider.isMouseOverOrDragging()||slider.hasKeyboardFocus(true))
+      arc(capR*1.055f,start,end,active.withAlpha(.48f),juce::jmax(.65f,capR*.016f));
   }
 
   juce::Button *createSliderButton(juce::Slider &, bool up) override {
@@ -269,7 +268,7 @@ public:
       for (int i = 0; i < 48; ++i) {
         const float angle = i * juce::MathConstants<float>::twoPi / 48;
         const float r =
-            b.getWidth() * ((i % 6 == 0 || i % 6 == 5) ? .32f : .43f);
+            b.getWidth() * ((i % 6 == 0 || i % 6 == 5) ? .265f : .355f);
         const auto point =
             c + juce::Point<float>(std::sin(angle) * r, -std::cos(angle) * r);
         if (i == 0)
@@ -282,10 +281,10 @@ public:
         g.setColour(palette.bodyText.withAlpha(.14f));
         g.fillRoundedRectangle(b.reduced(scale), 5 * scale);
       }
-      g.setColour(palette.bodyText);
+      g.setColour(hover ? palette.accentBright : palette.textDim);
       g.fillPath(gear);
       g.setColour(palette.body);
-      g.fillEllipse(c.x - 4 * scale, c.y - 4 * scale, 8 * scale, 8 * scale);
+      g.fillEllipse(c.x - 3.5f * scale, c.y - 3.5f * scale, 7 * scale, 7 * scale);
       return;
     }
     if (static_cast<bool>(
@@ -396,14 +395,14 @@ public:
     auto b = juce::Rectangle<float>(1, 1, w - 2.0f, h - 2.0f);
     g.setColour(palette.bgDark);
     g.fillRoundedRectangle(b, 6 * scale);
-    g.setColour(box.isMouseOver(true) ? palette.accent : palette.edge);
+    g.setColour((box.isMouseOver(true)||box.hasKeyboardFocus(true)) ? palette.accent : palette.edge);
     g.drawRoundedRectangle(b, 6 * scale, 1 * scale);
     juce::Path p;
     const float x = w - 14 * scale, y = h * .5f;
-    p.addTriangle(x - 4 * scale, y - 2 * scale, x + 4 * scale, y - 2 * scale, x,
-                  y + 3 * scale);
+    p.startNewSubPath(x-3.5f*scale,y-1.5f*scale);
+    p.lineTo(x,y+2.f*scale);p.lineTo(x+3.5f*scale,y-1.5f*scale);
     g.setColour(box.isEnabled() ? palette.accent : palette.textDim);
-    g.fillPath(p);
+    g.strokePath(p,juce::PathStrokeType(juce::jmax(.9f,1.3f*scale),juce::PathStrokeType::curved,juce::PathStrokeType::rounded));
   }
   juce::Font getPopupMenuFont() override {
     return juce::Font(juce::FontOptions(juce::jmax(11.5f, 12 * scale)));

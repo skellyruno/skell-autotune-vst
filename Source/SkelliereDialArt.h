@@ -32,10 +32,10 @@ inline const juce::Image& litNecroCap(){
             // The source perimeter contains partial-alpha ring detail. Render the
             // circular metal rim with continuous coverage to avoid a dotted edge.
             const float source=.57f+(lum-.57f)*metal::smooth(.43f,.59f,rad)*(1.f-metal::smooth(.80f,.93f,rad))*.36f;
-            const float v=metal::gunmetal(metal::cap(rad,angle,source).brightness);
+            const float v=metal::sculptedCap(rad,angle,source);
             // Cold blackened steel, subtly reflecting the orb's green light.
-            pixels.setPixelColour(x,y,juce::Colour::fromFloatRGBA(metal::sat(v*.94f),
-                metal::sat(v*1.035f),metal::sat(v*.99f),metal::sat((.995f-rad)*centre+.5f)));
+            pixels.setPixelColour(x,y,juce::Colour::fromFloatRGBA(metal::sat(v*.97f),
+                metal::sat(v*1.02f),metal::sat(v*1.01f),metal::sat((.995f-rad)*centre+.5f)));
         }
         return im;
     }();
@@ -50,17 +50,17 @@ inline const juce::Image& necroEngraving(bool highlight=false){
         for(int y=0;y<im.getHeight();++y)for(int x=0;x<im.getWidth();++x){
             const float dx=(x+.5f-centre)/centre,dy=(y+.5f-centre)/centre;
             const float rad=std::sqrt(dx*dx+dy*dy);
-            // Increase the original engraving's footprint 12% without redrawing it.
-            const float engravedRadius=rad/1.12f;
+            // Keep the original mark understated. Separate it from the position index.
+            const float engravedRadius=rad/.89f;
             if(engravedRadius>=.46f)continue;
-            const float scale=metal::engravingScale(engravedRadius)/1.12f;
+            const float scale=metal::engravingScale(engravedRadius)/.89f;
             const float sx=centre+(x+.5f-centre)*scale-.5f,sy=centre+(y+.5f-centre)*scale-.5f;
             const int ix=juce::jlimit(0,im.getWidth()-2,int(std::floor(sx))),iy=juce::jlimit(0,im.getHeight()-2,int(std::floor(sy)));
             const float fx=sx-ix,fy=sy-iy;
             const float a0=src.getPixelAt(ix,iy).getFloatAlpha()*(1.f-fx)+src.getPixelAt(ix+1,iy).getFloatAlpha()*fx;
             const float a1=src.getPixelAt(ix,iy+1).getFloatAlpha()*(1.f-fx)+src.getPixelAt(ix+1,iy+1).getFloatAlpha()*fx;
             const float mark=metal::engravingWeight(engravedRadius,a0*(1.f-fy)+a1*fy);
-            pixels.setPixelColour(x,y,Colour(0xff1a2420).interpolatedWith(Colour(0xff030605),mark).withAlpha(mark*.98f));
+            pixels.setPixelColour(x,y,Colour(0xff19201d).interpolatedWith(Colour(0xff080a09),mark).withAlpha(mark*.78f));
         }
         return im;
     }();
@@ -71,7 +71,7 @@ inline const juce::Image& necroEngraving(bool highlight=false){
             juce::Image::BitmapData pixels(im,juce::Image::BitmapData::readWrite);
             for(int y=0;y<im.getHeight();++y)for(int x=0;x<im.getWidth();++x){
                 const float a=pixels.getPixelColour(x,y).getFloatAlpha();
-                pixels.setPixelColour(x,y,Colour(0xffb8c8c1).withAlpha(a*.68f));
+                pixels.setPixelColour(x,y,Colour(0xffbdc9c5).withAlpha(a*.45f));
             }
             return im;
         }();
@@ -95,7 +95,7 @@ inline void paintNecromancerCap(Graphics& g,float cx,float cy,float radius,float
     if(!silver){
         // Fixed light catches the lower lip of the rotating original mark.
         juce::Graphics::ScopedSaveState lip(g);
-        g.addTransform(rotation.translated(radius*.012f,radius*.018f));g.drawImage(necroEngraving(true),dest);
+        g.addTransform(rotation.translated(radius*.008f,radius*.014f));g.drawImage(necroEngraving(true),dest);
     }
     g.addTransform(rotation);g.drawImage(silver?necroCap():necroEngraving(),dest);
 }
@@ -117,12 +117,12 @@ inline const juce::Image& capMount(){
             Colour(0xff080b09),c+rad,c+rad,false);
         side.addColour(.38,Colour(0xff353e39));side.addColour(.74,Colour(0xff151a17));
         g.setGradientFill(side);
-        g.fillEllipse(c-rad*.985f,c-rad*.985f+13.f,rad*1.97f,rad*1.97f);
+        g.fillEllipse(c-rad*.985f,c-rad*.985f+17.f,rad*1.97f,rad*1.97f);
         g.setColour(juce::Colours::black.withAlpha(.46f));g.drawEllipse(c-rad*.982f,c-rad*.982f+7.f,rad*1.964f,rad*1.964f,1.3f);
         // Fluting on the exposed lower sidewall, not an added outer ring.
         for(int i=0;i<46;++i){const float a=.25f+float(i)*2.64f/45.f;
             const float x=c+std::cos(a)*rad*.968f,y=c+std::sin(a)*rad*.968f;
-            g.setColour(Colour(0xffa2b3aa).withAlpha(.23f));g.drawLine(x,y+3.f,x,y+9.f,.8f);
+            g.setColour(Colour(0xffa2b3aa).withAlpha(.32f));g.drawLine(x,y+4.f,x,y+13.f,1.f);
         }
         // The PNG skull is an alpha cutout. This backing is strictly inside
         // the original metal cap and makes its engraved mark legible.

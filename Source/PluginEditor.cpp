@@ -86,7 +86,7 @@ HumHouseVocalTuneEditor::HumHouseVocalTuneEditor(HumHouseVocalTuneProcessor &p)
   setupKnob(formantKnob, "FORMANT SHIFT",
             "Shift vocal resonance independently of the tuned note. "
             "Turn left / down for deeper, darker tone; right / up for higher, brighter tone. "
-            "0 st is neutral; double-click to reset. Formant Preserve is a separate setting.");
+            "0 st is neutral; double-click to reset.");
   formantKnob.setDoubleClickReturnValue(true, 0.0);
   formantKnob.setMouseDragSensitivity(150);
   formantKnob.setNumDecimalPlacesToDisplay(1);
@@ -379,8 +379,7 @@ void HumHouseVocalTuneEditor::applyAppearance() {
   lnf.setTheme(appearanceTheme);
   for (auto* value : {&retuneValue, &humanizeValue})
     value->setColour(juce::Label::textColourId,
-                     appearanceTheme == 0 || appearanceTheme == 3
-                         ? lnf.palette.bodyText : lnf.palette.textValue);
+                     lnf.palette.textValue);
   formantValue.setColour(juce::Label::textColourId, lnf.palette.textValue);
   orb.accent = lnf.palette.accentBright;
   orb.metalHigh = lnf.palette.metalHigh;
@@ -562,13 +561,13 @@ void HumHouseVocalTuneEditor::paintBackdrop(juce::Graphics &g) {
     g.setColour(p.bgDark);
     g.drawLine(point.x - 2, point.y + 2, point.x + 2, point.y - 2, 1);
   }
-  panel({24, 16, 198, 48}, p.bgDark, 8);
+  // Open header: no nested panel behind the wordmark.
   // A single uppercase word; hard two-tone break at the SKELLY/TUNE
   // glyph boundary, so TUNE is green without adding a space.
-  const juce::Font brandFont(juce::FontOptions(19.0f).withStyle("Bold"));
+  const juce::Font brandFont(juce::FontOptions(juce::jmax(17.f,11.f/scale)).withStyle("Bold"));
   g.setFont(brandFont);
-  const float skellyWidth = brandFont.getStringWidthFloat("SKELLY");
-  const float fullWidth = brandFont.getStringWidthFloat("SKELLYTUNE");
+  const float skellyWidth = humtune::measureLabel(brandFont,"SKELLY");
+  const float fullWidth = humtune::measureLabel(brandFont,"SKELLYTUNE");
   const float colourSplit = fullWidth > 0.0f
       ? juce::jlimit(.01f, .99f, skellyWidth / fullWidth) : .60f;
   juce::ColourGradient logo(p.textBright, 72, 32,
@@ -597,8 +596,8 @@ void HumHouseVocalTuneEditor::paintBackdrop(juce::Graphics &g) {
     g.setColour(p.metalHigh.withAlpha(.065f));
     g.drawRoundedRectangle(26.f,86.f,648.f,282.f,10.f,.75f);
   }
-  text("RETUNE", 36, 140, 160, 20, 16, p.bodyText);
-  text("HUMANIZE", 504, 140, 160, 20, 16, p.bodyText);
+  text("RETUNE", 36, 138, 160, 20, 15, p.bodyText);
+  text("HUMANIZE", 504, 138, 160, 20, 15, p.bodyText);
   text("KEY", 386, 4, 52, 20, 11, p.bodyText, juce::Justification::centredLeft);
   text("SCALE", 450, 4, 154, 20, 11, p.bodyText,
        juce::Justification::centredLeft);
@@ -628,7 +627,7 @@ void HumHouseVocalTuneEditor::paintBackdrop(juce::Graphics &g) {
       shelf.startNewSubPath(r.getX(),r.getBottom()-5);
       shelf.cubicTo(r.getX()+r.getWidth()*.27f,r.getBottom()+2,
                    r.getX()+r.getWidth()*.77f,r.getBottom()+1,r.getRight(),r.getBottom()-6);
-      g.setColour(p.accent.withAlpha(.23f));g.strokePath(shelf,juce::PathStrokeType(1.f));
+      g.setColour(p.accent.withAlpha(.14f));g.strokePath(shelf,juce::PathStrokeType(1.f));
       // A few subtle fixed internal bubbles give scale without another grid.
       for(int i=0;i<5;++i) {
         const float x=r.getX()+r.getWidth()*(.08f+.175f*i),y=r.getY()+r.getHeight()*(.34f+.10f*(i%3));
@@ -644,20 +643,8 @@ void HumHouseVocalTuneEditor::paintBackdrop(juce::Graphics &g) {
     g.drawRoundedRectangle(tank.reduced(1.7f),4.5f,.8f);
     g.setColour(p.edge);g.drawRoundedRectangle(tank,6.f,1.f);
   }
-  text("FORMANT", 273, 389, 56, 15, 10, p.bodyText);
-  text("A4", 481, 387, 30, 20, 10, p.textDim);
-  // Black recessed mounting pocket, no raised housing. The dial remains
-  // centered in the strip and its left/right markers are engraved strokes.
-  g.setColour(juce::Colours::black);
-  g.fillEllipse(331, 391, 38, 38);
-  g.setColour(p.metalLow.withAlpha(.40f));
-  g.drawEllipse(331, 391, 38, 38, .75f);
-  g.setColour(p.metalHigh.withAlpha(.14f));
-  g.drawEllipse(330, 390, 40, 40, .65f);
-  g.setColour(p.textDim.withAlpha(.88f));
-  g.drawLine(319, 413, 325, 413, 1.15f);
-  g.drawLine(375, 413, 381, 413, 1.15f);
-  g.drawLine(378, 410, 378, 416, 1.15f);
+  text("FORMANT", 266, 400, 61, 20, 10.5f, p.bodyText);
+  text("A4", 465, 388, 31, 20, 10, p.textDim);
   // The piano itself is the note selector; no redundant heading or wasted row.
   panel({24, 446, 652, 168}, p.bgDark, 8);
 }
@@ -692,7 +679,7 @@ void HumHouseVocalTuneEditor::paint(juce::Graphics &g) {
       if(!glyph.isValid())continue;
       const auto s=skellytune::runes::sample(runeSchool[static_cast<size_t>(i)],
                                             orb.phase,orb.activity,orb.reducedMotion||orb.bypassed);
-      g.setOpacity(s.opacity);
+      g.setOpacity(s.opacity*.72f);
       g.drawImageAt(glyph,juce::roundToInt(s.x*scale-glyph.getWidth()*.5f),
                           juce::roundToInt(s.y*scale-glyph.getHeight()*.5f));
     }
@@ -766,14 +753,14 @@ void HumHouseVocalTuneEditor::resized() {
   humanizeKnob.setBounds(rect(516, 162, 137, 137));
   retuneValue.setBounds(rect(40, 300, 152, 26));
   humanizeValue.setBounds(rect(508, 300, 152, 26));
-  formantKnob.setBounds(rect(333, 393, 34, 34));
-  formantValue.setBounds(rect(385, 387, 64, 18));
+  formantKnob.setBounds(rect(330, 390, 40, 40));
+  formantValue.setBounds(rect(379, 400, 60, 20));
   orb.setBounds(rect(222, 102, 256, 256));
   rootNoteBox.setBounds(rect(382, 26, 62, 30));
   scaleBox.setBounds(rect(450, 26, 154, 30));
-  referenceFreqKnob.setBounds(rect(514, 387, 108, 21));
-  referenceUp.setBounds(rect(646, 388, 12, 12));   // square +
-  referenceDown.setBounds(rect(646, 402, 12, 12)); // square -
+  referenceFreqKnob.setBounds(rect(510, 388, 118, 22));
+  referenceUp.setBounds(rect(642, 388, 18, 18));   // square +
+  referenceDown.setBounds(rect(642, 410, 18, 18)); // square -
   referenceFreqLabel.setVisible(false);
   rootNoteLabel.setVisible(false);
   appearanceButton.setBounds(rect(30, 22, 36, 38));

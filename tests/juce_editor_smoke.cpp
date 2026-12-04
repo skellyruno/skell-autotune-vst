@@ -318,7 +318,7 @@ static int runSmoke(int argc, char** argv)
             std::cerr << "FAIL compact popup/readout metrics " << scene.name << "\n";return 65;
         }
         if (std::abs(skeleton->getWidth() - juce::roundToInt(256 * layoutScale)) > 1
-            || std::abs(formant->getWidth() - juce::roundToInt(34 * layoutScale)) > 1
+            || std::abs(formant->getWidth() - juce::roundToInt(40 * layoutScale)) > 1
             || std::abs(formant->getBounds().getCentreX() - scene.width / 2) > 1
             || formant->getY() < skeleton->getBottom()
             || formant->getY() < juce::roundToInt(386 * layoutScale)
@@ -350,7 +350,7 @@ static int runSmoke(int argc, char** argv)
             || plus->getWidth()!=plus->getHeight()
             || minus->getWidth()!=minus->getHeight()
             || plus->getWidth()!=minus->getWidth()
-            || std::abs(plus->getWidth()-juce::roundToInt(12*layoutScale))>1
+            || std::abs(plus->getWidth()-juce::roundToInt(18*layoutScale))>1
             || speedNumber->getY()-speed->getBottom()>juce::roundToInt(3*layoutScale)
             || humanizeNumber->getY()-humanize->getBottom()>juce::roundToInt(3*layoutScale)) {
             std::cerr << "FAIL: A4 +/- not stacked at right of frequency\n";
@@ -391,6 +391,33 @@ static int runSmoke(int argc, char** argv)
             return 7;
         }
 
+        // Sample the illuminated pointer itself (not the perimeter), at each
+        // supported size and several real slider values. The inlay must remain
+        // legible even at the minimum size and never be lost in the engraving.
+        for(auto* dial : {speed,humanize,formant}) {
+            const auto saved=dial->getValue();
+            for(const double position : {0.0,.5,1.0}) {
+                dial->setValue(dial->proportionOfLengthToValue(position),juce::sendNotificationSync);
+                const auto imageDial=dial->createComponentSnapshot(dial->getLocalBounds(),true);
+                if(!imageDial.isValid())return 87;
+                const auto params=dial->getRotaryParameters();
+                const float a=params.startAngleRadians+float(position)*(params.endAngleRadians-params.startAngleRadians);
+                const float radius=float(juce::jmin(imageDial.getWidth(),imageDial.getHeight()))*(dial==formant?.375f:.398f);
+                const float cx=imageDial.getWidth()*.5f,cy=imageDial.getHeight()*.5f;
+                const int px=juce::roundToInt(cx+std::sin(a)*radius*.68f),py=juce::roundToInt(cy-std::cos(a)*radius*.68f);
+                bool visible=false;
+                for(int y=juce::jmax(0,py-2);y<juce::jmin(imageDial.getHeight(),py+3);++y)
+                    for(int x=juce::jmax(0,px-2);x<juce::jmin(imageDial.getWidth(),px+3);++x) {
+                        const auto ink=imageDial.getPixelAt(x,y);
+                        visible |= ink.getGreen()>140 && ink.getGreen()>ink.getRed()+55 && ink.getGreen()>ink.getBlue()+55;
+                    }
+                if(!visible){std::cerr<<"FAIL inlay contrast "<<scene.name<<" / "<<dial->getName()<<" @ "<<position<<"\n";return 88;}
+            }
+            dial->setValue(saved,juce::sendNotificationSync);
+        }
+        if(speedNumber->findColour(juce::Label::textColourId).getARGB()!=skellytune::brand::green ||
+           humanizeNumber->findColour(juce::Label::textColourId).getARGB()!=skellytune::brand::green)return 89;
+        std::cout<<"PASS 9 actual knob positions and consistent readouts: "<<scene.name<<"\n";
         const auto file = outputDir.getChildFile(
             "skellytune-" + juce::String(scene.name) + ".png");
         juce::FileOutputStream stream(file);
@@ -419,13 +446,14 @@ static int runSmoke(int argc, char** argv)
                 juce::roundToInt(w*layoutScale),juce::roundToInt(h*layoutScale));
         };
         targets.emplace_back("rune_chamber_left",*editor,scaled(31,390,235,40));
-        targets.emplace_back("rune_chamber_right",*editor,scaled(389,409,243,21));
+        targets.emplace_back("rune_chamber_right",*editor,scaled(444,410,185,20));
         std::vector<quick4::LayoutPair> pairs{
             {"emblem","range"},{"range","root"},{"root","scale"},{"scale","settings"},{"settings","power"},
             {"retune","orb"},{"humanize","orb"},{"retune","retune_value"},{"humanize","humanize_value"},
             {"orb","formant"},{"formant","formant_value"},{"formant_value","a4"},
             {"a4","plus"},{"a4","minus"},{"plus","minus"},
-            {"rune_chamber_left","formant"},{"rune_chamber_right","formant"}
+            {"rune_chamber_left","formant"},{"rune_chamber_right","formant"},
+            {"rune_chamber_right","formant_value"},{"rune_chamber_right","a4"}
         };
         for (int k=0;k<12;++k) {
             const auto id=juce::String("key_")+juce::String(k);
@@ -546,7 +574,7 @@ static int runSmoke(int argc, char** argv)
             ++count;
         }
     }
-    if(count<40000||lum/count<.12||lum/count>.40)return 86;
+    if(count<40000||lum/count<.12||lum/count>.32)return 86;
     std::cout<<"PASS gunmetal cap mean luminance "<<lum/count<<" across "<<count<<" opaque pixels\n";
     const auto dialWarm=speed->createComponentSnapshot(speed->getLocalBounds(),true);
     const auto builds=dialLook->dialCacheBuilds();

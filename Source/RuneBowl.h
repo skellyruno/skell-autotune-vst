@@ -8,7 +8,7 @@ constexpr int count=108;
 constexpr int leftCount=64;
 constexpr float pi=3.14159265358979323846f;
 struct Region {float x,y,w,h;};
-constexpr Region left{31,390,235,40},right{389,409,243,21};
+constexpr Region left{31,390,235,40},right{444,410,185,20};
 struct Particle {float x,y,diameter,phase,tilt,depth;int glyph,bank,speed;};
 struct Sample {float x,y,opacity;};
 inline float random(std::uint32_t& s) noexcept {s^=s<<13;s^=s>>17;s^=s<<5;return float(s&0xffffffu)/16777216.f;}
@@ -16,19 +16,19 @@ inline std::array<Particle,count> school() noexcept {
     std::array<Particle,count> result{};std::uint32_t seed=0x7a513d29u;
     for(int i=0;i<count;++i){
         const int bank=i>=leftCount;const auto area=bank?right:left;
-        const float depth=random(seed),d=4.8f+depth*depth*(bank?7.0f:11.2f);
+        const float depth=random(seed),d=4.8f+depth*depth*(bank?5.2f:11.2f);
         float best=-1,bx=0,by=0;
         for(int k=0;k<24;++k){
             const float x=d*.66f+random(seed)*(area.w-d*1.32f);
             const float y=d*.66f+random(seed)*(area.h-d*1.32f);
             float score=10000.f;
             for(int j=bank?leftCount:0;j<i;++j){
-                const auto& p=result[j];const float dx=x-p.x,dy=y-p.y;
+                const auto& p=result[static_cast<size_t>(j)];const float dx=x-p.x,dy=y-p.y;
                 score=std::min(score,(dx*dx+dy*dy)/(d+p.diameter));
             }
             if(score>best){best=score;bx=x;by=y;}
         }
-        result[i]={bx,by,d,random(seed)*2*pi,(random(seed)-.5f)*1.30f,depth,
+        result[static_cast<size_t>(i)]={bx,by,d,random(seed)*2*pi,(random(seed)-.5f)*1.30f,depth,
             int(random(seed)*40),bank,1+int(random(seed)*4)};
     }
     // Back-to-front compositing: near runes occlude distant ones, not vice versa.

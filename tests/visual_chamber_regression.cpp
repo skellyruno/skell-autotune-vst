@@ -26,10 +26,12 @@ int main(int argc,char** argv){
     for(int k=1;k<=100;++k){
         const float v=k*.01f;
         assert(gunmetal(v)>gunmetal(v-.01f));
-        assert(gunmetal(v)>=.065f&&gunmetal(v)<=.58f);
+        assert(gunmetal(v)>=.048f&&gunmetal(v)<=.45f);
         if(v>=.15f)assert(gunmetal(v)<v);
     }
-    assert(gunmetal(.85f)-gunmetal(.30f)>.25f);
+    assert(gunmetal(.85f)-gunmetal(.30f)>.20f);
+    assert(sculptedCap(.88f,-2.05f,.57f)>sculptedCap(.68f,-2.05f,.57f));
+    assert(sculptedCap(.995f,-2.05f,.57f)<sculptedCap(.88f,-2.05f,.57f));
     for(const auto& p:school){
         minD=std::min(minD,p.diameter);maxD=std::max(maxD,p.diameter);
         const auto a=p.bank?runes::right:runes::left;

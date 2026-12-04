@@ -25,7 +25,17 @@ inline CapSample cap(float r,float angle,float original){
 // the midtones. Preserve directional machining and a restrained polished chamfer.
 inline float gunmetal(float v) {
     v=sat(v);
-    return .065f+.36f*v+.15f*v*v;
+    return .048f+.22f*v+.18f*v*v;
+}
+// Raised, satin top with a continuous turned bevel. The outer edge is darker
+// than the machined shoulder; fixed directional lighting makes the geometry read.
+inline float sculptedCap(float r,float angle,float original) {
+    const float top=gunmetal(cap(r,angle,original).brightness);
+    const float light=.5f+.5f*std::cos(angle+2.05f);
+    const float bevel=smooth(.825f,.885f,r)*(1.f-smooth(.91f,.975f,r));
+    const float edge=smooth(.955f,.995f,r);
+    const float lathe=(1.f-smooth(.78f,.84f,r))*.004f*std::sin(r*360.f);
+    return sat((top+lathe+bevel*(.025f+.17f*light))*(1.f-edge)+edge*(.055f+.045f*light));
 }
 inline float engravingScale(float r){return .72f+.28f*smooth(.29f,.52f,r);}
 inline float engravingWeight(float r,float alpha){return (1.f-smooth(.36f,.46f,r))*(1.f-smooth(.25f,.93f,alpha));}
