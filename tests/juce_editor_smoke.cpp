@@ -72,6 +72,38 @@ static int runSmoke(int argc, char** argv)
     }
     std::cout << "PASS embedded Blender atlas and interpolated Humanize states\n";
 #endif
+    // The removed controls must not be exposed even after loading old state.
+    {
+        HumHouseVocalTuneProcessor legacy;
+        auto state=legacy.getAPVTS().copyState();
+        for(const char* id : {"lowLatencyMode", "lowLatencyFastHop"}) {
+            juce::ValueTree obsolete("PARAM");
+            obsolete.setProperty("id",id,nullptr);
+            obsolete.setProperty("value",0.f,nullptr);
+            state.appendChild(obsolete,nullptr);
+        }
+        juce::MemoryBlock oldState;
+        juce::AudioProcessor::copyXmlToBinary(*state.createXml(),oldState);
+        legacy.setStateInformation(oldState.getData(),int(oldState.getSize()));
+        auto clean=legacy.getAPVTS().copyState();
+        for(const char* id : {"lowLatencyMode", "lowLatencyFastHop"}) {
+            if(legacy.getAPVTS().getParameter(id)!=nullptr)return 80;
+            if(clean.getChildWithProperty("id",id).isValid())return 81;
+        }
+        legacy.prepareToPlay(48000.,512);
+        const int fixedDelay=legacy.getLatencySamples();
+        if(fixedDelay!=118)return 82;
+        for(int i=0;i<legacy.getNumPrograms();++i) {
+            legacy.setCurrentProgram(i);
+            juce::AudioBuffer<float> block(2,127);
+            juce::MidiBuffer midi;
+            block.clear();
+            legacy.processBlock(block,midi);
+            if(legacy.getLatencySamples()!=fixedDelay)return 83;
+        }
+        legacy.releaseResources();
+        std::cout<<"PASS retired latency controls, legacy state cleanup and fixed preset PDC\n";
+    }
     HumHouseVocalTuneProcessor processor;
     processor.prepareToPlay(48000.0, 512);
     std::unique_ptr<juce::AudioProcessorEditor> editor(processor.createEditor());

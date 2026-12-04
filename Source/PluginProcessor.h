@@ -115,7 +115,6 @@ private:
         std::atomic<float>* range = nullptr;
         std::atomic<float>* rangeProtection = nullptr;
         std::atomic<float>* enabled = nullptr;
-        std::atomic<float>* lowLatencyMode = nullptr;
         std::atomic<float>* inputGain = nullptr;
         std::atomic<float>* outputGain = nullptr;
         std::array<std::atomic<float>*, 12> notes{};
@@ -155,7 +154,6 @@ private:
         bool  stabilizer;
         bool  formantPreserve;
         int   range;        // voice range 0..5, or -1 to leave the user's choice alone
-        int   lowLatencyMode = -1; // -1 preserves existing behavior; 0 = Standard, 1 = experimental
     };
 
     static const std::vector<Preset>& getPresets();

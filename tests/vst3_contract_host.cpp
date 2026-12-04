@@ -153,7 +153,7 @@ int main(int argc, char** argv)
             if (rate == 44100.0) manifest << name << ',' << info.id << ',' << info.stepCount << ',' << info.defaultNormalizedValue << '\n';
         }
         manifest.flush();
-        assert(ids.count("Enabled") && ids.count("Low Latency (Experimental)"));
+        assert(ids.count("Enabled") && !ids.count("Low Latency") && !ids.count("Low Latency (Experimental)") && !ids.count("Low Latency Fast Hop"));
         SpeakerArrangement stereo = SpeakerArr::kStereo;
         assert(processor->setBusArrangements(&stereo, 1, &stereo, 1) == kResultOk);
         assert(component->activateBus(kAudio, kInput, 0, true) == kResultOk);
@@ -163,17 +163,8 @@ int main(int argc, char** argv)
         assert(processor->setupProcessing(setup) == kResultOk);
         assert(component->setActive(true) == kResultOk);
         assert(processor->setProcessing(true) == kResultOk);
-        // Stored profiles can intentionally restrict the detector floor. Derive
-        // PDC from recalled controls rather than assuming Catch Low Notes is on.
-        const int initialRange = std::clamp(static_cast<int>(std::lround(
-            controller->getParamNormalized(ids.at("Voice Range")) * 5.0)), 0, 5);
-        constexpr double profileFloors[] = {70.0, 80.0, 100.0, 130.0, 180.0, 40.0};
-        const bool catchLow = controller->getParamNormalized(ids.at("Catch Low Notes")) > 0.5;
-        const double initialFloor = catchLow ? std::min(profileFloors[initialRange], 80.0)
-                                           : profileFloors[initialRange];
-        const int standardDelay = static_cast<int>(std::ceil(1.3 * std::ceil(rate / initialFloor))) + 8;
-        const bool initialLow = controller->getParamNormalized(ids.at("Low Latency (Experimental)")) > 0.5;
-        assert(processor->getLatencySamples() == static_cast<uint32>(initialLow ? std::ceil(rate * .0022) : standardDelay));
+        const int fixedDelay = static_cast<int>(std::ceil(2.0 + std::lround(.004*rate)*.0594630943592953 + .5*rate/230.0));
+        assert(processor->getLatencySamples() == static_cast<uint32>(fixedDelay));
         std::vector<float> left(512), right(512), outLeft(512), outRight(512);
         float* inPointers[] = {left.data(), right.data()}, *outPointers[] = {outLeft.data(), outRight.data()};
         AudioBusBuffers input{}, output{}; input.numChannels = output.numChannels = 2;
@@ -197,7 +188,10 @@ int main(int argc, char** argv)
         {
             set("Retune Speed", 1); set("Formant Preserve", argc == 11 ? std::stoi(argv[10]) : 0); set("Enabled", 1);
             set("Root Note", std::stoi(argv[6]) / 11.0);
-            set("Low Latency (Experimental)", std::stoi(argv[7]));
+            if (std::stoi(argv[7]) != 1) {
+                std::cerr << "Standard mode is retired; use low=1 for current standalone.\n";
+                return 2;
+            }
             set("Voice Range", std::stoi(argv[8]) / 5.0);
             set("Catch Low Notes", std::stoi(argv[9]));
             assert(processor->setProcessing(false) == kResultOk);
@@ -235,10 +229,8 @@ int main(int argc, char** argv)
         }
         // Exact dry impulse delay checks the complete wrapper/parameter/DSP path.
         set("Enabled", 0);
-        for (int low : {0, 1})
         {
-            set("Low Latency (Experimental)", low);
-            const int latency = low ? static_cast<int>(std::ceil(rate * .0022)) : standardDelay;
+            const int latency = fixedDelay;
             assert(processor->getLatencySamples() == static_cast<uint32>(latency));
             for (int i = 0; i < 16; ++i) assert(processor->process(data) == kResultOk);
             double largest = 0; int peakPosition = -1;
@@ -255,7 +247,7 @@ int main(int argc, char** argv)
                 offset += data.numSamples;
             }
             assert(peakPosition == latency && std::abs(largest - .5) < 1e-6);
-            std::cout << "dry-PDC rate=" << rate << " low=" << low << " reported=" << latency << " measured=" << peakPosition << std::endl;
+            std::cout << "dry-PDC rate=" << rate << " fixed-live reported=" << latency << " measured=" << peakPosition << std::endl;
         }
         set("Enabled", 1);
         double energy = 0;
@@ -271,7 +263,6 @@ int main(int argc, char** argv)
         assert(energy > 1);
         if (rate == 48000.0)
         {
-            set("Low Latency (Experimental)", 0);
             set("Formant Preserve", 0);
             set("Retune Speed", 1);
             set("Root Note", 6.0/11.0); // F# Major contains C#, unlike the old C-major piano.

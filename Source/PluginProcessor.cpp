@@ -26,11 +26,9 @@ HumHouseVocalTuneProcessor::getPresets()
         { "Trap Vocal",            0.00f, 0.00f, 1,    false, true,    -1 },
         { "Gospel Sustain",        0.20f, 0.10f, 0,    false, true,    -1 },
         { "Lo-Fi Drift",           0.60f, 0.50f, 2,    false, true,    -1 },
-        // Default program: fastest retune, full correction, Note Stabilizer off, formant
-        // preservation enabled, and the established quality-first Standard shifter.
-        // Preserve the host's voice-range choice for other singers. Low Latency remains an
-        // explicit experimental opt-in rather than silently changing the default sound.
-        { "Studio Max (Standard)",   0.00f, 0.00f, 0,    false, true,    -1, 0 },
+        // Preserve factory program index and historical name; all programs now use
+        // the same fixed low-latency MetaTune 2.5 path.
+        { "Studio Max (Standard)",   0.00f, 0.00f, 0,    false, true,    -1 },
     };
     return presets;
 }
@@ -105,9 +103,6 @@ HumHouseVocalTuneProcessor::createParameterLayout()
 
     params.push_back(std::make_unique<juce::AudioParameterBool>(
         juce::ParameterID{"enabled", 1}, "Enabled", true));
-
-    params.push_back(std::make_unique<juce::AudioParameterBool>(
-        juce::ParameterID{"lowLatencyMode", 1}, "Low Latency", true));
 
     // Hidden from the current editor but retained so older sessions/automation remain valid.
     params.push_back(std::make_unique<juce::AudioParameterFloat>(
@@ -218,7 +213,7 @@ void HumHouseVocalTuneProcessor::registerPresetTracking(bool add)
     static constexpr const char* kParameters[] = {
         "retune", "humanize", "flexTune", "glide", "rootNote", "scaleType",
         "scaleExtension", "referenceFreq", "noteStabilizer", "formantPreserve",
-        "formantShift", "range", "rangeProtection", "enabled", "lowLatencyMode", "inputGain", "outputGain"
+        "formantShift", "range", "rangeProtection", "enabled", "inputGain", "outputGain"
     };
     for (const auto* id : kParameters)
     {
@@ -249,7 +244,6 @@ void HumHouseVocalTuneProcessor::cacheParameterRefs()
     parameterRefs.range = apvts.getRawParameterValue("range");
     parameterRefs.rangeProtection = apvts.getRawParameterValue("rangeProtection");
     parameterRefs.enabled = apvts.getRawParameterValue("enabled");
-    parameterRefs.lowLatencyMode = apvts.getRawParameterValue("lowLatencyMode");
     parameterRefs.inputGain = apvts.getRawParameterValue("inputGain");
     parameterRefs.outputGain = apvts.getRawParameterValue("outputGain");
 
@@ -267,7 +261,6 @@ void HumHouseVocalTuneProcessor::prepareToPlay (double sampleRate, int samplesPe
 {
     engine.setRangeProtection(parameterRefs.rangeProtection->load(std::memory_order_relaxed) > 0.5f);
     engine.setVoiceRange(static_cast<int>(parameterRefs.range->load(std::memory_order_relaxed)));
-    engine.setLowLatencyMode(parameterRefs.lowLatencyMode->load(std::memory_order_relaxed) > 0.5f);
     engine.setFormantShiftSemitones(parameterRefs.formantShift->load(std::memory_order_relaxed));
     engine.prepare(sampleRate, samplesPerBlock);
     inputGainRamp.prepare(sampleRate,juce::Decibels::decibelsToGain(parameterRefs.inputGain->load(std::memory_order_relaxed)));
@@ -299,7 +292,6 @@ void HumHouseVocalTuneProcessor::processBlock (juce::AudioBuffer<float>& buffer,
     const int range        = static_cast<int>(parameterRefs.range->load(std::memory_order_relaxed));
     const bool rangeProtection = parameterRefs.rangeProtection->load(std::memory_order_relaxed) > 0.5f;
     const bool on          = parameterRefs.enabled->load(std::memory_order_relaxed) > 0.5f;
-    const bool lowLatency  = parameterRefs.lowLatencyMode->load(std::memory_order_relaxed) > 0.5f;
     const float inGainDb   = parameterRefs.inputGain->load(std::memory_order_relaxed);
     const float outGainDb  = parameterRefs.outputGain->load(std::memory_order_relaxed);
 
@@ -324,7 +316,6 @@ void HumHouseVocalTuneProcessor::processBlock (juce::AudioBuffer<float>& buffer,
     engine.setFormantShiftSemitones(formantShift);
     engine.setRangeProtection(rangeProtection);
     engine.setVoiceRange(range);
-    engine.setLowLatencyMode(lowLatency);
     engine.setEnabled(on);
 
     // Host key/scale automation must work even while the editor is closed. Only
@@ -407,10 +398,6 @@ void HumHouseVocalTuneProcessor::setCurrentProgram (int index)
     set("formantPreserve", p.formantPreserve ? 1.0f : 0.0f);
     if (p.range >= 0)
         set("range",       static_cast<float>(p.range));
-    // Most legacy programs intentionally leave Low Latency alone. Studio Max (Standard)
-    // explicitly selects the quality-first Standard path; Low Latency is opt-in.
-    if (p.lowLatencyMode >= 0)
-        set("lowLatencyMode", p.lowLatencyMode != 0 ? 1.0f : 0.0f);
     // These controls were added after the original factory profiles. A preset
     // must not unexpectedly inherit a prior preset's Glide or Flex-Tune state.
     set("flexTune", 0.0f);
@@ -481,6 +468,15 @@ void HumHouseVocalTuneProcessor::setStateInformation (const void* data, int size
     if (xml && xml->hasTagName(apvts.state.getType()))
     {
         auto restored = juce::ValueTree::fromXml(*xml);
+        // Old states may contain either retired latency switch. Strip both rather
+        // than resurrecting an obsolete setting or serializing it again.
+        for (const char* retired : {"lowLatencyMode", "lowLatencyFastHop"})
+        {
+            restored.removeProperty(juce::Identifier(retired), nullptr);
+            for (int i = restored.getNumChildren() - 1; i >= 0; --i)
+                if (restored.getChild(i).getProperty("id").toString() == retired)
+                    restored.removeChild(i, nullptr);
+        }
         // Older projects did not save program identity. Avoid falsely showing
         // Studio Max for an arbitrary restored collection of parameter values.
         const int index = static_cast<int>(restored.getProperty("factoryProgramIndex", -1));

@@ -116,6 +116,7 @@ int main(int argc,char** argv)
     }
     const int rate=std::stoi(argv[3]),block=std::stoi(argv[4]),voice=std::stoi(argv[7]);
     const bool low=std::stoi(argv[5])!=0,formants=std::stoi(argv[6])!=0,motion=std::stoi(argv[9])!=0;
+    if(!low) { std::fprintf(stderr,"Standard mode is retired; use low=1.\n"); return 2; }
     const bool vocal=argumentCount==13;
     const int root=vocal ? std::stoi(argv[11]) : 0;
     const bool protect=vocal && std::stoi(argv[12])!=0;
@@ -153,7 +154,7 @@ int main(int argc,char** argv)
     ProcessData data{};data.processMode=kRealtime;data.symbolicSampleSize=kSample32;data.numSamples=127;data.numInputs=data.numOutputs=1;data.inputs=&input;data.outputs=&output;
     const auto set=[&](const std::string& name,double value) {Changes change;change.queue.id=ids.at(name);change.queue.value=value;data.inputParameterChanges=&change;assert(processor->process(data)==kResultOk);data.inputParameterChanges=nullptr;pump();};
     set("Retune Speed",1);set("Humanize",0);set("Flex-Tune",0);set("Note Stabilizer",0);set("Scale Type",1);set("Scale Extension",0);
-    set("Target Glide",motion ? 25.0/500.0 : 0);set("Formant Preserve",formants);set("Enabled",1);set("Low Latency (Experimental)",low);set("Voice Range",voice/5.0);set("Catch Low Notes",protect);
+    set("Target Glide",motion ? 25.0/500.0 : 0);set("Formant Preserve",formants);set("Enabled",1);set("Voice Range",voice/5.0);set("Catch Low Notes",protect);
     int notes=0;
     if(vocal) {set("Root Note",root/11.0);set("Scale Type",0);}
     else {
@@ -162,8 +163,7 @@ int main(int argc,char** argv)
     }
     assert(processor->setProcessing(false)==kResultOk);assert(component->setActive(false)==kResultOk);assert(component->setActive(true)==kResultOk);assert(processor->setProcessing(true)==kResultOk);pump();
     const double floors[]={70,80,100,130,180,40};
-    const double floor=protect ? std::min(80.,floors[voice]) : floors[voice];
-    const int expected=low ? static_cast<int>(std::ceil(rate*.0022)) : static_cast<int>(std::ceil(1.3*std::ceil(rate/floor)))+8;
+    const int expected=static_cast<int>(std::ceil(2.0+std::lround(.004*rate)*.0594630943592953+.5*rate/230.0));
     assert(processor->getLatencySamples()==static_cast<uint32>(expected));
     const int frames=static_cast<int>(rate*(seconds+.5)),automationHop=rate/40;
     const double source=vocal ? 0 : floors[voice]*(motion ? 1.5 : 1.027),tau=6.2831853071795864769;

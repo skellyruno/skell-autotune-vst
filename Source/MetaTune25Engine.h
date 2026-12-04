@@ -27,7 +27,6 @@ public:
     void setNoteStabilizer(bool v) noexcept { stabilize_=v; }
     void setRangeProtection(bool v) noexcept { protectRange_=v; }
     void setVoiceRange(int v) noexcept { range_=std::clamp(v,0,kNumRanges-1); }
-    void setLowLatencyMode(bool v) noexcept { low_=v; }
     void setEnabled(bool v) noexcept { enabled_=v; }
     void setFormantShiftSemitones(float v) noexcept { formant_=std::clamp(std::isfinite(v)?v:0.f,-4.f,4.f); }
     void setCustomScale(const std::array<bool,12>& v) noexcept { mask_=v; custom_=true; }
@@ -113,7 +112,7 @@ private:
         activeMask_=0;for(int i=0;i<12;++i)if(notes[size_t(i)])activeMask_|=uint16_t(1u<<i);
         autotune::Settings p;p.key=0;p.scale=autotune::Scale::Custom;p.customScale=notes;
         p.referenceHz=reference_;p.retuneMs=speed_;p.glideMs=glide_;
-        p.lowLatency=low_;p.ultraLowLatency=low_;p.strictRealtime=true;p.snapLive=false;
+        p.lowLatency=true;p.ultraLowLatency=true;p.strictRealtime=true;p.snapLive=false;
         p.noteConfirmMs=stabilize_?25.f:10.f;p.noteStabilizerMs=0.f;
         p.follow=.85f;p.voicingThreshold=.68f;
         const float hz=getDetectedHz(),targetHz=getTargetHz();
@@ -124,7 +123,7 @@ private:
         // Native floor is fixed at 70Hz to match the audition engine. The old
         // high-range protection switch maps to correction eligibility only.
         if(!protectRange_&&hz>0.f&&hz<kRangeMinHz[size_t(range_)])p.strength=0.f;
-        if(low_){const float weight=std::clamp(std::min((speed_-5.f)/5.f,(50.f-speed_)/25.f),0.f,1.f);p.consonantReleaseMs=8.f-4.f*weight;}
+        {const float weight=std::clamp(std::min((speed_-5.f)/5.f,(50.f-speed_)/25.f),0.f,1.f);p.consonantReleaseMs=8.f-4.f*weight;}
         core_.setSustain(-human_);
         core_.setSettings(p);
         referenceReadback_.store(reference_,std::memory_order_relaxed);
@@ -145,7 +144,7 @@ private:
     double rate_=48000.;
     float speed_=0.f,human_=0.f,flex_=0.f,glide_=0.f,reference_=440.f,formant_=0.f,fade_=0.f,fadeStep_=1.f;
     int root_=0,scale_=0,range_=kDefaultRange,latency_=0,keySamples_=0;
-    bool protectRange_=true,low_=true,enabled_=true,stabilize_=false,custom_=false,prepared_=false;
+    bool protectRange_=true,enabled_=true,stabilize_=false,custom_=false,prepared_=false;
     uint16_t activeMask_=0;
     std::array<bool,12> mask_{};
     std::atomic<float> detected_{0.f},confidence_{0.f},cents_{0.f},referenceReadback_{440.f};

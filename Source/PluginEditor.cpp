@@ -292,26 +292,14 @@ HumHouseVocalTuneEditor::HumHouseVocalTuneEditor(HumHouseVocalTuneProcessor &p)
     applyAppearance();
   };
   settingsButton.setName("Settings");
-  settingsButton.setTooltip("MetaTune 2.5, Low Latency and motion settings. Formant shift adds no fixed audio delay.");
+  settingsButton.setTooltip("MetaTune 2.5 and motion settings. Formant shift adds no fixed audio delay.");
   settingsButton.getProperties().set("settingsGear", true);
   addAndMakeVisible(settingsButton);
   settingsButton.onClick = [this] {
     juce::PopupMenu menu;
     menu.setLookAndFeel(&lnf);
     const auto safe = juce::Component::SafePointer<HumHouseVocalTuneEditor>(this);
-    const auto addParameter = [&](int id, const char* label, const char* parameterId) {
-      const auto checked = proc.getAPVTS().getParameter(parameterId)->getValue() > .5f;
-      menu.addCustomItem(id, std::make_unique<SettingsRow>(label, checked,
-          [safe, parameterId] {
-            if (safe == nullptr) return;
-            auto* parameter = safe->proc.getAPVTS().getParameter(parameterId);
-            parameter->beginChangeGesture();
-            parameter->setValueNotifyingHost(parameter->getValue() > .5f ? 0.f : 1.f);
-            parameter->endChangeGesture();
-          }, lnf.palette.bodyText, scaleFactor()));
-    };
     menu.addItem(11, "MetaTune 2.5: native formants", false, true);
-    addParameter(1, "Low Latency", "lowLatencyMode");
     menu.addCustomItem(3, std::make_unique<SettingsRow>("Reduce motion", proc.getReducedMotion(),
         [safe] {
           if (safe == nullptr) return;
