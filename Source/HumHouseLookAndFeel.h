@@ -27,7 +27,10 @@ inline juce::Image makeFilledEmblem() {
   for(int y=0;y<n;++y)for(int x=0;x<n;++x)
     if(inside[y*n+x]) {
       const auto ink=skellytune::brand::faceInk(static_cast<float>(x),static_cast<float>(y));
-      filled.setPixelAt(x,y,juce::Colour(skellytune::brand::green).interpolatedWith(juce::Colours::black,ink));
+      const bool edge=x==0||y==0||x==n-1||y==n-1||
+        !inside[y*n+x-1]||!inside[y*n+x+1]||!inside[(y-1)*n+x]||!inside[(y+1)*n+x];
+      const auto colour=skellytune::brand::enamel(static_cast<float>(x),static_cast<float>(y),edge);
+      filled.setPixelAt(x,y,juce::Colour(colour.r,colour.g,colour.b).interpolatedWith(juce::Colours::black,ink));
     }
   return filled;
 }
@@ -142,8 +145,8 @@ public:
       g.strokePath(path, juce::PathStrokeType(thickness,
           juce::PathStrokeType::curved, juce::PathStrokeType::rounded));
     };
-    // Sculpted black ceramic face, broad curved reflection and a single
-    // rolled shoulder. Generate once per size; do not resample each frame.
+    // Graphite hardware with machined flutes, turning marks and cut bevel.
+    // Generate once per size; do not resample each frame.
     const int pixels=juce::jmax(2,juce::roundToInt(2*r));
     auto& surface=dialSurfaces[small?1u:0u];
     if(!surface.isValid()||surface.getWidth()!=pixels) {
@@ -159,18 +162,34 @@ public:
     g.drawImageAt(surface,juce::roundToInt(cx-pixels*.5f),juce::roundToInt(cy-pixels*.5f));
     g.setOpacity(1.f);
     const float from=bipolar?centre:start;
-    const float track=r*.93f;
-    ring(track,start,end,juce::Colour(0xff303a32),juce::jmax(.65f,.95f*unit));
+    // Graduations are separated from the rotating face; retain an uncluttered
+    // bipolar centre on the tiny formant control.
+    const float track=r*.965f;
+    ring(track,start,end,juce::Colour(0xff2a302d),juce::jmax(.65f,1.15f*unit));
     ring(track,juce::jmin(from,angle),juce::jmax(from,angle),active.withAlpha(.92f),
-         juce::jmax(.85f,1.75f*unit));
-    // A long, narrow inlaid index against the curved dark face.
+         juce::jmax(.85f,1.9f*unit));
+    if(!small && r>=28.f) {
+      for(int i=0;i<=16;++i) {
+        const float a=start+(end-start)*float(i)/16.f;
+        const bool major=i%4==0;
+        const float inner=major?.865f:.895f;
+        const bool lit=a>=juce::jmin(from,angle)-.0001f && a<=juce::jmax(from,angle)+.0001f;
+        g.setColour(lit?active.withAlpha(major?.9f:.55f):juce::Colour(major?0xff87918b:0xff4a514d));
+        g.drawLine(cx+std::sin(a)*r*inner,cy-std::cos(a)*r*inner,
+                   cx+std::sin(a)*r*.935f,cy-std::cos(a)*r*.935f,
+                   juce::jmax(.65f,(major?1.4f:.85f)*unit));
+      }
+    }
+    // Broad luminous inlay with a chamfered dark socket; readable at both sizes.
+    const float markInner=small?.27f:.25f,markOuter=.56f;
     const auto marker=[&](juce::Colour colour,float width) {
       g.setColour(colour);
-      g.drawLine(cx+std::sin(angle)*r*.38f,cy-std::cos(angle)*r*.38f,
-                 cx+std::sin(angle)*r*.70f,cy-std::cos(angle)*r*.70f,width);
+      g.drawLine(cx+std::sin(angle)*r*markInner,cy-std::cos(angle)*r*markInner,
+                 cx+std::sin(angle)*r*markOuter,cy-std::cos(angle)*r*markOuter,width);
     };
-    marker(juce::Colour(0xff151915),juce::jmax(2.f,5.5f*unit));
-    marker(active,juce::jmax(.85f,2.15f*unit));
+    marker(juce::Colour(0xff070908),juce::jmax(2.f,6.4f*unit));
+    marker(active,juce::jmax(1.1f,3.25f*unit));
+    marker(active.interpolatedWith(juce::Colours::white,.38f),juce::jmax(.45f,.95f*unit));
     if(slider.isMouseOverOrDragging()||slider.hasKeyboardFocus(true)){
       g.setColour(active.withAlpha(.75f));g.drawEllipse(cx-r,cy-r,2*r,2*r,juce::jmax(.7f,1.1f*unit));
     }
@@ -279,12 +298,19 @@ public:
             button.getProperties().getWithDefault("themeEmblem", false))) {
       juce::Graphics::ScopedSaveState state(g);
       const auto bounds=button.getLocalBounds().toFloat();
-      // Solid skull and crossed bones, black opaque facial ink, original silhouette.
-      // The source PNG remains unchanged; only this editor presentation differs.
+      // Recessed enamel badge. Keep the canonical source silhouette and
+      // the same theme-cycle interaction; no global logo asset is replaced.
+      const auto tile=bounds.reduced(.8f*scale,1.8f*scale);
+      const float corner=5.f*scale;
+      g.setColour(juce::Colour(0xff101511));
+      g.fillRoundedRectangle(tile,corner);
+      g.setColour(juce::Colour(0xff354139));
+      g.drawRoundedRectangle(tile,corner,juce::jmax(.55f,.75f*scale));
       if(emblem.isValid()) {
         g.setOpacity(button.isEnabled()?1.f:.45f);
         g.setImageResamplingQuality(juce::Graphics::highResamplingQuality);
-        g.drawImage(emblem,bounds.reduced(2.f*scale,2.f*scale),juce::RectanglePlacement::centred);
+        g.drawImage(emblem,bounds.reduced(3.f*scale,3.5f*scale),juce::RectanglePlacement::centred);
+        g.setOpacity(1.f);
       }
       if (button.isMouseOver() || button.hasKeyboardFocus(true)) {
         g.setColour(palette.accentBright.withAlpha(.75f));

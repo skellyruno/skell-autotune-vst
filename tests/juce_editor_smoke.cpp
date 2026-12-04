@@ -43,12 +43,13 @@ static int runSmoke(int argc, char** argv)
             if(updated.getAlpha()>original.getAlpha())++filledCount;
         } else if(updated!=original)return 72;
     }
-    if(filledCount<5000||filled.getPixelAt(115,45).getARGB()!=skellytune::brand::green
+    const auto enamel=filled.getPixelAt(115,45);
+    if(filledCount<5000||enamel.getGreen()<230||enamel.getRed()>100||enamel.getBlue()>75
        ||filled.getPixelAt(0,0).getAlpha()!=0)return 73;
     for(const auto point : {juce::Point<int>(95,80),juce::Point<int>(135,80),
                             juce::Point<int>(115,106),juce::Point<int>(115,144)})
         if(filled.getPixelAt(point.x,point.y)!=juce::Colours::black)return 75;
-    std::cout<<"PASS fully opaque emblem and black facial ink: "<<filledCount<<" strengthened pixels\n";
+    std::cout<<"PASS opaque enamel emblem and black facial ink: "<<filledCount<<" strengthened pixels\n";
 #if defined(SKELLYTUNE_HAS_BLENDER_ASSETS)
     if (!skellytune::visual::available()) {
         std::cerr << "FAIL: embedded Blender atlas could not be decoded\n";
@@ -538,6 +539,18 @@ static int runSmoke(int argc, char** argv)
     const auto builds=dialLook->dialCacheBuilds();
     const auto dialRepeat=speed->createComponentSnapshot(speed->getLocalBounds(),true);
     if(!dialWarm.isValid()||!dialRepeat.isValid()||dialLook->dialCacheBuilds()!=builds)return 77;
+    // A real control snapshot must change with the value but reuse its
+    // machined static face. Keep the approved clockwise/faster mapping.
+    const auto oldValue=speed->getValue();
+    speed->setValue(.38,juce::sendNotificationSync);
+    const auto dialMoved=speed->createComponentSnapshot(speed->getLocalBounds(),true);
+    if(!dialMoved.isValid()||dialLook->dialCacheBuilds()!=builds)return 84;
+    unsigned changed=0;
+    for(int y=0;y<dialWarm.getHeight();++y)for(int x=0;x<dialWarm.getWidth();++x)
+      if(dialWarm.getPixelAt(x,y)!=dialMoved.getPixelAt(x,y))++changed;
+    if(changed<30)return 85;
+    speed->setValue(oldValue,juce::sendNotificationSync);
+    std::cout<<"PASS machined dial value motion, "<<changed<<" changed pixels without rebuilding face\n";
     const auto runeArea=juce::Rectangle<int>(31,390,235,40);
     const auto firstRunes=active.getClippedImage(runeArea);
     skeleton->phase=9.4;

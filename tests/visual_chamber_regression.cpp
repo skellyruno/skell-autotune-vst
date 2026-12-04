@@ -10,6 +10,15 @@ int main(int argc,char** argv){
     for(int i=1;i<runes::count;++i)
         if(i!=runes::leftCount)assert(school[i-1].depth<=school[i].depth);
     const auto face=dial::surface(0,0,.01f);assert(face.g<100&&face.a==255);
+    // The machined bevel should catch light; the dark mounting well must
+    // separate the grip from the scale ring. Flutes vanish at tiny scale.
+    assert(dial::surface(-.48f,-.48f,.01f).g>face.g);
+    assert(dial::surface(.89f,0,.01f).g<face.g);
+    const auto flute=[](float a,float width){return dial::surface(.76f*std::cos(a),.76f*std::sin(a),width).g;};
+    assert(std::abs(int(flute(0,.01f))-int(flute(3.14159265f/30.f,.01f)))>7);
+    assert(std::abs(int(flute(0,.10f))-int(flute(3.14159265f/30.f,.10f)))<5);
+    const auto upper=brand::enamel(65,35,false),lower=brand::enamel(65,180,false);
+    assert(upper.g>lower.g&&upper.r>lower.r&&upper.g>200&&lower.g>200);
     for(const auto& p:school){
         minD=std::min(minD,p.diameter);maxD=std::max(maxD,p.diameter);
         const auto a=p.bank?runes::right:runes::left;

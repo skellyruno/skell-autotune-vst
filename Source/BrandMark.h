@@ -26,6 +26,15 @@ inline Alpha filledEmblem(const Alpha& original) {
     for(std::size_t i=0;i<result.size();++i)if(inside[i])result[i]=255;
     return result;
 }
+// Enamel shading preserves the trademark green and opaque facial ink.
+struct Enamel {std::uint8_t r,g,b;};
+inline Enamel enamel(float x,float y,bool edge) noexcept {
+    const float top=std::clamp((105.f-y)/100.f,0.f,1.f);
+    const float bottom=std::clamp((y-110.f)/110.f,0.f,1.f);
+    const float shine=std::clamp((110.f-x)/110.f,0.f,1.f)*top;
+    const auto u=[](float v){return static_cast<std::uint8_t>(std::lround(std::clamp(v,0.f,255.f)));};
+    return {u(57.f+25.f*shine+12.f*edge),u(255.f-30.f*bottom),u(26.f+27.f*shine+8.f*edge)};
+}
 // Black facial features are opaque ink over solid green, never translucent holes.
 // The three rounded features are registered to the canonical skull at 220px.
 inline float faceInk(float x,float y) noexcept {
@@ -33,9 +42,14 @@ inline float faceInk(float x,float y) noexcept {
         const float dx=(x-cx)/rx,dy=(y-cy)/ry;
         return std::clamp((1.f-std::sqrt(dx*dx+dy*dy))*std::min(rx,ry)+.5f,0.f,1.f);
     };
-    const float eyes=std::max(oval(95,80,19,17),oval(135,80,19,17));
+    // Slightly angled sockets read as a sculpted skull at toolbar size.
+    const auto socket=[&](float cx,float direction){
+        const float dx=x-cx;
+        return oval(cx,80.f+direction*std::clamp(dx,-16.f,16.f)*.17f,19.f,15.f);
+    };
+    const float eyes=std::max(socket(95.f,1.f),socket(135.f,-1.f));
     const float nose=oval(115,106,8,11);
-    const float mouth=oval(115,144,24,9);
+    const float mouth=oval(115,144,23,7);
     return std::max({eyes,nose,mouth});
 }
 } // namespace skellytune::brand
