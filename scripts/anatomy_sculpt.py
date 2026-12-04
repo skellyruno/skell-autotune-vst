@@ -100,11 +100,11 @@ def sculpt_head(h,c):
     if h>=.5:
         for s in (-1,1):
             x=s*7.5;y=55.4;px,py,pz=pos(x,y,-.006)
-            ell('Orbital aperture',px,py,3.14*g,.54*g,1.07*g,dark,pz)
+            ell('Orbital aperture',px,py,3.18*g,.66*g,1.13*g,dark,pz)
             px,py,pz=pos(x,y,-.015)
-            ell('Recessed sclera',px,py,2.55*g,.47*g,.79*g,white,pz)
-            ell('Iris',px,py,.73*g,.48*g,.73*g,iris,pz-.010*g)
-            ell('Pupil',px,py,.30*g,.27*g,.33*g,dark,pz-.018*g)
+            ell('Recessed sclera',px,py,2.68*g,.68*g,.83*g,white,pz)
+            ell('Iris',px,py,.79*g,.64*g,.79*g,iris,pz-.013*g)
+            ell('Pupil',px,py,.32*g,.36*g,.34*g,dark,pz-.022*g)
             for upper in (True,False):
                 rows=[]
                 for j in range(5):
@@ -112,8 +112,8 @@ def sculpt_head(h,c):
                     for i in range(33):
                         u=2*i/32-1;arc=max(0,1-u*u)**.65
                         dx=(3.15+.60*t)*u
-                        yy=y+(.16*s*u)+(-1 if upper else 1)*((.88 if upper else .66)+t*(1.40 if upper else 1.05))*arc
-                        depth=-(.023 if upper else .020)*(1-t)**2*arc+.001*t
+                        yy=y+(.16*s*u)+(-1 if upper else 1)*((.82 if upper else .73)+t*(1.58 if upper else 1.20))*arc
+                        depth=-(.019 if upper else .015)*(1-t)**2*arc+.001*t
                         row.append((x+dx,yy,depth))
                     rows.append(row)
                 patch('Upper orbital eyelid' if upper else 'Lower orbital eyelid',rows,skin)
@@ -177,7 +177,7 @@ def sculpt_shoulder(s,f,c):
     # Continuous sternocleidomastoid volume; fused with the neck and torso.
     shaft('Sternocleidomastoid',(140+s*4.0,78,.005),(140+s*2.6,94,-.13),
           [(0,1.7*f,1.8*f),(.35,2.5*f,2.6*f),(.65,2.2*f,2.2*f),(1,1.5*f,1.3*f)],skin,n=24)
-    ell('Deltoid cap',140+s*24,99,6.3*f,6.8*f,6.9*f,skin,.015)
+    ell('Deltoid cap',140+s*23.6,99.8,6.5*f,6.7*f,7.1*f,skin,.006)
 
 def sculpt_torso(f,c):
     # One registered quad surface: anatomical relief is sculpted into the
@@ -185,8 +185,8 @@ def sculpt_torso(f,c):
     P,finish,ell,skin=(c[k] for k in ('P','finish','ell','skin'))
     raw=[(80,2+5.6*f,2+5.2*f),(85,3+6.5*f,3+5.5*f),(94,3+19*f,3+9*f),
          (102,4+22*f,4+12.7*f),(112,4+21*f,4+13.4*f),(124,4+18.3*f,4+11.7*f),
-         (139,3+15.5*f,3+10.2*f),(151,4+16*f,4+10.4*f),
-         (162,3+15*f,3+9*f),(173,3+9*f,3+7*f)]
+         (139,3+15.5*f,3+10.2*f),(151,4+16.4*f,4+10.9*f),
+         (162,3+16.2*f,3+10.0*f),(173,3+10.6*f,3+8.0*f)]
     def section(y):
         for i in range(len(raw)-1):
             b,d=raw[i:i+2]

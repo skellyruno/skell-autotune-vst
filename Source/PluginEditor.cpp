@@ -493,9 +493,8 @@ void HumHouseVocalTuneEditor::timerCallback() {
     lnf.illumination = illumination;
     lnf.flare = orb.activity;
     lnf.lightPhase = static_cast<float>(orb.phase);
-    speedKnob.repaint();
-    humanizeKnob.repaint();
-    formantKnob.repaint();
+    // The cached ceramic dial no longer consumes illumination or flare.
+    // Do not redraw three static knobs on each voice-envelope change.
   }
 
   for (int i = 0; i < 12; ++i) {
@@ -610,8 +609,8 @@ void HumHouseVocalTuneEditor::paintBackdrop(juce::Graphics &g) {
     g.setColour(p.metalHigh.withAlpha(.065f));
     g.drawRoundedRectangle(26.f,86.f,648.f,282.f,10.f,.75f);
   }
-  text("RETUNE", 36, 124, 160, 22, 16, p.bodyText);
-  text("HUMANIZE", 504, 124, 160, 22, 16, p.bodyText);
+  text("RETUNE", 36, 140, 160, 20, 16, p.bodyText);
+  text("HUMANIZE", 504, 140, 160, 20, 16, p.bodyText);
   text("KEY", 386, 4, 52, 20, 11, p.bodyText, juce::Justification::centredLeft);
   text("SCALE", 450, 4, 154, 20, 11, p.bodyText,
        juce::Justification::centredLeft);
@@ -622,22 +621,40 @@ void HumHouseVocalTuneEditor::paintBackdrop(juce::Graphics &g) {
   {
     juce::Graphics::ScopedSaveState chamber(g);
     const juce::Rectangle<float> tank(24,386,652,48);
-    juce::Path wall;wall.addRoundedRectangle(tank,5.f);
+    juce::Path wall;wall.addRoundedRectangle(tank,6.f);
     g.setColour(juce::Colour(0xff010402));g.fillPath(wall);
     g.reduceClipRegion(wall);
-    juce::ColourGradient depth(p.accentDeep.withAlpha(.65f),350,405,
-        juce::Colours::black,350,445,true);
-    g.setGradientFill(depth);g.fillPath(wall);
-    // Long curved surface reflections, not the old pitch guide lines.
-    juce::Path meniscus;
-    meniscus.startNewSubPath(29,395);
-    meniscus.cubicTo(114,381,248,389,320,392);
-    meniscus.startNewSubPath(389,430);
-    meniscus.cubicTo(464,435,596,431,670,425);
-    g.setColour(p.accent.withAlpha(.17f));g.strokePath(meniscus,juce::PathStrokeType(1.1f));
-    g.setColour(p.metalHigh.withAlpha(.12f));
-    g.drawRoundedRectangle(tank.reduced(2.f),3.5f,.8f);
-    g.setColour(p.edge);g.drawRoundedRectangle(tank,5.f,1.f);
+    // Dark rear wall with curved thickness, pale glass shoulder and
+    // green caustic on the floor. Only the cached backdrop draws these.
+    juce::ColourGradient volume(juce::Colour(0xff182a1a),350,388,
+        juce::Colour(0xff010503),350,434,false);
+    volume.addColour(.35,juce::Colour(0xff020906));
+    volume.addColour(.77,juce::Colour(0xff07150b));
+    g.setGradientFill(volume);g.fillPath(wall);
+    for(const auto region : {skellytune::runes::left,skellytune::runes::right}) {
+      const juce::Rectangle<float> r(region.x,region.y,region.w,region.h);
+      juce::ColourGradient caustic(p.accent.withAlpha(.12f),r.getCentreX(),r.getBottom()+2,
+          juce::Colours::transparentBlack,r.getCentreX(),r.getCentreY()-8,true);
+      g.setGradientFill(caustic);g.fillEllipse(r.expanded(4,0));
+      juce::Path shelf;
+      shelf.startNewSubPath(r.getX(),r.getBottom()-5);
+      shelf.cubicTo(r.getX()+r.getWidth()*.27f,r.getBottom()+2,
+                   r.getX()+r.getWidth()*.77f,r.getBottom()+1,r.getRight(),r.getBottom()-6);
+      g.setColour(p.accent.withAlpha(.23f));g.strokePath(shelf,juce::PathStrokeType(1.f));
+      // A few subtle fixed internal bubbles give scale without another grid.
+      for(int i=0;i<5;++i) {
+        const float x=r.getX()+r.getWidth()*(.08f+.175f*i),y=r.getY()+r.getHeight()*(.34f+.10f*(i%3));
+        const float d=2.0f+(i%3)*.9f;
+        g.setColour(juce::Colour(0xffb9efc8).withAlpha(.085f));
+        g.drawEllipse(x,y,d,d,.55f);
+      }
+    }
+    juce::ColourGradient glassLip(juce::Colour(0xffc8e5cd).withAlpha(.25f),350,387,
+        juce::Colours::transparentBlack,350,398,false);
+    g.setGradientFill(glassLip);g.fillRoundedRectangle(tank.reduced(1.f),5.f);
+    g.setColour(p.metalHigh.withAlpha(.20f));
+    g.drawRoundedRectangle(tank.reduced(1.7f),4.5f,.8f);
+    g.setColour(p.edge);g.drawRoundedRectangle(tank,6.f,1.f);
   }
   text("FORMANT", 273, 389, 56, 15, 10, p.bodyText);
   text("A4", 481, 387, 30, 20, 10, p.textDim);
@@ -707,11 +724,19 @@ void HumHouseVocalTuneEditor::rebuildRuneSprites() {
     runeSprites[i]=juce::Image(juce::Image::ARGB,n,n,true);
     juce::Graphics sprite(runeSprites[i]);
     const auto green=juce::Colour(skellytune::brand::green);
-    const auto tint=(i%9==0?juce::Colour(0xffc4b8f4):(i%7==0?juce::Colour(0xffa4edcd):green));
-    sprite.setColour(tint.interpolatedWith(juce::Colours::white,.13f+.26f*p.depth));
+    const auto tint=juce::Colour(0xff779b83).interpolatedWith(
+        i%9==0?juce::Colour(0xffc4b8f4):(i%7==0?juce::Colour(0xffa4edcd):green),p.depth);
     sprite.setImageResamplingQuality(juce::Graphics::highResamplingQuality);
-    sprite.drawImageTransformed(tile,juce::AffineTransform::translation(-16.f,-16.f)
-      .scaled(d/32.f).rotated(p.tilt).translated(n*.5f,n*.5f),true);
+    const auto transform=[&](float magnification){
+      return juce::AffineTransform::translation(-16.f,-16.f)
+        .scaled(d*magnification/32.f).rotated(p.tilt).translated(n*.5f,n*.5f);
+    };
+    if(p.depth>.70f) {
+      sprite.setColour(tint.withAlpha(.16f));
+      sprite.drawImageTransformed(tile,transform(1.20f),true);
+    }
+    sprite.setColour(tint.interpolatedWith(juce::Colours::white,.08f+.34f*p.depth));
+    sprite.drawImageTransformed(tile,transform(1.f),true);
   }
   runeRasterWidth=getWidth();
 }
@@ -751,16 +776,16 @@ void HumHouseVocalTuneEditor::resized() {
   // their original centers, UI value readouts and APVTS mapping.
   speedKnob.setBounds(rect(47, 162, 137, 137));
   humanizeKnob.setBounds(rect(516, 162, 137, 137));
-  retuneValue.setBounds(rect(40, 307, 152, 32));
-  humanizeValue.setBounds(rect(508, 307, 152, 32));
+  retuneValue.setBounds(rect(40, 300, 152, 26));
+  humanizeValue.setBounds(rect(508, 300, 152, 26));
   formantKnob.setBounds(rect(333, 393, 34, 34));
   formantValue.setBounds(rect(385, 387, 64, 18));
   orb.setBounds(rect(222, 102, 256, 256));
   rootNoteBox.setBounds(rect(382, 26, 62, 30));
   scaleBox.setBounds(rect(450, 26, 154, 30));
   referenceFreqKnob.setBounds(rect(514, 387, 108, 21));
-  referenceUp.setBounds(rect(637, 388, 28, 12));   // + above
-  referenceDown.setBounds(rect(637, 402, 28, 12)); // - below
+  referenceUp.setBounds(rect(646, 388, 12, 12));   // square +
+  referenceDown.setBounds(rect(646, 402, 12, 12)); // square -
   referenceFreqLabel.setVisible(false);
   rootNoteLabel.setVisible(false);
   appearanceButton.setBounds(rect(30, 22, 36, 38));

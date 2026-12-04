@@ -7,6 +7,9 @@
 int main(int argc,char** argv){
     using namespace skellytune;
     const auto school=runes::school();float minD=100,maxD=0;unsigned checked=0;
+    for(int i=1;i<runes::count;++i)
+        if(i!=runes::leftCount)assert(school[i-1].depth<=school[i].depth);
+    const auto face=dial::surface(0,0,.01f);assert(face.g<100&&face.a==255);
     for(const auto& p:school){
         minD=std::min(minD,p.diameter);maxD=std::max(maxD,p.diameter);
         const auto a=p.bank?runes::right:runes::left;

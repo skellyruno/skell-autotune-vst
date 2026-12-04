@@ -16,13 +16,11 @@ inline std::array<Particle,count> school() noexcept {
     std::array<Particle,count> result{};std::uint32_t seed=0x7a513d29u;
     for(int i=0;i<count;++i){
         const int bank=i>=leftCount;const auto area=bank?right:left;
-        const float depth=random(seed),d=5.3f+depth*(bank?5.1f:8.6f);
-        // Best-candidate random spacing, not uniform rows. Larger nearby runes
-        // repel one another at rest; tiny ones can sit in the deeper layer.
+        const float depth=random(seed),d=4.8f+depth*depth*(bank?7.0f:11.2f);
         float best=-1,bx=0,by=0;
         for(int k=0;k<24;++k){
-            const float x=d*.65f+random(seed)*(area.w-d*1.3f);
-            const float y=d*.65f+random(seed)*(area.h-d*1.3f);
+            const float x=d*.66f+random(seed)*(area.w-d*1.32f);
+            const float y=d*.66f+random(seed)*(area.h-d*1.32f);
             float score=10000.f;
             for(int j=bank?leftCount:0;j<i;++j){
                 const auto& p=result[j];const float dx=x-p.x,dy=y-p.y;
@@ -30,9 +28,13 @@ inline std::array<Particle,count> school() noexcept {
             }
             if(score>best){best=score;bx=x;by=y;}
         }
-        result[i]={bx,by,d,random(seed)*2*pi,(random(seed)-.5f)*1.05f,depth,
+        result[i]={bx,by,d,random(seed)*2*pi,(random(seed)-.5f)*1.30f,depth,
             int(random(seed)*40),bank,1+int(random(seed)*4)};
     }
+    // Back-to-front compositing: near runes occlude distant ones, not vice versa.
+    const auto byDepth=[](const Particle& a,const Particle& b){return a.depth<b.depth;};
+    std::sort(result.begin(),result.begin()+leftCount,byDepth);
+    std::sort(result.begin()+leftCount,result.end(),byDepth);
     return result;
 }
 inline Sample sample(const Particle& p,double phase,float energy,bool still) noexcept {
@@ -40,13 +42,16 @@ inline Sample sample(const Particle& p,double phase,float energy,bool still) noe
     const float t=still||!std::isfinite(phase)?0.f:static_cast<float>(std::remainder(phase,200.0*3.14159265358979323846));
     const float e=still||!std::isfinite(energy)?0.f:std::clamp(energy,0.f,1.f);
     const float pad=p.diameter*.66f;
-    // Integer harmonics of the editor's 200*pi phase wrap. Individual
-    // curved trajectories drift at different rates with a smooth loop.
-    const float sx=std::sin(t*(.16f+.04f*p.speed)+p.phase)-std::sin(p.phase);
-    const float sy=std::sin(t*(.22f+.03f*p.speed)+p.phase*2)-std::sin(p.phase*2);
-    const float x=std::clamp(p.x+sx*(5.f+9.f*p.depth),pad,area.w-pad);
-    const float y=std::clamp(p.y+sy*(1.6f+2.3f*p.depth),pad,area.h-pad);
-    const float sparkle=.5f+.5f*std::sin(t*.19f+p.phase);
-    return {area.x+x,area.y+y,std::clamp(.25f+.55f*p.depth+.16f*e*sparkle,.2f,1.f)};
+    // A bounded sinusoidal flow has no hard-clamp sticking at the glass wall.
+    const auto swim=[&](float base,float span,float drift){
+        const float u=std::clamp(2.f*(base-pad)/(span-2.f*pad)-1.f,-1.f,1.f);
+        return pad+(span-2.f*pad)*(.5f+.5f*std::sin(std::asin(u)+drift));
+    };
+    const float sx=std::sin(t*(.10f+.04f*p.speed)+p.phase)-std::sin(p.phase);
+    const float sy=std::sin(t*(.19f+.03f*p.speed)+p.phase*2)-std::sin(p.phase*2);
+    const float x=swim(p.x,area.w,sx*(.055f+.14f*p.depth));
+    const float y=swim(p.y,area.h,sy*(.12f+.26f*p.depth));
+    const float shimmer=.5f+.5f*std::sin(t*.19f+p.phase);
+    return {area.x+x,area.y+y,std::clamp(.20f+.68f*p.depth*p.depth+.12f*e*shimmer,.2f,1.f)};
 }
 } // namespace skellytune::runes

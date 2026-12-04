@@ -142,9 +142,8 @@ public:
       g.strokePath(path, juce::PathStrokeType(thickness,
           juce::PathStrokeType::curved, juce::PathStrokeType::rounded));
     };
-    // Satin nickel, low profile, broad metal face. Static material is
-    // generated once at the actual logical pixel diameter, with a simple
-    // value index over it. No per-frame Blender atlas resampling or grip cuts.
+    // Sculpted black ceramic face, broad curved reflection and a single
+    // rolled shoulder. Generate once per size; do not resample each frame.
     const int pixels=juce::jmax(2,juce::roundToInt(2*r));
     auto& surface=dialSurfaces[small?1u:0u];
     if(!surface.isValid()||surface.getWidth()!=pixels) {
@@ -160,15 +159,15 @@ public:
     g.drawImageAt(surface,juce::roundToInt(cx-pixels*.5f),juce::roundToInt(cy-pixels*.5f));
     g.setOpacity(1.f);
     const float from=bipolar?centre:start;
-    const float track=r*.916f;
-    ring(track,start,end,juce::Colour(0xff323a33),juce::jmax(.7f,1.1f*unit));
-    ring(track,juce::jmin(from,angle),juce::jmax(from,angle),active.withAlpha(.82f),
-         juce::jmax(.85f,1.55f*unit));
-    // One crisp radial slot: readable on the brighter metal at all sizes.
+    const float track=r*.93f;
+    ring(track,start,end,juce::Colour(0xff303a32),juce::jmax(.65f,.95f*unit));
+    ring(track,juce::jmin(from,angle),juce::jmax(from,angle),active.withAlpha(.92f),
+         juce::jmax(.85f,1.75f*unit));
+    // A long, narrow inlaid index against the curved dark face.
     const auto marker=[&](juce::Colour colour,float width) {
       g.setColour(colour);
-      g.drawLine(cx+std::sin(angle)*r*.35f,cy-std::cos(angle)*r*.35f,
-                 cx+std::sin(angle)*r*.66f,cy-std::cos(angle)*r*.66f,width);
+      g.drawLine(cx+std::sin(angle)*r*.38f,cy-std::cos(angle)*r*.38f,
+                 cx+std::sin(angle)*r*.70f,cy-std::cos(angle)*r*.70f,width);
     };
     marker(juce::Colour(0xff151915),juce::jmax(2.f,5.5f*unit));
     marker(active,juce::jmax(.85f,2.15f*unit));
@@ -240,18 +239,13 @@ public:
                             const juce::Colour &, bool hover,
                             bool down) override {
     if (static_cast<bool>(button.getProperties().getWithDefault("a4StackedStep", false))) {
-      auto b = button.getLocalBounds().toFloat().reduced(.65f * scale);
-      juce::ColourGradient darkFace(juce::Colour(0xff242a26), b.getX(), b.getY(),
-                                    juce::Colour(0xff040706), b.getX(), b.getBottom(), false);
-      g.setGradientFill(darkFace);
-      g.fillRoundedRectangle(b, 3 * scale);
-      g.setColour((hover || button.hasKeyboardFocus(true))
-                  ? palette.accentBright : juce::Colour(0xff363d38));
-      g.drawRoundedRectangle(b, 3 * scale, .85f * scale);
-      if (down) {
-        g.setColour(juce::Colours::black.withAlpha(.24f));
-        g.fillRoundedRectangle(b.reduced(scale), 2 * scale);
-      }
+      const auto b=button.getLocalBounds().toFloat().reduced(.45f*scale);
+      juce::ColourGradient face(juce::Colour(0xff343b35),b.getX(),b.getY(),
+          juce::Colour(0xff101612),b.getX(),b.getBottom(),false);
+      g.setGradientFill(face);g.fillRect(b);
+      if(down){g.setColour(juce::Colours::black.withAlpha(.32f));g.fillRect(b);}
+      g.setColour((hover||button.hasKeyboardFocus(true))?palette.accentBright:juce::Colour(0xff525c54));
+      g.drawRect(b,juce::jmax(.65f,.8f*scale));
       return;
     }
     if (static_cast<bool>(
@@ -364,7 +358,7 @@ public:
     if (static_cast<bool>(button.getProperties().getWithDefault("a4StackedStep", false))) {
       // Center actual strokes, not font glyph metrics, at every scale.
       const auto c = button.getLocalBounds().toFloat().getCentre();
-      const float arm = 3.0f * scale;
+      const float arm = juce::jmin(2.6f*scale,button.getWidth()*.24f);
       g.setColour(button.isEnabled() ? juce::Colour(0xffc7d0c8)
                                      : juce::Colour(0xff626962));
       g.drawLine(c.x-arm, c.y, c.x+arm, c.y, juce::jmax(.8f,1.15f*scale));

@@ -313,7 +313,14 @@ static int runSmoke(int argc, char** argv)
             || minus->getX() <= a4Value->getRight()
             || plus->getBottom() >= minus->getY()
             || plus->getHeight() >= a4Value->getHeight()
-            || minus->getHeight() >= a4Value->getHeight()) {
+            || minus->getHeight() >= a4Value->getHeight()
+            || plus->getX()!=minus->getX()
+            || plus->getWidth()!=plus->getHeight()
+            || minus->getWidth()!=minus->getHeight()
+            || plus->getWidth()!=minus->getWidth()
+            || std::abs(plus->getWidth()-juce::roundToInt(12*layoutScale))>1
+            || speedNumber->getY()-speed->getBottom()>juce::roundToInt(3*layoutScale)
+            || humanizeNumber->getY()-humanize->getBottom()>juce::roundToInt(3*layoutScale)) {
             std::cerr << "FAIL: A4 +/- not stacked at right of frequency\n";
             return 25;
         }
