@@ -2,7 +2,7 @@
 #include "SkellyTuneRunes.h"
 #include "BlenderArtwork.h"
 #include "BrandMark.h"
-#include "SkelliereDialArt.h"
+#include "DialSurface.h"
 #include <array>
 #include <JuceHeader.h>
 #include <cmath>
@@ -122,69 +122,54 @@ public:
     LookAndFeel_V4::drawLinearSlider(g, x, y, w, h, position, minimum,
                                      maximum, style, slider);
   }
+  // Restored original ceramic control: one cached face, one quiet travel arc,
+  // one inlaid pointer. No engraving, fluting, or extra decorative rings.
+  const juce::Image& ceramicDial() const noexcept { return dialSurface; }
   void drawRotarySlider(juce::Graphics &g, int x, int y, int w, int h,
                         float position, float start, float end,
                         juce::Slider &slider) override {
-    using namespace skellytune::rackdial;
-    const bool small=static_cast<bool>(slider.getProperties().getWithDefault("blackDial",false));
-    const bool bipolar=static_cast<bool>(slider.getProperties().getWithDefault("bipolarDial",false));
-    const float cx=x+w*.5f,cy=y+h*.5f,size=float(juce::jmin(w,h));
-    // Larger control travel visually, not physically: the cap, socket, scale
-    // and contact shadow fit inside the existing slider hit area at every size.
-    const float capR=size*(small?.375f:.398f);
-    if(capR<=0.f)return;
+    const bool small=bool(slider.getProperties().getWithDefault("blackDial",false));
+    const bool bipolar=bool(slider.getProperties().getWithDefault("bipolarDial",false));
+    const float cx=x+w*.5f,cy=y+h*.5f;
+    const float r=juce::jmin(w,h)*.445f;
+    if(r<=0.f)return;
     const float angle=start+position*(end-start);
+    const float origin=bipolar?start+.5f*(end-start):start;
     const auto active=slider.isEnabled()?palette.accentBright:palette.textDim;
-    if(!rackDialReady && necromancerArtworkReady()) {
-      rackDialReady=litNecroCap().isValid()&&necroEngraving().isValid()
-                    &&necroEngraving(true).isValid()&&capMount().isValid();
-      if(rackDialReady)++dialBuildCount;
+    // One immutable face shared between all dials and editor scales.
+    if(!dialSurface.isValid()) {
+      constexpr int n=256;
+      dialSurface=juce::Image(juce::Image::ARGB,n,n,true);
+      juce::Image::BitmapData pixels(dialSurface,juce::Image::BitmapData::writeOnly);
+      for(int py=0;py<n;++py)for(int px=0;px<n;++px){
+        const auto p=skellytune::dial::surface((2*px+1.f)/n-1.f,(2*py+1.f)/n-1.f,2.f/n);
+        pixels.setPixelColour(px,py,juce::Colour(p.r,p.g,p.b,p.a));
+      }
+      ++dialBuildCount;
     }
     juce::Graphics::ScopedSaveState state(g);
     g.setImageResamplingQuality(juce::Graphics::highResamplingQuality);
-    const auto disc=[&](float r){return juce::Rectangle<float>(cx-r,cy-r,2*r,2*r);};
-    // A dark counterbore provides a clean physical boundary without a bright
-    // decorative circle. The miniature dial keeps its own uncluttered face.
-    g.setColour(juce::Colour(0xff030504));g.fillEllipse(disc(capR*1.085f));
-    g.setColour(juce::Colour(0xff343b37));g.drawEllipse(disc(capR*1.075f),juce::jmax(.5f,capR*.014f));
-    const float shadowR=capR*192.f/132.f;
-    g.drawImage(capMount(),disc(shadowR));
-    if(small)g.drawImage(litNecroCap(),disc(capR));
-    else paintNecromancerCap(g,cx,cy,capR,position,false);
-    const auto arc=[&](float radius,float lo,float hi,juce::Colour colour,float stroke){
+    g.setOpacity(slider.isEnabled()?1.f:.55f);
+    g.drawImage(dialSurface,juce::Rectangle<float>(cx-r,cy-r,2*r,2*r));
+    g.setOpacity(1.f);
+    const auto ring=[&](float lo,float hi,juce::Colour ink,float width){
       if(hi-lo<.0001f)return;
-      juce::Path line;line.addCentredArc(cx,cy,radius,radius,0,lo,hi,true);
-      g.setColour(colour);g.strokePath(line,juce::PathStrokeType(stroke,juce::PathStrokeType::curved,juce::PathStrokeType::rounded));
+      juce::Path p;p.addCentredArc(cx,cy,r*.948f,r*.948f,0.f,lo,hi,true);
+      g.setColour(ink);g.strokePath(p,juce::PathStrokeType(width,juce::PathStrokeType::curved,juce::PathStrokeType::rounded));
     };
-    // Restrained scale: thin engraved travel, brighter major graduations,
-    // only one luminous cursor. Never crowd the small bipolar control.
-    const float origin=bipolar?start+.5f*(end-start):start;
-    const float track=capR*1.205f;
-    if(!small){
-      arc(track,start,end,juce::Colour(0xff303733),juce::jmax(.65f,capR*.018f));
-      arc(track,juce::jmin(origin,angle),juce::jmax(origin,angle),active.withAlpha(.34f),juce::jmax(.8f,capR*.026f));
-    }
-    const int marks=small?2:10;
-    for(int k=0;k<=marks;++k){
-      const float a=start+(end-start)*float(k)/float(marks);
-      const float sn=std::sin(a),cs=-std::cos(a);
-      const bool major=k==0||k==marks/2||k==marks;
-      g.setColour(major?juce::Colour(0xffa7b1aa):juce::Colour(0xff717d75));
-      const float inner=small?1.09f:(major?1.095f:1.13f);
-      const float outer=small?1.22f:1.175f;
-      g.drawLine(cx+sn*capR*inner,cy+cs*capR*inner,cx+sn*capR*outer,cy+cs*capR*outer,
-          juce::jmax(.65f,capR*(major?.030f:.021f)));
-    }
-    // A machined slot with a green inlay, physically separate from the logo.
-    // The tip is sufficiently wide to remain visible at 60% scale.
+    // Keep the original continuous travel, subordinate to the pointer.
+    ring(start,end,juce::Colour(small?0xff424b45:0xff28332d),juce::jmax(.70f,r*.016f));
+    ring(juce::jmin(origin,angle),juce::jmax(origin,angle),active.withAlpha(small?.76f:.78f),juce::jmax(.75f,r*.023f));
     const float sn=std::sin(angle),cs=-std::cos(angle);
-    const float inside=small?.30f:.50f, outside=.83f;
-    const auto stroke=[&](juce::Colour c,float width){g.setColour(c);g.drawLine(cx+sn*capR*inside,cy+cs*capR*inside,
-           cx+sn*capR*outside,cy+cs*capR*outside,width);};
-    stroke(juce::Colour(0xff030504),juce::jmax(2.f,capR*.105f));
-    stroke(active,juce::jmax(1.25f,capR*.059f));
+    const auto index=[&](juce::Colour ink,float width){
+      juce::Path p;p.startNewSubPath(cx+sn*r*(small?.30f:.38f),cy+cs*r*(small?.30f:.38f));
+      p.lineTo(cx+sn*r*.73f,cy+cs*r*.73f);
+      g.setColour(ink);g.strokePath(p,juce::PathStrokeType(width,juce::PathStrokeType::curved,juce::PathStrokeType::rounded));
+    };
+    index(juce::Colour(0xff080d09),juce::jmax(2.2f,r*.075f));
+    index(active,juce::jmax(1.35f,r*.036f));
     if(slider.isMouseOverOrDragging()||slider.hasKeyboardFocus(true))
-      arc(capR*1.055f,start,end,active.withAlpha(.48f),juce::jmax(.65f,capR*.016f));
+      ring(start,end,active.withAlpha(.45f),juce::jmax(.65f,r*.015f));
   }
 
   juce::Button *createSliderButton(juce::Slider &, bool up) override {
@@ -497,7 +482,7 @@ public:
 private:
   // Filled presentation is cached once per editor; original image remains intact.
   juce::Image emblem;
-  bool rackDialReady=false;
+  juce::Image dialSurface;
   unsigned dialBuildCount=0;
   float scale = 1;
 };

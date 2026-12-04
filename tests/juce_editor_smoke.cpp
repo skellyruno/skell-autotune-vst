@@ -393,7 +393,7 @@ static int runSmoke(int argc, char** argv)
 
         // Sample the illuminated pointer itself (not the perimeter), at each
         // supported size and several real slider values. The inlay must remain
-        // legible even at the minimum size and never be lost in the engraving.
+        // legible even at the minimum size and never be lost in the face shading.
         for(auto* dial : {speed,humanize,formant}) {
             const auto saved=dial->getValue();
             for(const double position : {0.0,.5,1.0}) {
@@ -402,9 +402,9 @@ static int runSmoke(int argc, char** argv)
                 if(!imageDial.isValid())return 87;
                 const auto params=dial->getRotaryParameters();
                 const float a=params.startAngleRadians+float(position)*(params.endAngleRadians-params.startAngleRadians);
-                const float radius=float(juce::jmin(imageDial.getWidth(),imageDial.getHeight()))*(dial==formant?.375f:.398f);
+                const float radius=float(juce::jmin(imageDial.getWidth(),imageDial.getHeight()))*.445f;
                 const float cx=imageDial.getWidth()*.5f,cy=imageDial.getHeight()*.5f;
-                const int px=juce::roundToInt(cx+std::sin(a)*radius*.68f),py=juce::roundToInt(cy-std::cos(a)*radius*.68f);
+                const int px=juce::roundToInt(cx+std::sin(a)*radius*.58f),py=juce::roundToInt(cy-std::cos(a)*radius*.58f);
                 bool visible=false;
                 for(int y=juce::jmax(0,py-2);y<juce::jmin(imageDial.getHeight(),py+3);++y)
                     for(int x=juce::jmax(0,px-2);x<juce::jmin(imageDial.getWidth(),px+3);++x) {
@@ -561,27 +561,26 @@ static int runSmoke(int argc, char** argv)
     // Real component snapshots prove the static dial isn't regenerated on
     // a changed value or another editor frame.
     const auto* dialLook=dynamic_cast<const humtune::HumHouseLookAndFeel*>(&editor->getLookAndFeel());
-    if(!dialLook||!skellytune::rackdial::necromancerArtworkReady()
-       ||!skellytune::rackdial::litNecroCap().isValid()
-       ||!skellytune::rackdial::necroEngraving().isValid())return 76;
-    // Check the actual cached texture, not merely the nominal colour math.
-    const auto& coated=skellytune::rackdial::litNecroCap();
-    double lum=0.;unsigned count=0;
+    if(!dialLook||!dialLook->ceramicDial().isValid())return 76;
+    // Verify the original-style ceramic face and its bounded highlights.
+    const auto& coated=dialLook->ceramicDial();
+    double lum=0.;unsigned count=0;int maximum=0;
     for(int y=0;y<coated.getHeight();++y)for(int x=0;x<coated.getWidth();++x){
         const auto px=coated.getPixelAt(x,y);
         if(px.getAlpha()==255){
             lum+=.2126*px.getFloatRed()+.7152*px.getFloatGreen()+.0722*px.getFloatBlue();
+            maximum=juce::jmax(maximum,int(px.getGreen()));
             ++count;
         }
     }
-    if(count<40000||lum/count<.12||lum/count>.32)return 86;
-    std::cout<<"PASS gunmetal cap mean luminance "<<lum/count<<" across "<<count<<" opaque pixels\n";
+    if(count<40000||lum/count<.09||lum/count>.24||maximum>85)return 86;
+    std::cout<<"PASS ceramic face mean luminance "<<lum/count<<" across "<<count<<" opaque pixels\n";
     const auto dialWarm=speed->createComponentSnapshot(speed->getLocalBounds(),true);
     const auto builds=dialLook->dialCacheBuilds();
     const auto dialRepeat=speed->createComponentSnapshot(speed->getLocalBounds(),true);
     if(!dialWarm.isValid()||!dialRepeat.isValid()||builds!=1||dialLook->dialCacheBuilds()!=builds)return 77;
     // A real control snapshot must change with the value but reuse its
-    // machined static face. Keep the approved clockwise/faster mapping.
+    // ceramic static face. Keep the approved clockwise/faster mapping.
     const auto oldValue=speed->getValue();
     speed->setValue(.38,juce::sendNotificationSync);
     const auto dialMoved=speed->createComponentSnapshot(speed->getLocalBounds(),true);
@@ -591,7 +590,7 @@ static int runSmoke(int argc, char** argv)
       if(dialWarm.getPixelAt(x,y)!=dialMoved.getPixelAt(x,y))++changed;
     if(changed<30)return 85;
     speed->setValue(oldValue,juce::sendNotificationSync);
-    std::cout<<"PASS machined dial value motion, "<<changed<<" changed pixels without rebuilding face\n";
+    std::cout<<"PASS ceramic dial value motion, "<<changed<<" changed pixels without rebuilding face\n";
     const auto runeArea=juce::Rectangle<int>(31,390,235,40);
     const auto firstRunes=active.getClippedImage(runeArea);
     skeleton->phase=9.4;
