@@ -536,6 +536,18 @@ static int runSmoke(int argc, char** argv)
     if(!dialLook||!skellytune::rackdial::necromancerArtworkReady()
        ||!skellytune::rackdial::litNecroCap().isValid()
        ||!skellytune::rackdial::necroEngraving().isValid())return 76;
+    // Check the actual cached texture, not merely the nominal colour math.
+    const auto& coated=skellytune::rackdial::litNecroCap();
+    double lum=0.;unsigned count=0;
+    for(int y=0;y<coated.getHeight();++y)for(int x=0;x<coated.getWidth();++x){
+        const auto px=coated.getPixelAt(x,y);
+        if(px.getAlpha()==255){
+            lum+=.2126*px.getFloatRed()+.7152*px.getFloatGreen()+.0722*px.getFloatBlue();
+            ++count;
+        }
+    }
+    if(count<40000||lum/count<.12||lum/count>.40)return 86;
+    std::cout<<"PASS gunmetal cap mean luminance "<<lum/count<<" across "<<count<<" opaque pixels\n";
     const auto dialWarm=speed->createComponentSnapshot(speed->getLocalBounds(),true);
     const auto builds=dialLook->dialCacheBuilds();
     const auto dialRepeat=speed->createComponentSnapshot(speed->getLocalBounds(),true);

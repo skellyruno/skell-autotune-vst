@@ -21,6 +21,12 @@ inline CapSample cap(float r,float angle,float original){
     v=v*(1.f-edge)+edge*(.14f+.12f*std::max(0.f,az));
     return {sat(v),edge};
 }
+// Black PVD-coated gunmetal: compress the bronze reflectance without crushing
+// the midtones. Preserve directional machining and a restrained polished chamfer.
+inline float gunmetal(float v) {
+    v=sat(v);
+    return .065f+.36f*v+.15f*v*v;
+}
 inline float engravingScale(float r){return .72f+.28f*smooth(.29f,.52f,r);}
 inline float engravingWeight(float r,float alpha){return (1.f-smooth(.36f,.46f,r))*(1.f-smooth(.25f,.93f,alpha));}
 }

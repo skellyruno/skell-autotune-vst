@@ -21,6 +21,15 @@ int main(int argc,char** argv){
     assert(cap(.60f,-1.85f,.57f).brightness>cap(.60f,-.28f,.57f).brightness);
     assert(cap(.99f,0,.57f).brightness<cap(.50f,0,.57f).brightness);
     assert(engravingWeight(0.f,0.f)>.95f&&engravingWeight(.50f,0.f)==0.f);
+    // The coating must darken all visible metal midtones while preserving
+    // a monotonic light response, non-crushed shadows and highlight contrast.
+    for(int k=1;k<=100;++k){
+        const float v=k*.01f;
+        assert(gunmetal(v)>gunmetal(v-.01f));
+        assert(gunmetal(v)>=.065f&&gunmetal(v)<=.58f);
+        if(v>=.15f)assert(gunmetal(v)<v);
+    }
+    assert(gunmetal(.85f)-gunmetal(.30f)>.25f);
     for(const auto& p:school){
         minD=std::min(minD,p.diameter);maxD=std::max(maxD,p.diameter);
         const auto a=p.bank?runes::right:runes::left;

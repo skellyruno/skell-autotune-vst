@@ -129,7 +129,7 @@ public:
     const bool small=static_cast<bool>(slider.getProperties().getWithDefault("blackDial",false));
     const bool bipolar=static_cast<bool>(slider.getProperties().getWithDefault("bipolarDial",false));
     const float cx=x+w*.5f,cy=y+h*.5f,size=float(juce::jmin(w,h));
-    const float capR=size*(small?.397f:.405f);
+    const float capR=size*(small?.410f:.422f);
     if(capR<=0.f)return;
     const float angle=start+position*(end-start);
     const auto active=slider.isEnabled()?palette.accentBright:palette.textDim;
@@ -149,17 +149,17 @@ public:
       juce::Graphics::ScopedSaveState save(g);
       juce::Path clip;clip.addEllipse(cx-capR*.94f,cy-capR*.94f,capR*1.88f,capR*1.88f);
       g.reduceClipRegion(clip);
-      juce::ColourGradient sheen(juce::Colour(0xffffe8c5).withAlpha(.11f),cx-capR*.65f,cy-capR*.7f,
+      juce::ColourGradient sheen(juce::Colour(0xffd4e7df).withAlpha(.075f),cx-capR*.65f,cy-capR*.7f,
           juce::Colours::transparentWhite,cx+capR*.35f,cy+capR*.25f,true);
       sheen.addColour(.5,juce::Colours::transparentWhite);g.setGradientFill(sheen);
       g.fillEllipse(cx-capR*.94f,cy-capR*.94f,capR*1.88f,capR*1.88f);
     }
     juce::Path edge;edge.addCentredArc(cx,cy,capR*.955f,capR*.955f,0.f,-1.6f,.65f,true);
-    g.setColour(juce::Colour(0xffffebcb).withAlpha(.76f));
+    g.setColour(juce::Colour(0xffc8d8d0).withAlpha(.58f));
     g.strokePath(edge,juce::PathStrokeType(juce::jmax(.55f,capR*.022f)));
     // Engrave the graduations on the panel, not another luminous ring.
     // At minimum scale the small bipolar knob keeps only three ticks.
-    const int marks=small?2:12;
+    const int marks=small?2:10;
     const float origin=bipolar?start+.5f*(end-start):start;
     for(int k=0;k<=marks;++k){
       const float a=start+(end-start)*float(k)/float(marks);
@@ -167,9 +167,9 @@ public:
       const bool major=k==0||k==marks/2||k==marks;
       const bool lit=a>=juce::jmin(origin,angle)-.0001f&&a<=juce::jmax(origin,angle)+.0001f;
       g.setColour(lit?active.withAlpha(major?.95f:.60f):
-          juce::Colour(0xffe9ddc6).withAlpha(major?.75f:.38f));
-      const float inner=small?1.08f:(major?1.105f:1.125f);
-      const float outer=small?1.18f:(major?1.205f:1.195f);
+          juce::Colour(0xffb4c1ba).withAlpha(major?.70f:.32f));
+      const float inner=small?1.06f:(major?1.075f:1.105f);
+      const float outer=small?1.16f:(major?1.16f:1.155f);
       g.drawLine(cx+sn*capR*inner,cy+cs*capR*inner,cx+sn*capR*outer,cy+cs*capR*outer,
           juce::jmax(.65f,capR*(major?.033f:.026f)));
     }
@@ -177,11 +177,11 @@ public:
     // preserves SkellyTune's instantly readable current value.
     const float sn=std::sin(angle),cs=-std::cos(angle);
     g.setColour(juce::Colour(0xff10100f));
-    g.drawLine(cx+sn*capR*.51f,cy+cs*capR*.51f,cx+sn*capR*.94f,cy+cs*capR*.94f,
+    g.drawLine(cx+sn*capR*.57f,cy+cs*capR*.57f,cx+sn*capR*.95f,cy+cs*capR*.95f,
         juce::jmax(1.5f,capR*.082f));
     g.setColour(active);
-    g.drawLine(cx+sn*capR*.64f,cy+cs*capR*.64f,cx+sn*capR*.92f,cy+cs*capR*.92f,
-        juce::jmax(.8f,capR*.035f));
+    g.drawLine(cx+sn*capR*.65f,cy+cs*capR*.65f,cx+sn*capR*.92f,cy+cs*capR*.92f,
+        juce::jmax(.9f,capR*.042f));
     if(slider.isMouseOverOrDragging()||slider.hasKeyboardFocus(true)){
       g.setColour(active);const float d=juce::jmax(1.6f,capR*.065f);
       g.fillEllipse(cx+sn*capR*1.16f-d*.5f,cy+cs*capR*1.16f-d*.5f,d,d);
