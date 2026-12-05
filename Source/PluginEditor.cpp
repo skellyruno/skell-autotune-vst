@@ -603,12 +603,12 @@ void HumHouseVocalTuneEditor::paintBackdrop(juce::Graphics &g) {
     g.setGradientFill(falloff);g.fillPath(inset);
     // The shared recessed panel frame owns the edge; no duplicate border.
   }
-  text("RETUNE", 36, 138, 160, 20, 15, p.bodyText);
-  text("HUMANIZE", 504, 138, 160, 20, 15, p.bodyText);
-  text("KEY", 386, 4, 52, 20, 11, p.bodyText, juce::Justification::centredLeft);
-  text("SCALE", 450, 4, 154, 20, 11, p.bodyText,
+  text("RETUNE", 36, 138, 160, 20, 14, p.bodyText.interpolatedWith(p.textDim,.42f));
+  text("HUMANIZE", 504, 138, 160, 20, 14, p.bodyText.interpolatedWith(p.textDim,.42f));
+  text("KEY", 386, 4, 52, 20, 11, p.textDim, juce::Justification::centredLeft);
+  text("SCALE", 450, 4, 154, 20, 11, p.textDim,
        juce::Justification::centredLeft);
-  text("INPUT TYPE", 234, 4, 140, 20, 11, p.bodyText,
+  text("INPUT TYPE", 234, 4, 140, 20, 11, p.textDim,
        juce::Justification::centredLeft);
   // One glass instrument chamber. No graph, octave captions or pitch
   // badges. Controls remain readable above the floating rune school.
@@ -627,14 +627,14 @@ void HumHouseVocalTuneEditor::paintBackdrop(juce::Graphics &g) {
     g.setGradientFill(volume);g.fillPath(wall);
     for(const auto region : {skellytune::runes::left,skellytune::runes::right}) {
       const juce::Rectangle<float> r(region.x,region.y,region.w,region.h);
-      juce::ColourGradient caustic(p.accent.withAlpha(.12f),r.getCentreX(),r.getBottom()+2,
+      juce::ColourGradient caustic(p.accent.withAlpha(.075f),r.getCentreX(),r.getBottom()+2,
           juce::Colours::transparentBlack,r.getCentreX(),r.getCentreY()-8,true);
       g.setGradientFill(caustic);g.fillEllipse(r.expanded(4,0));
       juce::Path shelf;
       shelf.startNewSubPath(r.getX(),r.getBottom()-5);
       shelf.cubicTo(r.getX()+r.getWidth()*.27f,r.getBottom()+2,
                    r.getX()+r.getWidth()*.77f,r.getBottom()+1,r.getRight(),r.getBottom()-6);
-      g.setColour(p.accent.withAlpha(.14f));g.strokePath(shelf,juce::PathStrokeType(1.f));
+      g.setColour(p.accent.withAlpha(.085f));g.strokePath(shelf,juce::PathStrokeType(1.f));
       // A few subtle fixed internal bubbles give scale without another grid.
       for(int i=0;i<5;++i) {
         const float x=r.getX()+r.getWidth()*(.08f+.175f*i),y=r.getY()+r.getHeight()*(.34f+.10f*(i%3));
@@ -652,10 +652,10 @@ void HumHouseVocalTuneEditor::paintBackdrop(juce::Graphics &g) {
     // feather into the glass instead of adding another decorative ring.
     juce::ColourGradient bed(juce::Colour(0xff0b110d),350,410,
         juce::Colours::transparentBlack,443,410,true);
-    g.setGradientFill(bed);g.fillRoundedRectangle({252.f,385.f,190.f,49.f},7.f);
+    g.setGradientFill(bed);g.fillRoundedRectangle({239.f,385.f,205.f,49.f},7.f);
     g.setColour(juce::Colour(0xff090b09));g.drawRoundedRectangle(tank,6.f,1.2f);
   }
-  text("FORMANT", 253, 399, 69, 22, 12.f, p.bodyText);
+  text("FORMANT", 245, 399, 70, 22, 12.f, p.bodyText.interpolatedWith(p.textDim,.35f));
   text("A4", 464, 386, 33, 22, 11.f, p.textDim);
   // The piano itself is the note selector; no redundant heading or wasted row.
   panel({24, 446, 652, 168}, p.bgDark, 8);
@@ -691,7 +691,9 @@ void HumHouseVocalTuneEditor::paint(juce::Graphics &g) {
       if(!glyph.isValid())continue;
       const auto s=skellytune::runes::sample(runeSchool[static_cast<size_t>(i)],
                                             orb.phase,orb.activity,orb.reducedMotion||orb.bypassed);
-      g.setOpacity(s.opacity*.72f);
+      const float distance=bank?(s.x-area.x):(area.x+area.w-s.x);
+      const float feather=juce::jlimit(.38f,1.f,distance/35.f);
+      g.setOpacity(s.opacity*.63f*feather);
       g.drawImageAt(glyph,juce::roundToInt(s.x*scale-glyph.getWidth()*.5f),
                           juce::roundToInt(s.y*scale-glyph.getHeight()*.5f));
     }
@@ -766,7 +768,7 @@ void HumHouseVocalTuneEditor::resized() {
   retuneValue.setBounds(rect(40, 300, 152, 26));
   humanizeValue.setBounds(rect(508, 300, 152, 26));
   formantKnob.setBounds(rect(324, 384, 52, 52));
-  formantValue.setBounds(rect(379, 398, 60, 24));
+  formantValue.setBounds(rect(384, 398, 58, 24));
   orb.setBounds(rect(222, 102, 256, 256));
   rootNoteBox.setBounds(rect(382, 26, 62, 30));
   scaleBox.setBounds(rect(450, 26, 154, 30));

@@ -107,7 +107,7 @@ public:
                         juce::Slider::SliderStyle style, juce::Slider &slider) override {
     if (static_cast<bool>(slider.getProperties().getWithDefault("referenceReadout", false))) {
       g.setColour(palette.textValue);
-      g.setFont(juce::Font(juce::FontOptions(juce::jmax(10.5f,15 * scale)).withStyle("Bold")));
+      g.setFont(juce::Font(juce::FontOptions(juce::jmax(10.5f,14.5f * scale)).withStyle("Bold")));
       g.drawFittedText(slider.getTextFromValue(slider.getValue()), x, y, w, h,
                        juce::Justification::centred, 1, .85f);
       return;
@@ -144,18 +144,18 @@ public:
     g.setImageResamplingQuality(juce::Graphics::highResamplingQuality);
     // Soft physical contact shadow; restricted to the existing slider bounds.
     const float shadowR=r*1.05f;
-    const float shadowY=cy+r*.045f;
+    const float shadowY=cy+r*.065f;
     juce::ColourGradient contact(juce::Colours::black.withAlpha(.72f),cx,shadowY,
         juce::Colours::transparentBlack,cx+shadowR,shadowY,true);
-    contact.addColour(.82,juce::Colours::black.withAlpha(.66f));
+    contact.addColour(.80,juce::Colours::black.withAlpha(.70f));
     g.setGradientFill(contact);
     g.fillEllipse(cx-shadowR,shadowY-shadowR,2*shadowR,2*shadowR);
     g.setOpacity(slider.isEnabled()?1.f:.55f);
     g.drawImage(dialSurface,juce::Rectangle<float>(cx-r,cy-r,2*r,2*r));
     g.setOpacity(1.f);
-    const auto ring=[&](float lo,float hi,juce::Colour ink,float width){
+    const auto ring=[&](float lo,float hi,juce::Colour ink,float width,float radial=.927f){
       if(hi-lo<.0001f)return;
-      juce::Path p;p.addCentredArc(cx,cy,r*.927f,r*.927f,0.f,lo,hi,true);
+      juce::Path p;p.addCentredArc(cx,cy,r*radial,r*radial,0.f,lo,hi,true);
       g.setColour(ink);g.strokePath(p,juce::PathStrokeType(width,juce::PathStrokeType::curved,juce::PathStrokeType::rounded));
     };
     // Deep recessed travel groove and layered LED diffusion. Preserve the
@@ -164,6 +164,9 @@ public:
     ring(start,end,juce::Colour(0xff344039),juce::jmax(.85f,r*.025f));
     const float lo=juce::jmin(origin,angle),hi=juce::jmax(origin,angle);
     if(slider.isEnabled()) {
+      ring(lo,hi,active.withAlpha(.045f),juce::jmax(1.2f,r*.075f),.821f);
+      ring(lo,hi,active.withAlpha(.10f),juce::jmax(.7f,r*.020f),.800f);
+      ring(lo,hi,active.withAlpha(.055f),juce::jmax(1.1f,r*.055f),.990f);
       ring(lo,hi,active.withAlpha(.075f),juce::jmax(3.2f,r*.145f));
       ring(lo,hi,active.withAlpha(.12f),juce::jmax(2.7f,r*.100f));
       ring(lo,hi,active.withAlpha(.30f),juce::jmax(2.1f,r*.067f));
@@ -188,22 +191,29 @@ public:
     button->getProperties().set("referenceStep", true);
     return button;
   }
+  // Shared recessed header-button housing, independent of the orb material.
+  void headerButtonBed(juce::Graphics& g,juce::Rectangle<float> b,bool hover,bool down) const {
+    g.setColour(juce::Colour(0xff020302));g.fillEllipse(b.translated(0,.7f*scale));
+    juce::ColourGradient bevel(juce::Colour(0xff414542),b.getX(),b.getY(),juce::Colour(0xff101311),b.getX(),b.getBottom(),false);
+    g.setGradientFill(bevel);g.fillEllipse(b);
+    const auto inner=b.reduced(1.35f*scale);
+    juce::ColourGradient cap(juce::Colour(down?0xff131714:0xff292d2a),inner.getX(),inner.getY(),juce::Colour(0xff080b09),inner.getX(),inner.getBottom(),false);
+    g.setGradientFill(cap);g.fillEllipse(inner);
+    g.setColour(juce::Colours::black.withAlpha(.72f));g.drawEllipse(inner,.75f*scale);
+    if(hover){g.setColour(palette.accentBright.withAlpha(.36f));g.drawEllipse(b.reduced(.5f*scale),juce::jmax(.65f,.75f*scale));}
+  }
   void drawToggleButton(juce::Graphics &g, juce::ToggleButton &button,
                         bool hover, bool) override {
     auto b = button.getLocalBounds().toFloat().reduced(2 * scale);
     const bool on = button.getToggleState();
     if (static_cast<bool>(
             button.getProperties().getWithDefault("powerButton", false))) {
-      juce::ColourGradient rim(palette.metalHigh, b.getX(), b.getY(),
-                               palette.metalLow, b.getRight(), b.getBottom(),
-                               false);
-      g.setGradientFill(rim);
-      g.fillEllipse(b);
-      b.reduce(3 * scale, 3 * scale);
-      g.setColour(palette.bgDark);
-      g.fillEllipse(b);
-      g.setColour(on ? palette.accentBright : palette.textDim);
-      g.drawEllipse(b, 1.5f * scale);
+      headerButtonBed(g,b,hover||button.hasKeyboardFocus(true),button.isDown());
+      b.reduce(2.7f*scale,2.7f*scale);
+      if(on){g.setColour(palette.accentBright.withAlpha(.10f));g.drawEllipse(b,2.2f*scale);}
+      g.setColour(on?palette.accentBright.withAlpha(.83f):palette.textDim.withAlpha(.52f));
+      g.drawEllipse(b,juce::jmax(.65f,.9f*scale));
+      g.setColour(on?palette.accentBright:palette.textDim);
       const float cx = b.getCentreX(), cy = b.getCentreY(),
                   r = b.getWidth() * .26f;
       juce::Path p;
@@ -258,13 +268,14 @@ public:
     }
     if (static_cast<bool>(
             button.getProperties().getWithDefault("settingsGear", false))) {
-      const auto b = button.getLocalBounds().toFloat();
+      const auto b = button.getLocalBounds().toFloat().reduced(2*scale);
+      headerButtonBed(g,b,hover||button.hasKeyboardFocus(true),down);
       const auto c = b.getCentre();
       juce::Path gear;
       for (int i = 0; i < 48; ++i) {
         const float angle = i * juce::MathConstants<float>::twoPi / 48;
         const float r =
-            b.getWidth() * ((i % 6 == 0 || i % 6 == 5) ? .265f : .355f);
+            b.getWidth() * ((i % 6 == 0 || i % 6 == 5) ? .235f : .318f);
         const auto point =
             c + juce::Point<float>(std::sin(angle) * r, -std::cos(angle) * r);
         if (i == 0)
@@ -273,14 +284,11 @@ public:
           gear.lineTo(point);
       }
       gear.closeSubPath();
-      if (hover || button.hasKeyboardFocus(true)) {
-        g.setColour(palette.bodyText.withAlpha(.14f));
-        g.fillRoundedRectangle(b.reduced(scale), 5 * scale);
-      }
-      g.setColour(hover ? palette.accentBright : palette.textDim);
-      g.fillPath(gear);
-      g.setColour(palette.body);
-      g.fillEllipse(c.x - 3.5f * scale, c.y - 3.5f * scale, 7 * scale, 7 * scale);
+      g.setColour(juce::Colours::black.withAlpha(.8f));g.fillPath(gear,juce::AffineTransform::translation(0,.75f*scale));
+      juce::ColourGradient gearMetal(hover?palette.accentBright:juce::Colour(0xffc4ccc6),c.x,c.y-8*scale,hover?palette.accentDim:juce::Colour(0xff86918a),c.x,c.y+8*scale,false);
+      g.setGradientFill(gearMetal);g.fillPath(gear);
+      g.setColour(juce::Colour(0xff080b09));
+      g.fillEllipse(c.x-2.5f*scale,c.y-2.5f*scale,5.f*scale,5.f*scale);
       return;
     }
     if (static_cast<bool>(
@@ -311,17 +319,17 @@ public:
     const float inset = down ? 2.0f * scale : 0.0f;
     auto face = b.withTrimmedTop(inset);
     juce::Colour top =
-        black ? juce::Colour(0xff303332) : juce::Colour(0xffb2b2ac);
+        black ? juce::Colour(0xff303332) : juce::Colour(0xffa0a09b);
     juce::Colour bottom =
-        black ? juce::Colour(0xff101211) : juce::Colour(0xff8e8e8a);
+        black ? juce::Colour(0xff101211) : juce::Colour(0xff80807c);
     // Scale exclusions need to be immediately legible, not indicated
     // only by a tiny grey dash. Preserve ivory/ebony distinction.
     if (key!=0 && !allowed) {
       // The previous black-key lower gradient blended TOWARD a brighter
       // grey: at one third height the contrast was only ~0.009. Both
       // stops now darken monotonically. White keys remain ivory.
-      top=black?juce::Colour(0xff1c1f1d):juce::Colour(0xff858680);
-      bottom=black?juce::Colour(0xff080a09):juce::Colour(0xff686b65);
+      top=black?juce::Colour(0xff1c1f1d):juce::Colour(0xff787973);
+      bottom=black?juce::Colour(0xff080a09):juce::Colour(0xff5e605b);
     }
     if (target && button.isEnabled() && allowed) {
       top = top.interpolatedWith(palette.accentBright, .46f);
@@ -335,12 +343,12 @@ public:
     g.fillRoundedRectangle(face, 3 * scale);
     // A gently curved top face with one coherent upper-left light source.
     // Preserve the allowed/blocked contrast, including the ebony keys.
-    juce::ColourGradient keySheen(juce::Colours::white.withAlpha(black?.09f:.055f),
+    juce::ColourGradient keySheen(juce::Colours::white.withAlpha(black?.09f:.042f),
         face.getX()+face.getWidth()*.24f,face.getY(),
         juce::Colours::transparentWhite,face.getRight(),face.getY()+face.getHeight()*.68f,false);
     g.setGradientFill(keySheen);g.fillRoundedRectangle(face,3*scale);
     // A narrow side bevel and material falloff give keys depth at every scale.
-    juce::ColourGradient sideShade(juce::Colours::black.withAlpha(black ? .28f : .15f),
+    juce::ColourGradient sideShade(juce::Colours::black.withAlpha(black ? .28f : .20f),
         face.getX(), face.getY(), juce::Colours::transparentBlack,
         face.getX()+face.getWidth()*.22f, face.getY(), false);
     g.setGradientFill(sideShade);
@@ -356,16 +364,16 @@ public:
           juce::Colours::black.withAlpha(.40f),face.getRight(),face.getY(),false);
       g.setGradientFill(bevel);g.fillRoundedRectangle(face.withLeft(face.getRight()-6*scale),2*scale);
     }
-    const auto lip=face.withTop(face.getBottom()-(black?8.f:6.f)*scale);
-    juce::ColourGradient lipShade(black?juce::Colour(0xff18231c):juce::Colour(0xff92938d),
-        lip.getX(),lip.getY(),black?juce::Colour(0xff010503):juce::Colour(0xff575a55),
+    const auto lip=face.withTop(face.getBottom()-8.f*scale);
+    juce::ColourGradient lipShade(black?juce::Colour(0xff18231c):juce::Colour(0xff83847f),
+        lip.getX(),lip.getY(),black?juce::Colour(0xff010503):juce::Colour(0xff494c47),
         lip.getX(),lip.getBottom(),false);
     g.setGradientFill(lipShade);g.fillRoundedRectangle(lip,2*scale);
     g.setColour(juce::Colours::black.withAlpha(black?.50f:.16f));
     g.drawVerticalLine(juce::roundToInt(face.getRight()-1.4f*scale),face.getY()+3*scale,lip.getY());
     g.setColour(juce::Colours::white.withAlpha(black?.12f:.19f));
     g.drawLine(face.getX()+2*scale,face.getY()+4*scale,face.getX()+2*scale,lip.getY()-2*scale,juce::jmax(.5f,.65f*scale));
-    g.setColour(juce::Colours::white.withAlpha(black ? .13f : .24f));
+    g.setColour(juce::Colours::white.withAlpha(black ? .13f : .17f));
     g.drawLine(face.getX() + 3 * scale, face.getY() + 2 * scale,
                face.getRight() - 3 * scale, face.getY() + 2 * scale, scale);
     g.setColour(juce::Colours::black.withAlpha(black ? .65f : .32f));
@@ -512,7 +520,7 @@ public:
     if (static_cast<bool>(label.getProperties().getWithDefault("compactReadout",false)))
       return juce::Font(juce::FontOptions(juce::jmax(10.f,13*scale)).withStyle("Bold"));
     if (static_cast<bool>(label.getProperties().getWithDefault("majorReadout", false)))
-      return juce::Font(juce::FontOptions(juce::jmax(12.f,22 * scale)).withStyle("Bold"));
+      return juce::Font(juce::FontOptions(juce::jmax(12.f,21 * scale)).withStyle("Bold"));
     return juce::Font(juce::FontOptions(
         dynamic_cast<juce::Slider *>(label.getParentComponent()) ? 13 * scale
                                                                  : 12 * scale));

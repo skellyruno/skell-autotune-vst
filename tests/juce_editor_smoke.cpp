@@ -321,6 +321,7 @@ static int runSmoke(int argc, char** argv)
             || formant->getBottom() > juce::roundToInt(438 * layoutScale)
             || !juce::Rectangle<int>(juce::roundToInt(24*layoutScale), juce::roundToInt(382*layoutScale),
                    juce::roundToInt(652*layoutScale), juce::roundToInt(56*layoutScale)).contains(formantNumber->getBounds())
+            || formantNumber->getX()-formant->getRight()<juce::roundToInt(6*layoutScale)
             || formant->getBounds().intersects(humanize->getBounds())
             || humanize->getY() != speed->getY()
             || humanizeNumber->getY() != speedNumber->getY()
@@ -465,8 +466,8 @@ static int runSmoke(int argc, char** argv)
             return juce::Rectangle<int>(juce::roundToInt(x*layoutScale),juce::roundToInt(y*layoutScale),
                 juce::roundToInt(w*layoutScale),juce::roundToInt(h*layoutScale));
         };
-        targets.emplace_back("rune_chamber_left",*editor,scaled(31,387,218,46));
-        targets.emplace_back("rune_chamber_right",*editor,scaled(444,411,185,21));
+        targets.emplace_back("rune_chamber_left",*editor,scaled(31,387,204,46));
+        targets.emplace_back("rune_chamber_right",*editor,scaled(450,411,179,21));
         std::vector<quick4::LayoutPair> pairs{
             {"emblem","range"},{"range","root"},{"root","scale"},{"scale","settings"},{"settings","power"},
             {"retune","orb"},{"humanize","orb"},{"retune","retune_value"},{"humanize","humanize_value"},
@@ -507,6 +508,32 @@ static int runSmoke(int argc, char** argv)
             if(lit!=expected){std::cerr<<"FAIL C Major actual LED "<<key<<"\n";return 96;}
         }
         std::cout<<"PASS all 12 C Major LEDs: 7 on, 5 off ("<<scene.name<<")\n";
+        // Exercise the actual header components without notifying the APVTS.
+        auto* powerButton=dynamic_cast<juce::Button*>(power);
+        if(!powerButton)return 97;
+        const bool powerSaved=powerButton->getToggleState();
+        const auto powerShot=[&](bool state){
+            powerButton->setToggleState(state,juce::dontSendNotification);
+            return powerButton->createComponentSnapshot(powerButton->getLocalBounds(),true);
+        };
+        const auto powerOn=powerShot(true),powerOff=powerShot(false);
+        powerButton->setToggleState(powerSaved,juce::dontSendNotification);
+        const auto gear=settings->createComponentSnapshot(settings->getLocalBounds(),true);
+        if(!powerOn.isValid()||!powerOff.isValid()||!gear.isValid())return 97;
+        const auto greenCount=[](const juce::Image& im){unsigned count=0;
+            for(int yy=0;yy<im.getHeight();++yy)for(int xx=0;xx<im.getWidth();++xx){
+                const auto c=im.getPixelAt(xx,yy);
+                if(c.getGreen()>125&&c.getGreen()>c.getRed()+55&&c.getGreen()>c.getBlue()+55)++count;
+            }return count;};
+        unsigned gearPixels=0;
+        for(int yy=0;yy<gear.getHeight();++yy)for(int xx=0;xx<gear.getWidth();++xx){
+            const auto c=gear.getPixelAt(xx,yy);
+            if(c.getRed()>100&&c.getGreen()>100&&c.getBlue()>100)++gearPixels;
+        }
+        if(greenCount(powerOn)<8||greenCount(powerOff)!=0||gearPixels<12){
+            std::cerr<<"FAIL header hardware indicator contrast "<<scene.name<<"\n";return 97;}
+        std::cout<<"PASS settings glyph and power on/off indicator contrast: "<<scene.name<<"\n";
+
         for(int key : {0,1}) {
             auto* button=piano[static_cast<size_t>(key)];
             const bool saved=button->getToggleState();
@@ -529,7 +556,7 @@ static int runSmoke(int argc, char** argv)
                 for(int x=juce::jmax(0,ledX-3);x<juce::jmin(allowed.getWidth(),ledX+4);++x){
                     onLed|=greenLed(allowed.getPixelAt(x,y));offLed|=greenLed(blocked.getPixelAt(x,y));}
             if(!onLed||offLed){std::cerr<<"FAIL piano LED gating "<<scene.name<<" key "<<key<<"\n";return 93;}
-            if(!key&&on>.75f){std::cerr<<"FAIL muted silver key brightness\n";return 94;}
+            if(!key&&on>.68f){std::cerr<<"FAIL muted silver key brightness\n";return 94;}
             if(on<=off+.015f) {
                 std::cerr << "FAIL piano contrast " << scene.name << " key " << key << "\n";
                 return 59;
@@ -635,7 +662,7 @@ static int runSmoke(int argc, char** argv)
     if(changed<30)return 85;
     speed->setValue(oldValue,juce::sendNotificationSync);
     std::cout<<"PASS clean dial value motion, "<<changed<<" changed pixels without rebuilding face\n";
-    const auto runeArea=juce::Rectangle<int>(31,387,218,46);
+    const auto runeArea=juce::Rectangle<int>(31,387,204,46);
     const auto firstRunes=active.getClippedImage(runeArea);
     skeleton->phase=9.4;
     const auto nextFrame=editor->createComponentSnapshot(editor->getLocalBounds(),true);

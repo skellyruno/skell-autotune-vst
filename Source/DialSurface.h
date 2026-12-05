@@ -21,14 +21,16 @@ inline Pixel surface(float x,float y,float pixelWidth) noexcept {
     const float reflection=std::pow(std::max(0.f,direction),1.75f);
     float v=14.f+37.f*diffuse+brushed*(20.f*direction+33.f*reflection);
     const float grain=1.f-smooth(.014f,.045f,pixelWidth);
-    v+=grain*1.6f*std::sin(265.f*r)*(1.f-smooth(.68f,.78f,r));
+    v+=grain*(1.05f*std::sin(310.f*r)+.55f*std::sin(487.f*r+.18f*direction))*(1.f-smooth(.68f,.78f,r));
     const float light=std::clamp(.47f-.39f*x-.56f*y,0.f,1.f);
     // A small chamfer catches light, then rolls into a dark physical sidewall.
     const float shoulder=smooth(.735f,.785f,r);
     v=v*(1.f-shoulder)+(8.f+36.f*light)*shoulder;
     v+=smooth(.785f,.800f,r)*(1.f-smooth(.811f,.828f,r))*(17.f+44.f*light);
     v+=smooth(.749f,.765f,r)*(1.f-smooth(.775f,.790f,r))*(3.f+14.f*light);
-    v-=smooth(.825f,.843f,r)*(1.f-smooth(.854f,.875f,r))*8.f;
+    const float underside=smooth(0.f,.85f,y);
+    v-=smooth(.825f,.843f,r)*(1.f-smooth(.854f,.875f,r))*(8.f+5.f*underside);
+    v+=smooth(.837f,.851f,r)*(1.f-smooth(.861f,.878f,r))*6.f*underside;
     const float well=smooth(.85f,.905f,r);
     v=v*(1.f-well)+(5.f+11.f*light)*well;
     // Raised lip outside the LED channel; dark at the bottom, lighter above.
