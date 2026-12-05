@@ -3,7 +3,6 @@
 #include "BlenderArtwork.h"
 #include "BrandMark.h"
 #include "DialSurface.h"
-#include "SkelliereDialArt.h"
 #include <array>
 #include <JuceHeader.h>
 #include <cmath>
@@ -31,7 +30,7 @@ struct Palette {
   juce::Colour body{0xffdedbd1}, surface{0xffebe8df}, edge{0xffaba99e},
       bodyText{0xff252b26};
   juce::Colour metalHigh{0xffe4e4dc}, metalLow{0xff787e77};
-  juce::Colour bgDark{0xff080e0b}, bgDeep{0xff030806}, bgPanel{0xff101713},
+  juce::Colour bgDark{0xff080e0b}, bgDeep{0xff030806}, bgPanel{0xff101211},
       bgSection{0xff18221c};
   juce::Colour accent{skellytune::brand::green}, accentBright{skellytune::brand::green},
       accentDim{0xff187a0b}, accentDeep{0xff0b2f05};
@@ -116,8 +115,8 @@ public:
     LookAndFeel_V4::drawLinearSlider(g, x, y, w, h, position, minimum,
                                      maximum, style, slider);
   }
-  // Original crowned control with a quiet travel arc, inlaid pointer and
-  // the original Skelliere engraving. Keep the face and light stationary.
+  // Original control geometry with a clean satin metal face, recessed
+  // mounting well and continuously readable value arc.
   const juce::Image& ceramicDial() const noexcept { return dialSurface; }
   void drawRotarySlider(juce::Graphics &g, int x, int y, int w, int h,
                         float position, float start, float end,
@@ -146,33 +145,16 @@ public:
     g.setOpacity(slider.isEnabled()?1.f:.55f);
     g.drawImage(dialSurface,juce::Rectangle<float>(cx-r,cy-r,2*r,2*r));
     g.setOpacity(1.f);
-    // Real Skelliere cutout, not its metal-disc geometry. A shallow engraved
-    // relief follows the shaft; the directional light and face stay fixed.
-    const auto& engraving=skellytune::rackdial::necroEngraving();
-    const auto& lip=skellytune::rackdial::necroEngraving(true);
-    if(engraving.isValid()&&lip.isValid()){
-      const float er=r*(small?.80f:.94f);
-      const juce::Rectangle<float> rect(cx-er,cy-er,2*er,2*er);
-      const auto rotation=juce::AffineTransform::rotation(angle-(start+end)*.5f,cx,cy);
-      {juce::Graphics::ScopedSaveState relief(g);
-        g.setOpacity(slider.isEnabled()?(small?.50f:.86f):.36f);
-        g.addTransform(rotation.translated(juce::jmax(.30f,r*.008f),juce::jmax(.40f,r*.014f)));
-        g.drawImage(lip,rect);
-      }
-      {juce::Graphics::ScopedSaveState relief(g);
-        g.setOpacity(slider.isEnabled()?(small?.76f:1.f):.50f);
-        g.addTransform(rotation);
-        g.drawImage(engraving,rect);
-      }
-    }
     const auto ring=[&](float lo,float hi,juce::Colour ink,float width){
       if(hi-lo<.0001f)return;
       juce::Path p;p.addCentredArc(cx,cy,r*.948f,r*.948f,0.f,lo,hi,true);
       g.setColour(ink);g.strokePath(p,juce::PathStrokeType(width,juce::PathStrokeType::curved,juce::PathStrokeType::rounded));
     };
     // Keep the original continuous travel, subordinate to the pointer.
-    ring(start,end,juce::Colour(small?0xff3b4940:0xff26332d),juce::jmax(.70f,r*.015f));
-    ring(juce::jmin(origin,angle),juce::jmax(origin,angle),active.withAlpha(small?.82f:.78f),juce::jmax(.85f,r*.022f));
+    ring(start,end,juce::Colour(0xff343b36),juce::jmax(.80f,r*.019f));
+    const float lo=juce::jmin(origin,angle),hi=juce::jmax(origin,angle);
+    if(slider.isEnabled())ring(lo,hi,active.withAlpha(.15f),juce::jmax(2.4f,r*.072f));
+    ring(lo,hi,active.withAlpha(.96f),juce::jmax(1.05f,r*.034f));
     const float sn=std::sin(angle),cs=-std::cos(angle);
     const auto index=[&](juce::Colour ink,float width){
       juce::Path p;p.startNewSubPath(cx+sn*r*(small?.37f:.45f),cy+cs*r*(small?.37f:.45f));
@@ -314,17 +296,17 @@ public:
     const float inset = down ? 2.0f * scale : 0.0f;
     auto face = b.withTrimmedTop(inset);
     juce::Colour top =
-        black ? juce::Colour(0xff35403a) : juce::Colour(0xfff8f7f0);
+        black ? juce::Colour(0xff303332) : juce::Colour(0xffb2b2ac);
     juce::Colour bottom =
-        black ? juce::Colour(0xff101713) : juce::Colour(0xffd2d5cd);
+        black ? juce::Colour(0xff101211) : juce::Colour(0xff8e8e8a);
     // Scale exclusions need to be immediately legible, not indicated
     // only by a tiny grey dash. Preserve ivory/ebony distinction.
     if (key!=0 && !allowed) {
       // The previous black-key lower gradient blended TOWARD a brighter
       // grey: at one third height the contrast was only ~0.009. Both
       // stops now darken monotonically. White keys remain ivory.
-      top=black?juce::Colour(0xff17221b):juce::Colour(0xffbbc1b7);
-      bottom=black?juce::Colour(0xff060d09):juce::Colour(0xff9ea89d);
+      top=black?juce::Colour(0xff1c1f1d):juce::Colour(0xff858680);
+      bottom=black?juce::Colour(0xff080a09):juce::Colour(0xff686b65);
     }
     if (target && button.isEnabled() && allowed) {
       top = top.interpolatedWith(palette.accentBright, .46f);
@@ -338,12 +320,12 @@ public:
     g.fillRoundedRectangle(face, 3 * scale);
     // A gently curved top face with one coherent upper-left light source.
     // Preserve the allowed/blocked contrast, including the ebony keys.
-    juce::ColourGradient keySheen(juce::Colours::white.withAlpha(black?.10f:.24f),
+    juce::ColourGradient keySheen(juce::Colours::white.withAlpha(black?.09f:.055f),
         face.getX()+face.getWidth()*.24f,face.getY(),
         juce::Colours::transparentWhite,face.getRight(),face.getY()+face.getHeight()*.68f,false);
     g.setGradientFill(keySheen);g.fillRoundedRectangle(face,3*scale);
     // A narrow side bevel and material falloff give keys depth at every scale.
-    juce::ColourGradient sideShade(juce::Colours::black.withAlpha(black ? .28f : .09f),
+    juce::ColourGradient sideShade(juce::Colours::black.withAlpha(black ? .28f : .15f),
         face.getX(), face.getY(), juce::Colours::transparentBlack,
         face.getX()+face.getWidth()*.22f, face.getY(), false);
     g.setGradientFill(sideShade);
@@ -360,18 +342,18 @@ public:
       g.setGradientFill(bevel);g.fillRoundedRectangle(face.withLeft(face.getRight()-6*scale),2*scale);
     }
     const auto lip=face.withTop(face.getBottom()-(black?8.f:6.f)*scale);
-    juce::ColourGradient lipShade(black?juce::Colour(0xff18231c):juce::Colour(0xffb5bcb1),
-        lip.getX(),lip.getY(),black?juce::Colour(0xff010503):juce::Colour(0xff717b71),
+    juce::ColourGradient lipShade(black?juce::Colour(0xff18231c):juce::Colour(0xff92938d),
+        lip.getX(),lip.getY(),black?juce::Colour(0xff010503):juce::Colour(0xff575a55),
         lip.getX(),lip.getBottom(),false);
     g.setGradientFill(lipShade);g.fillRoundedRectangle(lip,2*scale);
     g.setColour(juce::Colours::black.withAlpha(black?.50f:.16f));
     g.drawVerticalLine(juce::roundToInt(face.getRight()-1.4f*scale),face.getY()+3*scale,lip.getY());
-    g.setColour(juce::Colours::white.withAlpha(black?.12f:.50f));
+    g.setColour(juce::Colours::white.withAlpha(black?.12f:.19f));
     g.drawLine(face.getX()+2*scale,face.getY()+4*scale,face.getX()+2*scale,lip.getY()-2*scale,juce::jmax(.5f,.65f*scale));
-    g.setColour(juce::Colours::white.withAlpha(black ? .16f : .65f));
+    g.setColour(juce::Colours::white.withAlpha(black ? .13f : .24f));
     g.drawLine(face.getX() + 3 * scale, face.getY() + 2 * scale,
                face.getRight() - 3 * scale, face.getY() + 2 * scale, scale);
-    g.setColour(juce::Colours::black.withAlpha(black ? .6f : .14f));
+    g.setColour(juce::Colours::black.withAlpha(black ? .65f : .32f));
     g.drawRoundedRectangle(face.reduced(.5f * scale), 3 * scale, scale);
     if ((hover || button.hasKeyboardFocus(true)) && button.isEnabled()) {
       g.setColour(palette.accent.withAlpha(.85f));
@@ -380,11 +362,11 @@ public:
     if (key != 0) {
       const float y = face.getBottom() - 30 * scale;
       if(allowed){
-        g.setColour(palette.accent.withAlpha(black?.15f:.09f));
+        g.setColour(palette.accent.withAlpha(black?.23f:.15f));
         g.fillRoundedRectangle(face.getCentreX()-9*scale,y-scale,18*scale,5.2f*scale,2.4f*scale);
       }
-      g.setColour(allowed?(black?palette.accentBright:palette.accentDim):
-          (black?juce::Colour(0xff737f77):juce::Colour(0xff59675d)));
+      g.setColour(allowed?palette.accentBright:
+          (black?juce::Colour(0xff343835):juce::Colour(0xff62645f)));
       g.fillRoundedRectangle(face.getCentreX()-7*scale,y,14*scale,3.2f*scale,1.5f*scale);
     }
   }
@@ -416,13 +398,13 @@ public:
   void drawComboBox(juce::Graphics &g, int w, int h, bool, int, int, int, int,
                     juce::ComboBox &box) override {
     auto b = juce::Rectangle<float>(1, 1, w - 2.0f, h - 2.0f);
-    juce::ColourGradient inset(juce::Colour(0xff070d09),b.getX(),b.getY(),
-        juce::Colour(0xff010302),b.getX(),b.getBottom(),false);
-    inset.addColour(.28,juce::Colour(0xff0b110d));
+    juce::ColourGradient inset(juce::Colour(0xff111311),b.getX(),b.getY(),
+        juce::Colour(0xff171918),b.getX(),b.getBottom(),false);
+    inset.addColour(.28,juce::Colour(0xff232624));
     g.setGradientFill(inset);g.fillRoundedRectangle(b, 5 * scale);
     g.setColour(palette.metalHigh.withAlpha(.10f));
     g.drawRoundedRectangle(b.reduced(scale),4*scale,juce::jmax(.5f,.65f*scale));
-    g.setColour((box.isMouseOver(true)||box.hasKeyboardFocus(true)) ? palette.accent : palette.edge);
+    g.setColour((box.isMouseOver(true)||box.hasKeyboardFocus(true)) ? palette.accent.withAlpha(.75f) : juce::Colour(0xff080a09));
     g.drawRoundedRectangle(b, 5 * scale, juce::jmax(.7f,scale));
     juce::Path p;
     const float x = w - 14 * scale, y = h * .5f;

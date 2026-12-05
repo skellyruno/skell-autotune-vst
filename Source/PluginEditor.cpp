@@ -524,8 +524,10 @@ void HumHouseVocalTuneEditor::paintBackdrop(juce::Graphics &g) {
                    float radius) {
     g.setColour(juce::Colours::black.withAlpha(.12f));
     g.fillRoundedRectangle(bounds.translated(0, 2), radius);
-    juce::ColourGradient satin(fill.brighter(.055f), bounds.getX(), bounds.getY(),
-                               fill.darker(.085f), bounds.getX(), bounds.getBottom(), false);
+    juce::ColourGradient satin(fill.darker(.24f), bounds.getX(), bounds.getY(),
+                               fill.darker(.10f), bounds.getX(), bounds.getBottom(), false);
+    satin.addColour(.09,fill.interpolatedWith(juce::Colours::white,.032f));
+    satin.addColour(.68,fill);
     g.setGradientFill(satin);
     g.fillRoundedRectangle(bounds, radius);
     // Fine bead-blasted satin: deterministic, irregular low-amplitude grain.
@@ -547,14 +549,15 @@ void HumHouseVocalTuneEditor::paintBackdrop(juce::Graphics &g) {
       g.reduceClipRegion(clip);
       g.setTiledImageFill(grain,0,0,.65f);g.fillPath(clip);
     }
-    g.setColour(p.metalHigh.withAlpha(.105f));
-    g.drawLine(bounds.getX() + radius, bounds.getY() + 1.0f,
-               bounds.getRight() - radius, bounds.getY() + 1.0f, .8f);
-    g.setColour(p.edge);
-    g.drawRoundedRectangle(bounds, radius, 1);
+    g.setColour(juce::Colour(0xff050605));
+    g.drawRoundedRectangle(bounds, radius, 1.5f);
+    g.setColour(juce::Colours::white.withAlpha(.08f));
+    g.drawRoundedRectangle(bounds.reduced(1.25f),radius-1.f,.85f);
+    g.setColour(juce::Colours::black.withAlpha(.32f));
+    g.drawLine(bounds.getX()+radius,bounds.getY()+2.f,bounds.getRight()-radius,bounds.getY()+2.f,1.4f);
   };
   // One shared geometry serves all four materials.
-  g.setColour(p.edge);
+  g.setColour(juce::Colour(0xff202220));
   g.drawRoundedRectangle(1, 1, kDesignW - 2, kDesignH - 2, 12, 1);
   for (auto point :
        {juce::Point<float>(13, 13), juce::Point<float>(687, 13),
@@ -598,8 +601,7 @@ void HumHouseVocalTuneEditor::paintBackdrop(juce::Graphics &g) {
     juce::ColourGradient falloff(juce::Colours::transparentBlack,350,175,
         juce::Colours::black.withAlpha(.21f),350,368,false);
     g.setGradientFill(falloff);g.fillPath(inset);
-    g.setColour(p.metalHigh.withAlpha(.065f));
-    g.drawRoundedRectangle(26.f,86.f,648.f,282.f,10.f,.75f);
+    // The shared recessed panel frame owns the edge; no duplicate border.
   }
   text("RETUNE", 36, 138, 160, 20, 15, p.bodyText);
   text("HUMANIZE", 504, 138, 160, 20, 15, p.bodyText);
@@ -651,7 +653,7 @@ void HumHouseVocalTuneEditor::paintBackdrop(juce::Graphics &g) {
     juce::ColourGradient bed(juce::Colour(0xff0b110d),350,410,
         juce::Colours::transparentBlack,443,410,true);
     g.setGradientFill(bed);g.fillRoundedRectangle({252.f,385.f,190.f,49.f},7.f);
-    g.setColour(p.edge);g.drawRoundedRectangle(tank,6.f,1.f);
+    g.setColour(juce::Colour(0xff090b09));g.drawRoundedRectangle(tank,6.f,1.2f);
   }
   text("FORMANT", 253, 399, 69, 22, 12.f, p.bodyText);
   text("A4", 464, 386, 33, 22, 11.f, p.textDim);

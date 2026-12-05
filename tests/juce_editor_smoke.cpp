@@ -44,17 +44,7 @@ static int runSmoke(int argc, char** argv)
     if(opaque<5000||translucent<500)return 72;
     for(int y=0;y<trimmed.getHeight();++y)for(int x=0;x<trimmed.getWidth();++x)
         if(trimmed.getPixelAt(x,y)!=original.getPixelAt(x+23,y+23))return 73;
-    const auto& engraving=skellytune::rackdial::necroEngraving();
-    const auto& lip=skellytune::rackdial::necroEngraving(true);
-    if(!skellytune::rackdial::necromancerArtworkReady()||!engraving.isValid()||!lip.isValid())return 75;
-    unsigned engraved=0;
-    for(int y=0;y<256;++y)for(int x=0;x<256;++x){
-        const auto a=engraving.getPixelAt(x,y).getAlpha();
-        if(a>24)++engraved;
-        if(std::hypot(x+.5f-128.f,y+.5f-128.f)>54.f&&a>0)return 90;
-    }
-    if(engraved<100||engraved>9000)return 91;
-    std::cout<<"PASS owner emblem fidelity and original Skelliere engraved relief: "<<engraved<<" pixels\n";
+    std::cout<<"PASS owner emblem fidelity; clean unengraved dial finish\n";
 #if defined(SKELLYTUNE_HAS_BLENDER_ASSETS)
     if (!skellytune::visual::available()) {
         std::cerr << "FAIL: embedded Blender atlas could not be decoded\n";
@@ -402,10 +392,17 @@ static int runSmoke(int argc, char** argv)
         // legible even at the minimum size and never be lost in the face shading.
         for(auto* dial : {speed,humanize,formant}) {
             const auto saved=dial->getValue();
+            juce::Image firstCentre;
             for(const double position : {0.0,.5,1.0}) {
                 dial->setValue(dial->proportionOfLengthToValue(position),juce::sendNotificationSync);
                 const auto imageDial=dial->createComponentSnapshot(dial->getLocalBounds(),true);
                 if(!imageDial.isValid())return 87;
+                const int d=juce::jmax(2,juce::roundToInt(juce::jmin(imageDial.getWidth(),imageDial.getHeight())*.12f));
+                const auto centre=imageDial.getClippedImage({(imageDial.getWidth()-d)/2,(imageDial.getHeight()-d)/2,d,d});
+                if(firstCentre.isValid()){
+                    for(int y=0;y<d;++y)for(int x=0;x<d;++x)
+                        if(centre.getPixelAt(x,y)!=firstCentre.getPixelAt(x,y)){std::cerr<<"FAIL moving dial centre\n";return 92;}
+                }else firstCentre=centre.createCopy();
                 const auto params=dial->getRotaryParameters();
                 const float a=params.startAngleRadians+float(position)*(params.endAngleRadians-params.startAngleRadians);
                 const float radius=float(juce::jmin(imageDial.getWidth(),imageDial.getHeight()))*.445f;
@@ -478,6 +475,21 @@ static int runSmoke(int argc, char** argv)
         // Compare real component snapshots for allowed and blocked states
         // at every supported size. Restore original state without touching
         // APVTS or the scale selection.
+        // Check the actual initial C Major mask and LEDs for all twelve notes;
+        // excluded sharps must not inherit the allowed-note green indicator.
+        for(int key=0;key<12;++key){
+            auto* button=piano[static_cast<size_t>(key)];
+            const bool expected=key==0||key==2||key==4||key==5||key==7||key==9||key==11;
+            if(button->getToggleState()!=expected){std::cerr<<"FAIL C Major note mask "<<key<<"\n";return 95;}
+            const auto im=button->createComponentSnapshot(button->getLocalBounds(),true);
+            const int ledX=im.getWidth()/2,ledY=im.getHeight()-juce::roundToInt(29.f*layoutScale);
+            bool lit=false;
+            for(int y=juce::jmax(0,ledY-3);y<juce::jmin(im.getHeight(),ledY+4);++y)
+                for(int x=juce::jmax(0,ledX-3);x<juce::jmin(im.getWidth(),ledX+4);++x){
+                    auto c=im.getPixelAt(x,y);lit|=c.getGreen()>130&&c.getGreen()>c.getRed()+45&&c.getGreen()>c.getBlue()+45;}
+            if(lit!=expected){std::cerr<<"FAIL C Major actual LED "<<key<<"\n";return 96;}
+        }
+        std::cout<<"PASS all 12 C Major LEDs: 7 on, 5 off ("<<scene.name<<")\n";
         for(int key : {0,1}) {
             auto* button=piano[static_cast<size_t>(key)];
             const bool saved=button->getToggleState();
@@ -492,6 +504,15 @@ static int runSmoke(int argc, char** argv)
             };
             const auto on=sample(allowed),off=sample(blocked);
             std::cout << "Piano contrast " << scene.name << " key " << key << " allowed=" << on << " blocked=" << off << "\n";
+            const int ledX=allowed.getWidth()/2;
+            const int ledY=allowed.getHeight()-juce::roundToInt(29.f*layoutScale);
+            const auto greenLed=[](juce::Colour c){return c.getGreen()>130&&c.getGreen()>c.getRed()+45&&c.getGreen()>c.getBlue()+45;};
+            bool onLed=false,offLed=false;
+            for(int y=juce::jmax(0,ledY-3);y<juce::jmin(allowed.getHeight(),ledY+4);++y)
+                for(int x=juce::jmax(0,ledX-3);x<juce::jmin(allowed.getWidth(),ledX+4);++x){
+                    onLed|=greenLed(allowed.getPixelAt(x,y));offLed|=greenLed(blocked.getPixelAt(x,y));}
+            if(!onLed||offLed){std::cerr<<"FAIL piano LED gating "<<scene.name<<" key "<<key<<"\n";return 93;}
+            if(!key&&on>.75f){std::cerr<<"FAIL muted silver key brightness\n";return 94;}
             if(on<=off+.015f) {
                 std::cerr << "FAIL piano contrast " << scene.name << " key " << key << "\n";
                 return 59;
@@ -579,8 +600,8 @@ static int runSmoke(int argc, char** argv)
             ++count;
         }
     }
-    if(count<40000||lum/count<.09||lum/count>.24||maximum>85)return 86;
-    std::cout<<"PASS ceramic face mean luminance "<<lum/count<<" across "<<count<<" opaque pixels\n";
+    if(count<40000||lum/count<.11||lum/count>.32||maximum>115)return 86;
+    std::cout<<"PASS radial-brushed cap mean luminance "<<lum/count<<" across "<<count<<" opaque pixels\n";
     const auto dialWarm=speed->createComponentSnapshot(speed->getLocalBounds(),true);
     const auto builds=dialLook->dialCacheBuilds();
     const auto dialRepeat=speed->createComponentSnapshot(speed->getLocalBounds(),true);
@@ -596,7 +617,7 @@ static int runSmoke(int argc, char** argv)
       if(dialWarm.getPixelAt(x,y)!=dialMoved.getPixelAt(x,y))++changed;
     if(changed<30)return 85;
     speed->setValue(oldValue,juce::sendNotificationSync);
-    std::cout<<"PASS ceramic dial value motion, "<<changed<<" changed pixels without rebuilding face\n";
+    std::cout<<"PASS clean dial value motion, "<<changed<<" changed pixels without rebuilding face\n";
     const auto runeArea=juce::Rectangle<int>(31,387,218,46);
     const auto firstRunes=active.getClippedImage(runeArea);
     skeleton->phase=9.4;
