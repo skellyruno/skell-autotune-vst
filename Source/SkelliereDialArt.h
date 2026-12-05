@@ -60,7 +60,7 @@ inline const juce::Image& necroEngraving(bool highlight=false){
             const float a0=src.getPixelAt(ix,iy).getFloatAlpha()*(1.f-fx)+src.getPixelAt(ix+1,iy).getFloatAlpha()*fx;
             const float a1=src.getPixelAt(ix,iy+1).getFloatAlpha()*(1.f-fx)+src.getPixelAt(ix+1,iy+1).getFloatAlpha()*fx;
             const float mark=metal::engravingWeight(engravedRadius,a0*(1.f-fy)+a1*fy);
-            pixels.setPixelColour(x,y,Colour(0xff19201d).interpolatedWith(Colour(0xff080a09),mark).withAlpha(mark*.78f));
+            pixels.setPixelColour(x,y,Colour(0xff252b28).interpolatedWith(Colour(0xff080b09),mark).withAlpha(mark*.86f));
         }
         return im;
     }();
@@ -71,7 +71,7 @@ inline const juce::Image& necroEngraving(bool highlight=false){
             juce::Image::BitmapData pixels(im,juce::Image::BitmapData::readWrite);
             for(int y=0;y<im.getHeight();++y)for(int x=0;x<im.getWidth();++x){
                 const float a=pixels.getPixelColour(x,y).getFloatAlpha();
-                pixels.setPixelColour(x,y,Colour(0xffbdc9c5).withAlpha(a*.45f));
+                pixels.setPixelColour(x,y,Colour(0xffb4c1ba).withAlpha(a*.38f));
             }
             return im;
         }();

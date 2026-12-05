@@ -324,13 +324,13 @@ static int runSmoke(int argc, char** argv)
             std::cerr << "FAIL compact popup/readout metrics " << scene.name << "\n";return 65;
         }
         if (std::abs(skeleton->getWidth() - juce::roundToInt(256 * layoutScale)) > 1
-            || std::abs(formant->getWidth() - juce::roundToInt(40 * layoutScale)) > 1
+            || std::abs(formant->getWidth() - juce::roundToInt(52 * layoutScale)) > 1
             || std::abs(formant->getBounds().getCentreX() - scene.width / 2) > 1
             || formant->getY() < skeleton->getBottom()
-            || formant->getY() < juce::roundToInt(386 * layoutScale)
-            || formant->getBottom() > juce::roundToInt(434 * layoutScale)
-            || !juce::Rectangle<int>(juce::roundToInt(24*layoutScale), juce::roundToInt(386*layoutScale),
-                   juce::roundToInt(652*layoutScale), juce::roundToInt(48*layoutScale)).contains(formantNumber->getBounds())
+            || formant->getY() < juce::roundToInt(382 * layoutScale)
+            || formant->getBottom() > juce::roundToInt(438 * layoutScale)
+            || !juce::Rectangle<int>(juce::roundToInt(24*layoutScale), juce::roundToInt(382*layoutScale),
+                   juce::roundToInt(652*layoutScale), juce::roundToInt(56*layoutScale)).contains(formantNumber->getBounds())
             || formant->getBounds().intersects(humanize->getBounds())
             || humanize->getY() != speed->getY()
             || humanizeNumber->getY() != speedNumber->getY()
@@ -451,8 +451,8 @@ static int runSmoke(int argc, char** argv)
             return juce::Rectangle<int>(juce::roundToInt(x*layoutScale),juce::roundToInt(y*layoutScale),
                 juce::roundToInt(w*layoutScale),juce::roundToInt(h*layoutScale));
         };
-        targets.emplace_back("rune_chamber_left",*editor,scaled(31,390,235,40));
-        targets.emplace_back("rune_chamber_right",*editor,scaled(444,410,185,20));
+        targets.emplace_back("rune_chamber_left",*editor,scaled(31,387,218,46));
+        targets.emplace_back("rune_chamber_right",*editor,scaled(444,411,185,21));
         std::vector<quick4::LayoutPair> pairs{
             {"emblem","range"},{"range","root"},{"root","scale"},{"scale","settings"},{"settings","power"},
             {"retune","orb"},{"humanize","orb"},{"retune","retune_value"},{"humanize","humanize_value"},
@@ -597,7 +597,7 @@ static int runSmoke(int argc, char** argv)
     if(changed<30)return 85;
     speed->setValue(oldValue,juce::sendNotificationSync);
     std::cout<<"PASS ceramic dial value motion, "<<changed<<" changed pixels without rebuilding face\n";
-    const auto runeArea=juce::Rectangle<int>(31,390,235,40);
+    const auto runeArea=juce::Rectangle<int>(31,387,218,46);
     const auto firstRunes=active.getClippedImage(runeArea);
     skeleton->phase=9.4;
     const auto nextFrame=editor->createComponentSnapshot(editor->getLocalBounds(),true);

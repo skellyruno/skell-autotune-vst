@@ -470,7 +470,7 @@ void HumHouseVocalTuneEditor::timerCallback() {
       now - lastOrbRepaint >= (orb.activity > 0.015f ? 30.0 : 65.0))) {
     lastOrbRepaint = now;
     orb.repaint();
-    repaint(juce::Rectangle<float>(24, 386, 652, 48)
+    repaint(juce::Rectangle<float>(24, 382, 652, 56)
                 .transformedBy(juce::AffineTransform::scale(scaleFactor()))
                 .getSmallestIntegerContainer());
   }
@@ -528,19 +528,24 @@ void HumHouseVocalTuneEditor::paintBackdrop(juce::Graphics &g) {
                                fill.darker(.085f), bounds.getX(), bounds.getBottom(), false);
     g.setGradientFill(satin);
     g.fillRoundedRectangle(bounds, radius);
-    // Contain micro-brushing within the panel, never over black chassis.
-    {
+    // Fine bead-blasted satin: deterministic, irregular low-amplitude grain.
+    // Cached in the backdrop at display resolution, no periodic stripes.
+    if(bounds.getHeight()>200.f){
+      static const auto grain=[] {
+        juce::Image im(juce::Image::ARGB,256,128,true);
+        juce::Image::BitmapData pixels(im,juce::Image::BitmapData::writeOnly);
+        std::uint32_t seed=0x82be491du;
+        for(int y=0;y<128;++y)for(int x=0;x<256;++x){
+          seed^=seed<<13;seed^=seed>>17;seed^=seed<<5;
+          const auto a=static_cast<juce::uint8>((seed>>24)%8);
+          pixels.setPixelColour(x,y,(seed&1?juce::Colours::white:juce::Colours::black).withAlpha(a));
+        }
+        return im;
+      }();
       juce::Graphics::ScopedSaveState clippedPanel(g);
-      g.reduceClipRegion(bounds.toNearestInt());
-      // Fine, irregular brushed-metal tooling rather than broad grid lines.
-      // Cached once in the backdrop, never on the audio thread.
-      for (int y = juce::roundToInt(bounds.getY() + 5.0f);
-           y < juce::roundToInt(bounds.getBottom() - 3.0f); y += 3) {
-        const float shade = .009f + .009f * ((y % 7) / 6.0f);
-        g.setColour(p.metalHigh.withAlpha(shade));
-        g.drawHorizontalLine(y, bounds.getX() + radius,
-                             bounds.getRight() - radius);
-      }
+      juce::Path clip;clip.addRoundedRectangle(bounds.reduced(1.f),radius-1.f);
+      g.reduceClipRegion(clip);
+      g.setTiledImageFill(grain,0,0,.65f);g.fillPath(clip);
     }
     g.setColour(p.metalHigh.withAlpha(.105f));
     g.drawLine(bounds.getX() + radius, bounds.getY() + 1.0f,
@@ -587,8 +592,8 @@ void HumHouseVocalTuneEditor::paintBackdrop(juce::Graphics &g) {
     juce::Graphics::ScopedSaveState surfaceState(g);
     juce::Path inset;inset.addRoundedRectangle(26.f,86.f,648.f,282.f,10.f);
     g.reduceClipRegion(inset);
-    juce::ColourGradient broadLight(p.metalHigh.withAlpha(.042f),350,102,
-        p.metalHigh.withAlpha(0.f),350,365,true);
+    juce::ColourGradient broadLight(p.metalHigh.withAlpha(.035f),190,100,
+        p.metalHigh.withAlpha(0.f),620,365,true);
     g.setGradientFill(broadLight);g.fillPath(inset);
     juce::ColourGradient falloff(juce::Colours::transparentBlack,350,175,
         juce::Colours::black.withAlpha(.21f),350,368,false);
@@ -607,14 +612,14 @@ void HumHouseVocalTuneEditor::paintBackdrop(juce::Graphics &g) {
   // badges. Controls remain readable above the floating rune school.
   {
     juce::Graphics::ScopedSaveState chamber(g);
-    const juce::Rectangle<float> tank(24,386,652,48);
+    const juce::Rectangle<float> tank(24,382,652,56);
     juce::Path wall;wall.addRoundedRectangle(tank,6.f);
     g.setColour(juce::Colour(0xff010402));g.fillPath(wall);
     g.reduceClipRegion(wall);
     // Dark rear wall with curved thickness, pale glass shoulder and
     // green caustic on the floor. Only the cached backdrop draws these.
-    juce::ColourGradient volume(juce::Colour(0xff182a1a),350,388,
-        juce::Colour(0xff010503),350,434,false);
+    juce::ColourGradient volume(juce::Colour(0xff182a1a),350,384,
+        juce::Colour(0xff010503),350,438,false);
     volume.addColour(.35,juce::Colour(0xff020906));
     volume.addColour(.77,juce::Colour(0xff07150b));
     g.setGradientFill(volume);g.fillPath(wall);
@@ -636,15 +641,20 @@ void HumHouseVocalTuneEditor::paintBackdrop(juce::Graphics &g) {
         g.drawEllipse(x,y,d,d,.55f);
       }
     }
-    juce::ColourGradient glassLip(juce::Colour(0xffc8e5cd).withAlpha(.25f),350,387,
-        juce::Colours::transparentBlack,350,398,false);
+    juce::ColourGradient glassLip(juce::Colour(0xffc8e5cd).withAlpha(.25f),350,383,
+        juce::Colours::transparentBlack,350,395,false);
     g.setGradientFill(glassLip);g.fillRoundedRectangle(tank.reduced(1.f),5.f);
     g.setColour(p.metalHigh.withAlpha(.20f));
     g.drawRoundedRectangle(tank.reduced(1.7f),4.5f,.8f);
+    // A shallow dark control bed connects the Formant knob to its readout;
+    // feather into the glass instead of adding another decorative ring.
+    juce::ColourGradient bed(juce::Colour(0xff0b110d),350,410,
+        juce::Colours::transparentBlack,443,410,true);
+    g.setGradientFill(bed);g.fillRoundedRectangle({252.f,385.f,190.f,49.f},7.f);
     g.setColour(p.edge);g.drawRoundedRectangle(tank,6.f,1.f);
   }
-  text("FORMANT", 266, 400, 61, 20, 10.5f, p.bodyText);
-  text("A4", 465, 388, 31, 20, 10, p.textDim);
+  text("FORMANT", 253, 399, 69, 22, 12.f, p.bodyText);
+  text("A4", 464, 386, 33, 22, 11.f, p.textDim);
   // The piano itself is the note selector; no redundant heading or wasted row.
   panel({24, 446, 652, 168}, p.bgDark, 8);
 }
@@ -665,7 +675,7 @@ void HumHouseVocalTuneEditor::paint(juce::Graphics &g) {
   const auto physical=[scale](skellytune::runes::Region r){
     return juce::Rectangle<float>(r.x*scale,r.y*scale,r.w*scale,r.h*scale).getSmallestIntegerContainer();
   };
-  if(!g.getClipBounds().intersects(physical({24,386,652,48})))return;
+  if(!g.getClipBounds().intersects(physical({24,382,652,56})))return;
   if(runeRasterWidth!=getWidth())rebuildRuneSprites();
   // Cached, individually rotated glyphs at this editor size. Render
   // only small sprite blits, with independent drift and apparent depth.
@@ -734,7 +744,7 @@ void HumHouseVocalTuneEditor::paintOverChildren(juce::Graphics &g) {
     g.fillAll();
     g.setColour(juce::Colour(0xff778079));
     g.setFont(juce::Font(juce::FontOptions(12.0f)));
-    g.drawText("POWER OFF", 24, 386, 652, 48, juce::Justification::centred);
+    g.drawText("POWER OFF", 24, 382, 652, 56, juce::Justification::centred);
   }
 }
 
@@ -753,14 +763,14 @@ void HumHouseVocalTuneEditor::resized() {
   humanizeKnob.setBounds(rect(516, 162, 137, 137));
   retuneValue.setBounds(rect(40, 300, 152, 26));
   humanizeValue.setBounds(rect(508, 300, 152, 26));
-  formantKnob.setBounds(rect(330, 390, 40, 40));
-  formantValue.setBounds(rect(379, 400, 60, 20));
+  formantKnob.setBounds(rect(324, 384, 52, 52));
+  formantValue.setBounds(rect(379, 398, 60, 24));
   orb.setBounds(rect(222, 102, 256, 256));
   rootNoteBox.setBounds(rect(382, 26, 62, 30));
   scaleBox.setBounds(rect(450, 26, 154, 30));
-  referenceFreqKnob.setBounds(rect(510, 388, 118, 22));
-  referenceUp.setBounds(rect(642, 388, 18, 18));   // square +
-  referenceDown.setBounds(rect(642, 410, 18, 18)); // square -
+  referenceFreqKnob.setBounds(rect(510, 385, 118, 24));
+  referenceUp.setBounds(rect(642, 385, 18, 18));   // square +
+  referenceDown.setBounds(rect(642, 409, 18, 18)); // square -
   referenceFreqLabel.setVisible(false);
   rootNoteLabel.setVisible(false);
   appearanceButton.setBounds(rect(30, 22, 36, 38));

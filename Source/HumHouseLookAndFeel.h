@@ -151,16 +151,16 @@ public:
     const auto& engraving=skellytune::rackdial::necroEngraving();
     const auto& lip=skellytune::rackdial::necroEngraving(true);
     if(engraving.isValid()&&lip.isValid()){
-      const float er=r*(small?.90f:1.0f);
+      const float er=r*(small?.80f:.94f);
       const juce::Rectangle<float> rect(cx-er,cy-er,2*er,2*er);
       const auto rotation=juce::AffineTransform::rotation(angle-(start+end)*.5f,cx,cy);
       {juce::Graphics::ScopedSaveState relief(g);
-        g.setOpacity(slider.isEnabled()?(small?.62f:.86f):.36f);
-        g.addTransform(rotation.translated(juce::jmax(.40f,r*.010f),juce::jmax(.48f,r*.018f)));
+        g.setOpacity(slider.isEnabled()?(small?.50f:.86f):.36f);
+        g.addTransform(rotation.translated(juce::jmax(.30f,r*.008f),juce::jmax(.40f,r*.014f)));
         g.drawImage(lip,rect);
       }
       {juce::Graphics::ScopedSaveState relief(g);
-        g.setOpacity(slider.isEnabled()?(small?.86f:1.f):.50f);
+        g.setOpacity(slider.isEnabled()?(small?.76f:1.f):.50f);
         g.addTransform(rotation);
         g.drawImage(engraving,rect);
       }
@@ -171,8 +171,8 @@ public:
       g.setColour(ink);g.strokePath(p,juce::PathStrokeType(width,juce::PathStrokeType::curved,juce::PathStrokeType::rounded));
     };
     // Keep the original continuous travel, subordinate to the pointer.
-    ring(start,end,juce::Colour(small?0xff424b45:0xff28332d),juce::jmax(.70f,r*.016f));
-    ring(juce::jmin(origin,angle),juce::jmax(origin,angle),active.withAlpha(small?.76f:.78f),juce::jmax(.75f,r*.023f));
+    ring(start,end,juce::Colour(small?0xff3b4940:0xff26332d),juce::jmax(.70f,r*.015f));
+    ring(juce::jmin(origin,angle),juce::jmax(origin,angle),active.withAlpha(small?.82f:.78f),juce::jmax(.85f,r*.022f));
     const float sn=std::sin(angle),cs=-std::cos(angle);
     const auto index=[&](juce::Colour ink,float width){
       juce::Path p;p.startNewSubPath(cx+sn*r*(small?.37f:.45f),cy+cs*r*(small?.37f:.45f));
@@ -181,7 +181,7 @@ public:
     };
     index(juce::Colour(0xff080d09),juce::jmax(2.2f,r*.075f));
     index(active,juce::jmax(1.35f,r*.036f));
-    index(active.interpolatedWith(juce::Colours::white,.30f).withAlpha(.66f),juce::jmax(.50f,r*.012f));
+    index(active.interpolatedWith(juce::Colours::white,.22f).withAlpha(.62f),juce::jmax(.50f,r*.012f));
     if(slider.isMouseOverOrDragging()||slider.hasKeyboardFocus(true))
       ring(start,end,active.withAlpha(.45f),juce::jmax(.65f,r*.015f));
   }
@@ -336,16 +336,38 @@ public:
                                            bottom, face.getX(),
                                            face.getBottom(), false));
     g.fillRoundedRectangle(face, 3 * scale);
+    // A gently curved top face with one coherent upper-left light source.
+    // Preserve the allowed/blocked contrast, including the ebony keys.
+    juce::ColourGradient keySheen(juce::Colours::white.withAlpha(black?.10f:.24f),
+        face.getX()+face.getWidth()*.24f,face.getY(),
+        juce::Colours::transparentWhite,face.getRight(),face.getY()+face.getHeight()*.68f,false);
+    g.setGradientFill(keySheen);g.fillRoundedRectangle(face,3*scale);
     // A narrow side bevel and material falloff give keys depth at every scale.
     juce::ColourGradient sideShade(juce::Colours::black.withAlpha(black ? .28f : .09f),
         face.getX(), face.getY(), juce::Colours::transparentBlack,
         face.getX()+face.getWidth()*.22f, face.getY(), false);
     g.setGradientFill(sideShade);
     g.fillRoundedRectangle(face, 3 * scale);
-    // A narrow lower lip and recessed edges give each key physical depth.
-    g.setColour(black ? juce::Colour(0xff020704) : juce::Colour(0xffa4aea2));
-    g.fillRoundedRectangle(
-        face.withTop(face.getBottom() - (black ? 7 : 5) * scale), 2 * scale);
+    // Separate the curved playing surface from the lower vertical key lip.
+    // Ebony keys have an inset crown and a raised front lip; ivory has
+    // a shallow bevel, not a second outline around every key.
+    if(black){
+      const auto crown=face.reduced(2.2f*scale,1.4f*scale).withTrimmedBottom(7.5f*scale);
+      g.setColour(juce::Colours::white.withAlpha(.08f));
+      g.drawRoundedRectangle(crown,2.1f*scale,juce::jmax(.5f,.65f*scale));
+      juce::ColourGradient bevel(juce::Colours::transparentBlack,face.getRight()-6*scale,face.getY(),
+          juce::Colours::black.withAlpha(.40f),face.getRight(),face.getY(),false);
+      g.setGradientFill(bevel);g.fillRoundedRectangle(face.withLeft(face.getRight()-6*scale),2*scale);
+    }
+    const auto lip=face.withTop(face.getBottom()-(black?8.f:6.f)*scale);
+    juce::ColourGradient lipShade(black?juce::Colour(0xff18231c):juce::Colour(0xffb5bcb1),
+        lip.getX(),lip.getY(),black?juce::Colour(0xff010503):juce::Colour(0xff717b71),
+        lip.getX(),lip.getBottom(),false);
+    g.setGradientFill(lipShade);g.fillRoundedRectangle(lip,2*scale);
+    g.setColour(juce::Colours::black.withAlpha(black?.50f:.16f));
+    g.drawVerticalLine(juce::roundToInt(face.getRight()-1.4f*scale),face.getY()+3*scale,lip.getY());
+    g.setColour(juce::Colours::white.withAlpha(black?.12f:.50f));
+    g.drawLine(face.getX()+2*scale,face.getY()+4*scale,face.getX()+2*scale,lip.getY()-2*scale,juce::jmax(.5f,.65f*scale));
     g.setColour(juce::Colours::white.withAlpha(black ? .16f : .65f));
     g.drawLine(face.getX() + 3 * scale, face.getY() + 2 * scale,
                face.getRight() - 3 * scale, face.getY() + 2 * scale, scale);
@@ -357,11 +379,13 @@ public:
     }
     if (key != 0) {
       const float y = face.getBottom() - 30 * scale;
-      g.setColour(allowed ? (black ? palette.accentBright : palette.accentDim)
-                          : (black ? juce::Colour(0xff737f77)
-                                   : juce::Colour(0xff59675d)));
-      g.fillRoundedRectangle(face.getCentreX() - 7 * scale, y, 14 * scale,
-                             3.2f * scale, 1.5f * scale);
+      if(allowed){
+        g.setColour(palette.accent.withAlpha(black?.15f:.09f));
+        g.fillRoundedRectangle(face.getCentreX()-9*scale,y-scale,18*scale,5.2f*scale,2.4f*scale);
+      }
+      g.setColour(allowed?(black?palette.accentBright:palette.accentDim):
+          (black?juce::Colour(0xff737f77):juce::Colour(0xff59675d)));
+      g.fillRoundedRectangle(face.getCentreX()-7*scale,y,14*scale,3.2f*scale,1.5f*scale);
     }
   }
   void drawButtonText(juce::Graphics &g, juce::TextButton &button, bool,
@@ -392,10 +416,14 @@ public:
   void drawComboBox(juce::Graphics &g, int w, int h, bool, int, int, int, int,
                     juce::ComboBox &box) override {
     auto b = juce::Rectangle<float>(1, 1, w - 2.0f, h - 2.0f);
-    g.setColour(palette.bgDark);
-    g.fillRoundedRectangle(b, 6 * scale);
+    juce::ColourGradient inset(juce::Colour(0xff070d09),b.getX(),b.getY(),
+        juce::Colour(0xff010302),b.getX(),b.getBottom(),false);
+    inset.addColour(.28,juce::Colour(0xff0b110d));
+    g.setGradientFill(inset);g.fillRoundedRectangle(b, 5 * scale);
+    g.setColour(palette.metalHigh.withAlpha(.10f));
+    g.drawRoundedRectangle(b.reduced(scale),4*scale,juce::jmax(.5f,.65f*scale));
     g.setColour((box.isMouseOver(true)||box.hasKeyboardFocus(true)) ? palette.accent : palette.edge);
-    g.drawRoundedRectangle(b, 6 * scale, 1 * scale);
+    g.drawRoundedRectangle(b, 5 * scale, juce::jmax(.7f,scale));
     juce::Path p;
     const float x = w - 14 * scale, y = h * .5f;
     p.startNewSubPath(x-3.5f*scale,y-1.5f*scale);
@@ -485,9 +513,9 @@ public:
     if (auto* box=dynamic_cast<juce::ComboBox*>(label.getParentComponent()))
       return getComboBoxFont(*box);
     if (static_cast<bool>(label.getProperties().getWithDefault("compactReadout",false)))
-      return juce::Font(juce::FontOptions(juce::jmax(9.5f,12*scale)).withStyle("Bold"));
+      return juce::Font(juce::FontOptions(juce::jmax(10.f,13*scale)).withStyle("Bold"));
     if (static_cast<bool>(label.getProperties().getWithDefault("majorReadout", false)))
-      return juce::Font(juce::FontOptions(21 * scale).withStyle("Bold"));
+      return juce::Font(juce::FontOptions(juce::jmax(12.f,22 * scale)).withStyle("Bold"));
     return juce::Font(juce::FontOptions(
         dynamic_cast<juce::Slider *>(label.getParentComponent()) ? 13 * scale
                                                                  : 12 * scale));

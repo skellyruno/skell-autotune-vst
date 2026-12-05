@@ -8,7 +8,7 @@ constexpr int count=108;
 constexpr int leftCount=64;
 constexpr float pi=3.14159265358979323846f;
 struct Region {float x,y,w,h;};
-constexpr Region left{31,390,235,40},right{444,410,185,20};
+constexpr Region left{31,387,218,46},right{444,411,185,21};
 struct Particle {float x,y,diameter,phase,tilt,depth;int glyph,bank,speed;};
 struct Sample {float x,y,opacity;};
 inline float random(std::uint32_t& s) noexcept {s^=s<<13;s^=s>>17;s^=s<<5;return float(s&0xffffffu)/16777216.f;}
