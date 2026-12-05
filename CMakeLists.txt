@@ -39,6 +39,21 @@ endif()
 option(SKELLYTUNE_DSP_TESTS_ONLY "Build offline DSP regression executables without JUCE" OFF)
 option(SKELLYTUNE_ENABLE_SANITIZERS "Enable AddressSanitizer and UBSan for DSP-only tests" OFF)
 
+option(SKELLYTUNE_META25_TESTS_ONLY "Test the active MetaTune 2.5 integration without JUCE" OFF)
+if(SKELLYTUNE_META25_TESTS_ONLY OR NOT SKELLYTUNE_DSP_TESTS_ONLY)
+    include(cmake/SkellyMeta25.cmake)
+endif()
+if(SKELLYTUNE_META25_TESTS_ONLY)
+    enable_testing()
+    add_executable(meta25_integration_regression tests/meta25_integration_regression.cpp)
+    target_link_libraries(meta25_integration_regression PRIVATE skellytune_meta25)
+    add_test(NAME meta25_integration_regression COMMAND meta25_integration_regression)
+    add_executable(causal_formant_regression "${skellymeta25playground_SOURCE_DIR}/tests/playground_causal_formant_test.cpp")
+    target_link_libraries(causal_formant_regression PRIVATE skellytune_meta25)
+    add_test(NAME causal_formant_regression COMMAND causal_formant_regression)
+    return()
+endif()
+
 if(SKELLYTUNE_DSP_TESTS_ONLY)
     if(SKELLYTUNE_ENABLE_SANITIZERS)
         if(MSVC OR NOT CMAKE_CXX_COMPILER_ID MATCHES "GNU|Clang")
@@ -80,11 +95,13 @@ if(SKELLYTUNE_DSP_TESTS_ONLY)
         v39_steady_phase_precision_regression
         stereo_phase_mark_link_regression
         overlap_gain_regression
+        live_model_startup_regression
         live_unity_phase_regression
         live_cycle_clock_regression
         live_spectral_stereo_regression
         harmonic_evidence_regression
         cycle_formant_energy_regression
+        formant_direction_regression
         source_epoch_regression
         mode_rate_matrix_regression
         spectral_evaluator_regression
@@ -109,6 +126,10 @@ if(SKELLYTUNE_DSP_TESTS_ONLY)
         enable_history_regression
         frequency_slew_regression
         detector_difference_regression
+        skeleton_motion_regression
+        body_articulation_regression
+        orb_optics_regression
+        visual_chamber_regression
     )
 
     if(SKELLYTUNE_EXPERIMENTAL_EPOCH_REFINEMENT)
@@ -165,6 +186,16 @@ if(SKELLYTUNE_DSP_TESTS_ONLY)
             target_compile_options(${test_name} PRIVATE /UNDEBUG)
         else()
             target_compile_options(${test_name} PRIVATE -UNDEBUG)
+        endif()
+        # The detector SIMD oracle intentionally compares separate multiply/add
+        # rounding. Prevent compiler FMA contraction in the scalar reference only.
+        if(test_name STREQUAL "detector_difference_regression"
+           OR test_name STREQUAL "cancellation_diagnostic_regression")
+            if(MSVC)
+                target_compile_options(${test_name} PRIVATE /fp:strict)
+            elseif(CMAKE_CXX_COMPILER_ID MATCHES "GNU|Clang")
+                target_compile_options(${test_name} PRIVATE -ffp-contract=off)
+            endif()
         endif()
         if(SKELLYTUNE_ENABLE_SANITIZERS)
             target_compile_options(${test_name} PRIVATE
@@ -281,6 +312,52 @@ target_compile_definitions(HumHouseVocalTune
         JUCE_DISPLAY_SPLASH_SCREEN=0
 )
 
+# Reuse the exact approved Skelliere release-candidate cap. Pin the source;
+# disconnected builds can point FETCHCONTENT_SOURCE_DIR_SKELLIEREDIALART
+# at an existing checkout. Only the PNG is embedded, never the rack plugin.
+FetchContent_Declare(SkelliereDialArt
+    GIT_REPOSITORY https://github.com/skellyruno/skelliere-rack.git
+    GIT_TAG 11270be7ed2a0ad5852087fad4f6c5f1ddc1a107
+    SOURCE_SUBDIR _asset_only)
+FetchContent_MakeAvailable(SkelliereDialArt)
+juce_add_binary_data(SkellyTuneRunes HEADER_NAME SkellyTuneRunes.h
+    NAMESPACE SkellyTuneRunes SOURCES Assets/rune_atlas.png Assets/skell_emblem.png
+    "${skellieredialart_SOURCE_DIR}/assets/knob_cap_big.png")
+target_link_libraries(HumHouseVocalTune PUBLIC SkellyTuneRunes)
+
+# Blender is an offline authoring dependency, never a runtime dependency.
+option(SKELLYTUNE_REQUIRE_BLENDER_ASSETS "Require validated baked 3D artwork" OFF)
+if(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/Assets/Blender/atlas.png")
+    juce_add_binary_data(SkellyTuneBlenderAssets HEADER_NAME SkellyTuneBlenderAssets.h
+        NAMESPACE SkellyTuneBlenderAssets SOURCES Assets/Blender/atlas.png)
+    target_link_libraries(HumHouseVocalTune PUBLIC SkellyTuneBlenderAssets)
+    target_compile_definitions(HumHouseVocalTune PUBLIC SKELLYTUNE_HAS_BLENDER_ASSETS=1)
+elseif(SKELLYTUNE_REQUIRE_BLENDER_ASSETS)
+    message(FATAL_ERROR "Required Blender atlas missing: run scripts/bake_skellytune.py and scripts/assemble_skellytune_atlas.py")
+else()
+    message(STATUS "Using existing vector artwork: offline Blender atlas not present")
+endif()
+
+# Optional real 3D character path for draft engineering captures.
+option(SKELLYTUNE_ENABLE_3D_RIG "Compile experimental CPU 3D armature renderer" OFF)
+if(SKELLYTUNE_ENABLE_3D_RIG)
+    set(SKELLYTUNE_RIG_ASSETS Assets/Blender/rig_00.sk3d Assets/Blender/rig_04.sk3d Assets/Blender/rig_08.sk3d)
+    foreach(asset IN LISTS SKELLYTUNE_RIG_ASSETS)
+        if(NOT EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/${asset}")
+            message(FATAL_ERROR "Missing experimental 3D asset: ${asset}; run scripts/rig3d_bake.py")
+        endif()
+    endforeach()
+    juce_add_binary_data(SkellyTuneRig3DAssets HEADER_NAME SkellyTuneRig3DAssets.h
+        NAMESPACE SkellyTuneRig3DAssets SOURCES ${SKELLYTUNE_RIG_ASSETS})
+    target_link_libraries(HumHouseVocalTune PUBLIC SkellyTuneRig3DAssets)
+    target_compile_definitions(HumHouseVocalTune PUBLIC SKELLYTUNE_HAS_3D_RIG=1)
+endif()
+
+option(SKELLYTUNE_LOCAL_QUICK4 "Low-memory Linux editor QA build; never use for shipping" OFF)
+if(SKELLYTUNE_LOCAL_QUICK4 AND NOT (UNIX AND NOT APPLE))
+    message(FATAL_ERROR "Local Quick4 mode is Linux-only")
+endif()
+
 target_link_libraries(HumHouseVocalTune
     PRIVATE
         juce::juce_audio_utils
@@ -288,10 +365,15 @@ target_link_libraries(HumHouseVocalTune
         SkellCore::UI
     PUBLIC
         skellytune_dsp_configuration
-        juce::juce_recommended_config_flags
-        juce::juce_recommended_lto_flags
+        skellytune_meta25
         juce::juce_recommended_warning_flags
 )
+if(SKELLYTUNE_LOCAL_QUICK4)
+    target_compile_options(HumHouseVocalTune PUBLIC -O1)
+else()
+    target_link_libraries(HumHouseVocalTune PUBLIC
+        juce::juce_recommended_config_flags juce::juce_recommended_lto_flags)
+endif()
 
 if(MINGW AND SKELLYTUNE_MINGW_COMPAT)
     include(cmake/SkellyTuneMinGW.cmake)
@@ -299,6 +381,31 @@ if(MINGW AND SKELLYTUNE_MINGW_COMPAT)
     skellytune_configure_mingw_target(HumHouseVocalTune_Standalone)
     skellytune_configure_mingw_target(HumHouseVocalTune_VST3)
     skellytune_configure_mingw_target(juce_vst3_helper)
+endif()
+
+if(WIN32 OR (UNIX AND NOT APPLE))
+    # Capture actual rendered JUCE editor states and exercise the inverted
+    # retune GUI mapping. Never use fabricated mockup screenshots as QA.
+    add_executable(skellytune_editor_smoke EXCLUDE_FROM_ALL tests/juce_editor_smoke.cpp)
+    # Standalone smoke target compiles PluginProcessor.h directly, unlike
+    # the common plugin target that already owns JUCE's generated umbrella.
+    # This path is generated by juce_generate_juce_header(HumHouseVocalTune).
+    target_include_directories(skellytune_editor_smoke PRIVATE
+        Source
+        "${CMAKE_CURRENT_BINARY_DIR}/HumHouseVocalTune_artefacts/JuceLibraryCode")
+    target_link_libraries(skellytune_editor_smoke PRIVATE
+        HumHouseVocalTune juce::juce_audio_utils juce::juce_dsp
+        SkellCore::UI)
+    target_compile_features(skellytune_editor_smoke PRIVATE cxx_std_20)
+    set(SKELLYTUNE_QUICK4_INCLUDE "" CACHE PATH "Optional pinned Quick4 native QA headers (test-only)")
+    if(SKELLYTUNE_QUICK4_INCLUDE)
+        if(NOT EXISTS "${SKELLYTUNE_QUICK4_INCLUDE}/quick4/Quality.h")
+            message(FATAL_ERROR "Quick4 QA include directory is invalid")
+        endif()
+        target_include_directories(skellytune_editor_smoke PRIVATE "${SKELLYTUNE_QUICK4_INCLUDE}")
+        target_compile_definitions(skellytune_editor_smoke PRIVATE SKELLYTUNE_WITH_QUICK4=1)
+    endif()
+
 endif()
 
 if(WIN32)

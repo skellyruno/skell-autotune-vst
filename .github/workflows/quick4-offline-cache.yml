@@ -1,0 +1,47 @@
+name: Quick4 pinned offline source cache
+on:
+  pull_request:
+    paths:
+      - '.github/workflows/quick4-offline-cache.yml'
+      - 'scripts/prepare_quick4_cache.py'
+      - 'scripts/quick4_local_build.py'
+      - 'CMakeLists.txt'
+      - 'cmake/SkellyMeta25.cmake'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  source-cache:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/cache@v4
+        with:
+          path: .offline-source-cache
+          key: skellytune-quick4-sources-v1-${{ hashFiles('scripts/prepare_quick4_cache.py') }}
+      - name: Export verified dependency sources
+        run: python3 scripts/prepare_quick4_cache.py .offline-source-cache
+      - name: Export matching tracked project source
+        run: |
+          mkdir -p project-snapshot
+          git rev-parse HEAD > project-snapshot/commit.txt
+          git archive --format=tar.gz --output=project-snapshot/project.tar.gz HEAD
+          (cd project-snapshot && sha256sum project.tar.gz > SHA256SUMS)
+      - uses: actions/upload-artifact@v6
+        with:
+          name: SkellyTune-pinned-Quick4-dependencies
+          path: .offline-source-cache/*
+          compression-level: 0
+          retention-days: 30
+          include-hidden-files: true
+          if-no-files-found: error
+      - uses: actions/upload-artifact@v6
+        with:
+          name: SkellyTune-local-project-snapshot
+          path: project-snapshot/*
+          compression-level: 0
+          retention-days: 30
+          if-no-files-found: error

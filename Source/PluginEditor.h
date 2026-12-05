@@ -3,10 +3,11 @@
 #include "HumHouseLookAndFeel.h"
 #include "PluginProcessor.h"
 #include "SkeletonOrb.h"
+#include "RuneBowl.h"
 #include <JuceHeader.h>
 
 // Material-themed interface with physical dials, a voiced-activity skeleton orb,
-// original/target pitch history, and a full-width scale keyboard.
+// floating rune chamber, and a full-width scale keyboard.
 // Note Stabilizer defaults off; its legacy parameter remains available for saved-session
 // compatibility. Input/output gain controls are omitted from this focused interface.
 
@@ -23,7 +24,7 @@ class HumHouseVocalTuneEditor : public juce::AudioProcessorEditor, private juce:
     void timerCallback() override;
 
     static constexpr int kDesignW = 700;
-    static constexpr int kDesignH = 680;
+    static constexpr int kDesignH = 640;
     float scaleFactor() const { return static_cast<float>(getWidth()) / static_cast<float>(kDesignW); }
 
     HumHouseVocalTuneProcessor &proc;
@@ -33,18 +34,27 @@ class HumHouseVocalTuneEditor : public juce::AudioProcessorEditor, private juce:
     SkeletonOrb orb;
     juce::TextButton appearanceButton{""};
     juce::TextButton settingsButton{""};
-    juce::Random lightingRandom;
-    int lightingHold = 0, flareHold = 180;
-    float lightingTarget = .5f, lightingLevel = .5f, lightingFlare = 0;
-    double lightingPhase = 0;
+    bool lastPowered = true;
+    bool themeNotificationPending = false;
+    double themeChangedAt = 0;
+    double lastAnimationTick = 0;
+    double lastOrbRepaint = 0;
+    juce::Image backdrop;
+    const std::array<skellytune::runes::Particle,skellytune::runes::count> runeSchool=skellytune::runes::school();
+    std::array<juce::Image,skellytune::runes::count> runeSprites;
+    int runeRasterWidth=0;
+    void rebuildRuneSprites();
+    void paintBackdrop(juce::Graphics &);
     int appearanceTheme = -1;
     void applyAppearance();
 
     // Knobs
-    juce::Slider speedKnob, humanizeKnob, referenceFreqKnob;
+    juce::Slider speedKnob, humanizeKnob, formantKnob, referenceFreqKnob;
 
     // Labels for knobs
     juce::Label referenceFreqLabel;
+    juce::TextButton referenceDown{"-"}, referenceUp{"+"};
+    juce::Label retuneValue, humanizeValue, formantValue;
 
     // Scale selector (western scales plus optional 24-TET and Maqam modes)
     juce::ComboBox scaleBox;
@@ -67,7 +77,7 @@ class HumHouseVocalTuneEditor : public juce::AudioProcessorEditor, private juce:
     using ComboAttach = juce::AudioProcessorValueTreeState::ComboBoxAttachment;
 
     std::unique_ptr<SliderAttach> speedAtt;
-    std::unique_ptr<SliderAttach> humanizeAtt, referenceFreqAtt;
+    std::unique_ptr<SliderAttach> humanizeAtt, formantAtt, referenceFreqAtt;
     std::unique_ptr<ButtonAttach> enableAtt;
     std::unique_ptr<ComboAttach> rootNoteAtt;
     int lastDisplayedVoice = -1;
@@ -77,17 +87,10 @@ class HumHouseVocalTuneEditor : public juce::AudioProcessorEditor, private juce:
     std::array<std::unique_ptr<ButtonAttach>, 12> noteAtts;
 
     // Pitch display state
-    float displayDetectedHz = 0.0f;
-    float displayTargetHz = 0.0f;
     float displayConfidence = 0.0f;
     int displayDetectedMidi = -1;
     int displayTargetMidi = -1;
     float displayInputLevel = 0.0f;
-    // Pitch heatmap history (scrolling)
-    static constexpr int kHeatmapWidth = 200;
-    std::array<float, kHeatmapWidth> heatmapDetected{};
-    std::array<float, kHeatmapWidth> heatmapTarget{};
-    int heatmapWriteIdx = 0;
 
     void setupKnob(juce::Slider &, const juce::String &text, const juce::String &tooltip);
     void applyScaleFromControls();

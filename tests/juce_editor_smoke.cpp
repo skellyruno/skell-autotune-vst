@@ -1,0 +1,797 @@
+// Actual JUCE editor snapshots, plus real-control/appearance checks.
+// Runs on Windows CI and the local Linux/Xvfb Quick4 build.
+#include "PluginProcessor.h"
+#include "SkeletonOrb.h"
+#include "SkeletonMotion.h"
+#include "SkellyTuneRunes.h"
+#include "HumHouseLookAndFeel.h"
+#include <JuceHeader.h>
+#include <array>
+#include <cmath>
+#include <iostream>
+#include <memory>
+#include <chrono>
+#include <algorithm>
+#include <vector>
+#if defined(SKELLYTUNE_WITH_QUICK4)
+#include <quick4/Quality.h>
+#endif
+
+static int runSmoke(int argc, char** argv)
+{
+    juce::ScopedJuceInitialiser_GUI juceGui;
+    const auto emblem=juce::Drawable::createFromImageData(SkellyTuneRunes::skell_emblem_png,
+        SkellyTuneRunes::skell_emblem_pngSize);
+    const auto emblemPixels=juce::ImageCache::getFromMemory(
+        SkellyTuneRunes::skell_emblem_png,SkellyTuneRunes::skell_emblem_pngSize);
+    if (!emblem || emblem->getDrawableBounds().isEmpty() || !emblemPixels.isValid()
+        || emblemPixels.getWidth()!=220 || emblemPixels.getHeight()!=220
+        || emblemPixels.getPixelAt(0,0).getAlpha()!=0) {
+        std::cerr << "FAIL canonical Skell emblem asset\n"; return 52;
+    }
+    const auto original=humtune::loadOwnerEmblem();
+    const auto trimmed=humtune::trimEmblem(original);
+    if(!original.isValid()||original.getWidth()!=220||original.getHeight()!=220||
+       trimmed.getWidth()!=186||trimmed.getHeight()!=178)return 70;
+    // Asset fidelity: do not reconstruct faces or flood-fill the owner artwork.
+    unsigned opaque=0,translucent=0;
+    for(int y=0;y<220;++y)for(int x=0;x<220;++x){
+        const auto px=original.getPixelAt(x,y);
+        if(px!=emblemPixels.getPixelAt(x,y))return 71;
+        opaque+=px.getAlpha()==255;
+        translucent+=px.getAlpha()>0&&px.getAlpha()<255;
+    }
+    if(opaque<5000||translucent<500)return 72;
+    for(int y=0;y<trimmed.getHeight();++y)for(int x=0;x<trimmed.getWidth();++x)
+        if(trimmed.getPixelAt(x,y)!=original.getPixelAt(x+23,y+23))return 73;
+    const auto& engraving=skellytune::rackdial::necroEngraving();
+    const auto& lip=skellytune::rackdial::necroEngraving(true);
+    if(!skellytune::rackdial::necromancerArtworkReady()||!engraving.isValid()||!lip.isValid())return 75;
+    unsigned engraved=0;
+    for(int y=0;y<256;++y)for(int x=0;x<256;++x){
+        const auto a=engraving.getPixelAt(x,y).getAlpha();
+        if(a>24)++engraved;
+        if(std::hypot(x+.5f-128.f,y+.5f-128.f)>54.f&&a>0)return 90;
+    }
+    if(engraved<100||engraved>9000)return 91;
+    std::cout<<"PASS owner emblem fidelity and original Skelliere engraved relief: "<<engraved<<" pixels\n";
+#if defined(SKELLYTUNE_HAS_BLENDER_ASSETS)
+    if (!skellytune::visual::available()) {
+        std::cerr << "FAIL: embedded Blender atlas could not be decoded\n";
+        return 42;
+    }
+    skellytune::visual::FigureFrames frames;
+    for (const float h : {0.0f, 0.07f, .5f, .93f, 1.0f}) {
+        if (!frames.update(h) || !frames.body.isValid() || !frames.head.isValid())
+            return 43;
+        // Verify the actual integrated rasterizer produces different poses
+        // and honors reduced motion, not merely a changing phase number.
+        const auto neutral=frames.articulatedBody(1.f,1.f,h,1.3,true);
+        if (neutral!=frames.body) return 44;
+        const auto moving=frames.articulatedBody(1.f,1.f,h,1.3,false).createCopy();
+        const auto other=frames.articulatedBody(1.f,1.f,h,3.4,false);
+        int different=0;
+        for(int y=0;y<moving.getHeight();y+=2)
+            for(int x=0;x<moving.getWidth();x+=2)
+                if(moving.getPixelAt(x,y)!=other.getPixelAt(x,y)) ++different;
+        if(different<30) return 45;
+    }
+    std::cout << "PASS embedded Blender atlas and interpolated Humanize states\n";
+#endif
+    // The removed controls must not be exposed even after loading old state.
+    {
+        HumHouseVocalTuneProcessor legacy;
+        auto state=legacy.getAPVTS().copyState();
+        for(const char* id : {"lowLatencyMode", "lowLatencyFastHop"}) {
+            juce::ValueTree obsolete("PARAM");
+            obsolete.setProperty("id",id,nullptr);
+            obsolete.setProperty("value",0.f,nullptr);
+            state.appendChild(obsolete,nullptr);
+        }
+        juce::MemoryBlock oldState;
+        juce::AudioProcessor::copyXmlToBinary(*state.createXml(),oldState);
+        legacy.setStateInformation(oldState.getData(),int(oldState.getSize()));
+        auto clean=legacy.getAPVTS().copyState();
+        for(const char* id : {"lowLatencyMode", "lowLatencyFastHop"}) {
+            if(legacy.getAPVTS().getParameter(id)!=nullptr)return 80;
+            if(clean.getChildWithProperty("id",id).isValid())return 81;
+        }
+        legacy.prepareToPlay(48000.,512);
+        const int fixedDelay=legacy.getLatencySamples();
+        if(fixedDelay!=118)return 82;
+        for(int i=0;i<legacy.getNumPrograms();++i) {
+            legacy.setCurrentProgram(i);
+            juce::AudioBuffer<float> block(2,127);
+            juce::MidiBuffer midi;
+            block.clear();
+            legacy.processBlock(block,midi);
+            if(legacy.getLatencySamples()!=fixedDelay)return 83;
+        }
+        legacy.releaseResources();
+        std::cout<<"PASS retired latency controls, legacy state cleanup and fixed preset PDC\n";
+    }
+    HumHouseVocalTuneProcessor processor;
+    processor.prepareToPlay(48000.0, 512);
+    std::unique_ptr<juce::AudioProcessorEditor> editor(processor.createEditor());
+    if (!editor)
+    {
+        std::cerr << "FAIL: OG SkellyTune editor could not be created\n";
+        return 1;
+    }
+
+    // Inspect the REAL plugin's retune control, not a synthetic spare slider.
+    // Approved mapping: clockwise = faster, host retune 1 = instant,
+    // UI readout 0 = instant / 100 = slow, DSP engine uses 1 - retune.
+    juce::Slider* speed = nullptr;
+    juce::Slider* humanize = nullptr;
+    juce::Slider* formant = nullptr;
+    juce::Slider* a4Value = nullptr;
+    juce::TextButton* plus = nullptr;
+    juce::TextButton* minus = nullptr;
+    juce::Button* cycleTheme = nullptr;
+    juce::Component *range=nullptr,*root=nullptr,*scaleSelector=nullptr,*power=nullptr,*settings=nullptr;
+    juce::Label* speedNumber = nullptr;
+    juce::Label* humanizeNumber = nullptr;
+    juce::Label* formantNumber = nullptr;
+    SkeletonOrb* skeleton = nullptr;
+    std::array<juce::Button*, 12> piano{};
+    for (int i = 0; i < editor->getNumChildComponents(); ++i)
+    {
+        auto* child = editor->getChildComponent(i);
+        if (auto* orb = dynamic_cast<SkeletonOrb*>(child))
+            skeleton = orb;
+        if (child->getName() == "RETUNE SPEED")
+            speed = dynamic_cast<juce::Slider*>(child);
+        if (child->getName() == "HUMANIZE")
+            humanize = dynamic_cast<juce::Slider*>(child);
+        if (child->getName() == "FORMANT SHIFT")
+            formant = dynamic_cast<juce::Slider*>(child);
+        if (child->getName() == "PITCH REF")
+            a4Value = dynamic_cast<juce::Slider*>(child);
+        if (child->getName() == "A4 increase")
+            plus = dynamic_cast<juce::TextButton*>(child);
+        if (child->getName() == "A4 decrease")
+            minus = dynamic_cast<juce::TextButton*>(child);
+        if (child->getName()=="Voice range") range=child;
+        if (child->getName()=="Root note") root=child;
+        if (child->getName()=="Scale selector") scaleSelector=child;
+        if (child->getName()=="Plugin power") power=child;
+        if (child->getName()=="Settings") settings=child;
+        if (child->getName() == "Cycle theme")
+            cycleTheme = dynamic_cast<juce::Button*>(child);
+        if (child->getName() == "Retune number")
+            speedNumber = dynamic_cast<juce::Label*>(child);
+        if (child->getName() == "Humanize number")
+            humanizeNumber = dynamic_cast<juce::Label*>(child);
+        if (child->getName() == "Formant shift number")
+            formantNumber = dynamic_cast<juce::Label*>(child);
+        static const juce::StringArray names{"C", "C#", "D", "D#", "E", "F",
+                                              "F#", "G", "G#", "A", "A#", "B"};
+        for (int key = 0; key < 12; ++key)
+            if (child->getName() == "Piano key " + names[key])
+                piano[static_cast<size_t>(key)] = dynamic_cast<juce::Button*>(child);
+    }
+    auto* storedRetune = processor.getAPVTS().getParameter("retune");
+    const auto near = [](double x, double y) { return std::abs(x - y) < 0.00001; };
+    if (!speed || !humanize || !formant || !storedRetune
+        || !near(storedRetune->getDefaultValue(), 1.0)
+        || !near(speed->getMinimum(), 0.0) || !near(speed->getMaximum(), 1.0)
+        || !near(speed->valueToProportionOfLength(0.0), 0.0)
+        || !near(speed->valueToProportionOfLength(1.0), 1.0)
+        || !near(speed->proportionOfLengthToValue(0.0), 0.0)
+        || !near(speed->proportionOfLengthToValue(1.0), 1.0))
+    {
+        std::cerr << "FAIL: original OG SkellyTune retune control changed\n";
+        return 2;
+    }
+    if (!cycleTheme || !cycleTheme->onClick || !speedNumber || !humanizeNumber || !skeleton
+        || !a4Value || !plus || !minus || !range || !root || !scaleSelector || !power || !settings)
+    {
+        std::cerr << "FAIL: actual theme-cycle button callback missing\n";
+        return 3;
+    }
+
+    if (!static_cast<bool>(cycleTheme->getProperties().getWithDefault("themeEmblem",false))) return 57;
+    for (const auto* note : piano)
+        if (!note)
+        {
+            std::cerr << "FAIL: missing one of the 12 piano notes\n";
+            return 15;
+        }
+    speed->setValue(1.0, juce::sendNotificationSync);
+    if (speedNumber->getText() != "0")
+    {
+        std::cerr << "FAIL: retune=1 should read 0 (instant)\n";
+        return 16;
+    }
+    speed->setValue(0.0, juce::sendNotificationSync);
+    if (speedNumber->getText() != "100")
+    {
+        std::cerr << "FAIL: retune=0 should read 100 (slow)\n";
+        return 17;
+    }
+    speed->setValue(1.0, juce::sendNotificationSync);
+
+    auto* storedFormant = processor.getAPVTS().getRawParameterValue("formantShift");
+    if (!storedFormant || !formantNumber || !near(formant->getMinimum(), -4.0)
+        || !near(formant->getMaximum(), 4.0) || !near(storedFormant->load(), 0.0)
+        || !near(formant->valueToProportionOfLength(-4.0), 0.0)
+        || !near(formant->valueToProportionOfLength(0.0), 0.5)
+        || !near(formant->valueToProportionOfLength(4.0), 1.0))
+        return 30;
+    for (const double value : {-4.0, 2.5, 0.0}) {
+        formant->setValue(value, juce::sendNotificationSync);
+        if (!near(storedFormant->load(), value)
+            || formantNumber->getText() != ((value > 0 ? juce::String("+") : juce::String())
+                    + juce::String(value, 1) + " st")) return 31;
+    }
+    for (const double value : {1.0, .5, 0.0}) {
+        humanize->setValue(value, juce::sendNotificationSync);
+        if (!near(skeleton->humanize, value)) return 32;
+    }
+    // Actual A4 step controls, not just their geometry: verify one step
+    // in each direction and exact restoration without modifying the preset.
+    if (!plus->onClick || !minus->onClick) return 37;
+    const double beforeA4 = a4Value->getValue();
+    const double stepA4 = a4Value->getInterval();
+    if (stepA4 <= 0.0) return 38;
+    plus->onClick();
+    if (!near(a4Value->getValue(), beforeA4 + stepA4)) return 39;
+    minus->onClick();
+    if (!near(a4Value->getValue(), beforeA4)) return 40;
+    const juce::File outputDir = argc > 1
+        ? juce::File::getCurrentWorkingDirectory().getChildFile(argv[1])
+        : juce::File::getCurrentWorkingDirectory().getChildFile("reports/ui");
+    if (!outputDir.createDirectory() && !outputDir.isDirectory())
+    {
+        std::cerr << "FAIL: screenshot output directory\n";
+        return 4;
+    }
+
+    struct Scene { int width; int height; int theme; const char* name; };
+    constexpr std::array<Scene, 4> scenes{{
+        {420, 384, 0, "small-theme0"},
+        {476, 435, 1, "default-theme1"},
+        {700, 640, 2, "design-theme2"},
+        {1050, 960, 3, "large-theme3"}
+    }};
+    std::array<juce::Colour, 4> sampledPanelMaterials{};
+#if defined(SKELLYTUNE_WITH_QUICK4)
+    auto nativeQuality=quick4::object();
+    const auto sourceCommit=juce::SystemStats::getEnvironmentVariable("SKELLYTUNE_SOURCE_COMMIT","local-unrecorded");
+    quick4::put(nativeQuality,"source_commit",sourceCommit);
+    auto provenance=quick4::object();
+    quick4::put(provenance,"source_commit",sourceCommit);
+    quick4::put(provenance,"quick4_commit","b0c9aebdb07f7aee6b9b76fb8e0b03b93e757547");
+    quick4::put(provenance,"capture","actual JUCE editor, deterministic offscreen states");
+    if (!quick4::writeReport(outputDir.getChildFile("quick4-report.json"),provenance)) return 60;
+    const auto saveNative=[&] {
+        return outputDir.getChildFile("quality-native.json").replaceWithText(juce::JSON::toString(nativeQuality,false));
+    };
+#endif
+    for (const auto& scene : scenes)
+    {
+        // The editor timer deliberately does not fire while hidden in CI.
+        // Changing only processor.setUiTheme() produced four misleading
+        // filenames showing the SAME visual theme. Call the actual button
+        // callback, which synchronously applies LookAndFeel + repaints.
+        for (int attempts = 0;
+             attempts < 4 && processor.getUiTheme() != scene.theme;
+             ++attempts)
+            cycleTheme->onClick();
+        if (processor.getUiTheme() != scene.theme)
+        {
+            std::cerr << "FAIL: actual theme button cannot select "
+                      << scene.name << "\n";
+            return 5;
+        }
+        editor->setSize(scene.width, scene.height);
+        const int expectedKnob = juce::roundToInt(scene.width * 137.0 / 700.0);
+        if (std::abs(speed->getWidth() - expectedKnob) > 1
+            || std::abs(speed->getHeight() - expectedKnob) > 1
+            || std::abs(humanize->getWidth() - expectedKnob) > 1
+            || std::abs(humanize->getHeight() - expectedKnob) > 1)
+        {
+            std::cerr << "FAIL: 10%-smaller paired rotary geometry at "
+                      << scene.name << "\n";
+            return 28;
+        }
+        const float layoutScale = scene.width / 700.0f;
+        // Readability is a physical-pixel contract, not only proportional
+        // component geometry. Check real LookAndFeel font and menu metrics.
+        auto& look=editor->getLookAndFeel();
+        const auto* branded=dynamic_cast<const humtune::HumHouseLookAndFeel*>(&look);
+        if(!branded||branded->palette.accent.getARGB()!=skellytune::brand::green
+            ||branded->palette.accentBright.getARGB()!=skellytune::brand::green
+            ||branded->palette.textValue.getARGB()!=skellytune::brand::green
+            ||branded->palette.heatWarm.getARGB()!=skellytune::brand::green){
+            std::cerr<<"FAIL common brand palette "<<scene.name<<"\n";return 74;
+        }
+        for(auto* control : {root,range,scaleSelector}) {
+            auto* combo=dynamic_cast<juce::ComboBox*>(control);
+            if(!combo || look.getComboBoxFont(*combo).getHeight()<9.99f) {
+                std::cerr << "FAIL compact selector type " << scene.name << "\n";return 64;
+            }
+        }
+        int menuW=0,menuH=0;
+        const juce::String longItem="MetaTune 2.5: native formants";
+        look.getIdealPopupMenuItemSize(longItem,false,0,menuW,menuH);
+        juce::GlyphArrangement glyphs;
+        glyphs.addLineOfText(look.getPopupMenuFont().boldened(),longItem,0.f,0.f);
+        if(look.getPopupMenuFont().getHeight()<11.49f || menuH<24
+           || menuW<glyphs.getBoundingBox(0,-1,true).getWidth()+50*layoutScale
+           || look.getLabelFont(*formantNumber).getHeight()<9.49f) {
+            std::cerr << "FAIL compact popup/readout metrics " << scene.name << "\n";return 65;
+        }
+        if (std::abs(skeleton->getWidth() - juce::roundToInt(256 * layoutScale)) > 1
+            || std::abs(formant->getWidth() - juce::roundToInt(52 * layoutScale)) > 1
+            || std::abs(formant->getBounds().getCentreX() - scene.width / 2) > 1
+            || formant->getY() < skeleton->getBottom()
+            || formant->getY() < juce::roundToInt(382 * layoutScale)
+            || formant->getBottom() > juce::roundToInt(438 * layoutScale)
+            || !juce::Rectangle<int>(juce::roundToInt(24*layoutScale), juce::roundToInt(382*layoutScale),
+                   juce::roundToInt(652*layoutScale), juce::roundToInt(56*layoutScale)).contains(formantNumber->getBounds())
+            || formant->getBounds().intersects(humanize->getBounds())
+            || humanize->getY() != speed->getY()
+            || humanizeNumber->getY() != speedNumber->getY()
+            || !static_cast<bool>(formant->getProperties().getWithDefault("blackDial", false))
+            || std::abs(piano[0]->getHeight() - juce::roundToInt(150 * layoutScale)) > 1
+            || std::abs(piano[1]->getHeight() - juce::roundToInt(98 * layoutScale)) > 1) {
+            std::cerr << "FAIL: globe, centered Formant, restored Humanize or piano geometry\n";
+            return 33;
+        }
+        if (std::abs(humanizeNumber->getBounds().getCentreX()
+                    - humanize->getBounds().getCentreX()) > 1
+            || !static_cast<bool>(formant->getProperties().getWithDefault("bipolarDial", false)))
+        {
+            std::cerr << "FAIL: Humanize alignment or Formant bipolar reference\n";
+            return 35;
+        }
+        if (plus->getX() <= a4Value->getRight()
+            || minus->getX() <= a4Value->getRight()
+            || plus->getBottom() >= minus->getY()
+            || plus->getHeight() >= a4Value->getHeight()
+            || minus->getHeight() >= a4Value->getHeight()
+            || plus->getX()!=minus->getX()
+            || plus->getWidth()!=plus->getHeight()
+            || minus->getWidth()!=minus->getHeight()
+            || plus->getWidth()!=minus->getWidth()
+            || std::abs(plus->getWidth()-juce::roundToInt(18*layoutScale))>1
+            || speedNumber->getY()-speed->getBottom()>juce::roundToInt(3*layoutScale)
+            || humanizeNumber->getY()-humanize->getBottom()>juce::roundToInt(3*layoutScale)) {
+            std::cerr << "FAIL: A4 +/- not stacked at right of frequency\n";
+            return 25;
+        }
+        if (!piano[0] || !piano[1] || piano[0]->getHeight() <= 0
+            || piano[1]->getHeight() <= 0
+            || piano[0]->getHeight() > juce::roundToInt(scene.height * .24f)
+            || std::abs(piano[0]->getY() - juce::roundToInt(455.f * layoutScale)) > 1
+            || piano[0]->getY() < formant->getBottom()
+            || piano[1]->getY() != piano[0]->getY()
+            || piano[11]->getRight() > juce::roundToInt(672.f * layoutScale)
+            || piano[1]->getHeight() >= piano[0]->getHeight()
+            || speedNumber->getHeight() <= speed->getHeight() / 6)
+        {
+            std::cerr << "FAIL: compact keyboard/readout geometry at "
+                      << scene.name << "\n";
+            return 14;
+        }
+
+        for (int i = 0; i < editor->getNumChildComponents(); ++i)
+        {
+            const auto* child = editor->getChildComponent(i);
+            if (child->isVisible() && !editor->getLocalBounds().contains(child->getBounds()))
+            {
+                std::cerr << "FAIL: offscreen editor control at "
+                          << scene.name << " / " << child->getName() << "\n";
+                return 6;
+            }
+        }
+        const auto image = editor->createComponentSnapshot(
+            editor->getLocalBounds(), true);
+        if (!image.isValid() || image.getWidth() != scene.width
+            || image.getHeight() != scene.height)
+        {
+            std::cerr << "FAIL: invalid native JUCE editor screenshot at "
+                      << scene.name << "\n";
+            return 7;
+        }
+
+        // Sample the illuminated pointer itself (not the perimeter), at each
+        // supported size and several real slider values. The inlay must remain
+        // legible even at the minimum size and never be lost in the face shading.
+        for(auto* dial : {speed,humanize,formant}) {
+            const auto saved=dial->getValue();
+            for(const double position : {0.0,.5,1.0}) {
+                dial->setValue(dial->proportionOfLengthToValue(position),juce::sendNotificationSync);
+                const auto imageDial=dial->createComponentSnapshot(dial->getLocalBounds(),true);
+                if(!imageDial.isValid())return 87;
+                const auto params=dial->getRotaryParameters();
+                const float a=params.startAngleRadians+float(position)*(params.endAngleRadians-params.startAngleRadians);
+                const float radius=float(juce::jmin(imageDial.getWidth(),imageDial.getHeight()))*.445f;
+                const float cx=imageDial.getWidth()*.5f,cy=imageDial.getHeight()*.5f;
+                const int px=juce::roundToInt(cx+std::sin(a)*radius*.58f),py=juce::roundToInt(cy-std::cos(a)*radius*.58f);
+                bool visible=false;
+                for(int y=juce::jmax(0,py-2);y<juce::jmin(imageDial.getHeight(),py+3);++y)
+                    for(int x=juce::jmax(0,px-2);x<juce::jmin(imageDial.getWidth(),px+3);++x) {
+                        const auto ink=imageDial.getPixelAt(x,y);
+                        visible |= ink.getGreen()>140 && ink.getGreen()>ink.getRed()+55 && ink.getGreen()>ink.getBlue()+55;
+                    }
+                if(!visible){std::cerr<<"FAIL inlay contrast "<<scene.name<<" / "<<dial->getName()<<" @ "<<position<<"\n";return 88;}
+            }
+            dial->setValue(saved,juce::sendNotificationSync);
+        }
+        if(speedNumber->findColour(juce::Label::textColourId).getARGB()!=skellytune::brand::green ||
+           humanizeNumber->findColour(juce::Label::textColourId).getARGB()!=skellytune::brand::green)return 89;
+        std::cout<<"PASS 9 actual knob positions and consistent readouts: "<<scene.name<<"\n";
+        const auto file = outputDir.getChildFile(
+            "skellytune-" + juce::String(scene.name) + ".png");
+        juce::FileOutputStream stream(file);
+        juce::PNGImageFormat png;
+        if (!stream.openedOk() || !png.writeImageToStream(image, stream))
+        {
+            std::cerr << "FAIL: screenshot PNG write at " << scene.name << "\n";
+            return 9;
+        }
+        stream.flush();
+        if (file.getSize() < 1024)
+        {
+            std::cerr << "FAIL: empty screenshot at " << scene.name << "\n";
+            return 10;
+        }
+#if defined(SKELLYTUNE_WITH_QUICK4)
+        // Use the pinned real Quick4 layout inspector, not inferred image boxes.
+        std::vector<quick4::Target> targets{
+            {"emblem",*cycleTheme},{"range",*range},{"root",*root},{"scale",*scaleSelector},
+            {"settings",*settings},{"power",*power},{"retune",*speed},{"humanize",*humanize},
+            {"orb",*skeleton},{"retune_value",*speedNumber},{"humanize_value",*humanizeNumber},
+            {"formant",*formant},{"formant_value",*formantNumber},{"a4",*a4Value},{"plus",*plus},{"minus",*minus}
+        };
+        const auto scaled=[&](int x,int y,int w,int h) {
+            return juce::Rectangle<int>(juce::roundToInt(x*layoutScale),juce::roundToInt(y*layoutScale),
+                juce::roundToInt(w*layoutScale),juce::roundToInt(h*layoutScale));
+        };
+        targets.emplace_back("rune_chamber_left",*editor,scaled(31,387,218,46));
+        targets.emplace_back("rune_chamber_right",*editor,scaled(444,411,185,21));
+        std::vector<quick4::LayoutPair> pairs{
+            {"emblem","range"},{"range","root"},{"root","scale"},{"scale","settings"},{"settings","power"},
+            {"retune","orb"},{"humanize","orb"},{"retune","retune_value"},{"humanize","humanize_value"},
+            {"orb","formant"},{"formant","formant_value"},{"formant_value","a4"},
+            {"a4","plus"},{"a4","minus"},{"plus","minus"},
+            {"rune_chamber_left","formant"},{"rune_chamber_right","formant"},
+            {"rune_chamber_right","formant_value"},{"rune_chamber_right","a4"}
+        };
+        for (int k=0;k<12;++k) {
+            const auto id=juce::String("key_")+juce::String(k);
+            targets.emplace_back(id,*piano[static_cast<size_t>(k)]);
+            pairs.push_back({"formant",id});
+            pairs.push_back({"a4",id});
+        }
+        const auto layout=quick4::inspectLayout(*editor,targets,pairs);
+        quick4::put(nativeQuality,("layout_"+juce::String(scene.name)).toRawUTF8(),layout);
+        if (!saveNative()) return 61;
+        if (!static_cast<bool>(layout.getProperty("passed",false))) {
+            std::cerr << "FAIL Quick4 layout " << scene.name << ": " << juce::JSON::toString(layout).toStdString() << "\n";
+            return 62;
+        }
+#endif
+        // Compare real component snapshots for allowed and blocked states
+        // at every supported size. Restore original state without touching
+        // APVTS or the scale selection.
+        for(int key : {0,1}) {
+            auto* button=piano[static_cast<size_t>(key)];
+            const bool saved=button->getToggleState();
+            button->setToggleState(true,juce::dontSendNotification);
+            const auto allowed=button->createComponentSnapshot(button->getLocalBounds(),true);
+            button->setToggleState(false,juce::dontSendNotification);
+            const auto blocked=button->createComponentSnapshot(button->getLocalBounds(),true);
+            button->setToggleState(saved,juce::dontSendNotification);
+            if(!allowed.isValid() || !blocked.isValid()) return 58;
+            const auto sample=[&](const juce::Image& im) {
+                return im.getPixelAt(im.getWidth()/2,im.getHeight()/3).getPerceivedBrightness();
+            };
+            const auto on=sample(allowed),off=sample(blocked);
+            std::cout << "Piano contrast " << scene.name << " key " << key << " allowed=" << on << " blocked=" << off << "\n";
+            if(on<=off+.015f) {
+                std::cerr << "FAIL piano contrast " << scene.name << " key " << key << "\n";
+                return 59;
+            }
+        }
+        // The exterior is TRUE black across all four themes.
+        const int bgX = juce::roundToInt(scene.width * 10.0 / 700.0);
+        const int bgY = juce::roundToInt(scene.height * 225.0 / 640.0);
+        const auto outside = image.getPixelAt(bgX, bgY);
+        if (outside.getARGB() != juce::Colours::black.getARGB())
+        {
+            std::cerr << "FAIL: exterior background not pure black at "
+                      << scene.name << "\n";
+            return 8;
+        }
+        // Theme differentiation now belongs to near-black material panels,
+        // not the shared exterior. Sample between the rotary and the orb.
+        const int x = juce::roundToInt(scene.width * 202.0 / 700.0);
+        const int y = juce::roundToInt(scene.height * 160.0 / 640.0);
+        const auto sample = image.getPixelAt(x, y);
+        for (int earlier = 0; earlier < scene.theme; ++earlier)
+            if (sample.getARGB() ==
+                sampledPanelMaterials[static_cast<size_t>(earlier)].getARGB())
+            {
+                std::cerr << "FAIL: theme panel material not distinct at "
+                          << scene.name << "\n";
+                return 29;
+            }
+        sampledPanelMaterials[static_cast<size_t>(scene.theme)] = sample;
+
+        std::cout << "PASS genuine JUCE editor: " << scene.name
+                  << " (" << scene.width << "x" << scene.height
+                  << ", distinct theme body=0x" << std::hex
+                  << sample.getARGB() << std::dec << ")\n";
+    }
+    // A genuine native-JUCE snapshot with injected target/activity state.
+    // Used solely to inspect the persistent skull without a note badge,
+    // not as evidence of actual audio processing.
+    for (int attempt = 0; attempt < 4 && processor.getUiTheme() != 2; ++attempt)
+        cycleTheme->onClick();
+    if (processor.getUiTheme() != 2)
+    {
+        std::cerr << "FAIL: could not select visual active-note theme\n";
+        return 18;
+    }
+    editor->setSize(700, 640);
+    skeleton->activity = .80f;
+    skeleton->motionLevel = .75f;
+    skeleton->phase = .31;
+    skeleton->sweepPhase = .62;
+    skeleton->reducedMotion = false;
+    const auto active = editor->createComponentSnapshot(editor->getLocalBounds(), true);
+    if (!active.isValid() || active.getWidth() != 700 || active.getHeight() != 640)
+    {
+        std::cerr << "FAIL: active-note snapshot unavailable\n";
+        return 19;
+    }
+    const auto activeFile = outputDir.getChildFile("skellytune-active-note-visual-test.png");
+    juce::FileOutputStream activeStream(activeFile);
+    juce::PNGImageFormat png;
+    if (!activeStream.openedOk() || !png.writeImageToStream(active, activeStream))
+    {
+        std::cerr << "FAIL: active-note screenshot write\n";
+        return 20;
+    }
+    activeStream.flush();
+    if (activeFile.getSize() < 1024)
+    {
+        std::cerr << "FAIL: active-note screenshot empty\n";
+        return 21;
+    }
+    std::cout << "PASS real JUCE active-note visual screenshot\n";
+    // Real component snapshots prove the static dial isn't regenerated on
+    // a changed value or another editor frame.
+    const auto* dialLook=dynamic_cast<const humtune::HumHouseLookAndFeel*>(&editor->getLookAndFeel());
+    if(!dialLook||!dialLook->ceramicDial().isValid())return 76;
+    // Verify the original-style ceramic face and its bounded highlights.
+    const auto& coated=dialLook->ceramicDial();
+    double lum=0.;unsigned count=0;int maximum=0;
+    for(int y=0;y<coated.getHeight();++y)for(int x=0;x<coated.getWidth();++x){
+        const auto px=coated.getPixelAt(x,y);
+        if(px.getAlpha()==255){
+            lum+=.2126*px.getFloatRed()+.7152*px.getFloatGreen()+.0722*px.getFloatBlue();
+            maximum=juce::jmax(maximum,int(px.getGreen()));
+            ++count;
+        }
+    }
+    if(count<40000||lum/count<.09||lum/count>.24||maximum>85)return 86;
+    std::cout<<"PASS ceramic face mean luminance "<<lum/count<<" across "<<count<<" opaque pixels\n";
+    const auto dialWarm=speed->createComponentSnapshot(speed->getLocalBounds(),true);
+    const auto builds=dialLook->dialCacheBuilds();
+    const auto dialRepeat=speed->createComponentSnapshot(speed->getLocalBounds(),true);
+    if(!dialWarm.isValid()||!dialRepeat.isValid()||builds!=1||dialLook->dialCacheBuilds()!=builds)return 77;
+    // A real control snapshot must change with the value but reuse its
+    // ceramic static face. Keep the approved clockwise/faster mapping.
+    const auto oldValue=speed->getValue();
+    speed->setValue(.38,juce::sendNotificationSync);
+    const auto dialMoved=speed->createComponentSnapshot(speed->getLocalBounds(),true);
+    if(!dialMoved.isValid()||dialLook->dialCacheBuilds()!=builds)return 84;
+    unsigned changed=0;
+    for(int y=0;y<dialWarm.getHeight();++y)for(int x=0;x<dialWarm.getWidth();++x)
+      if(dialWarm.getPixelAt(x,y)!=dialMoved.getPixelAt(x,y))++changed;
+    if(changed<30)return 85;
+    speed->setValue(oldValue,juce::sendNotificationSync);
+    std::cout<<"PASS ceramic dial value motion, "<<changed<<" changed pixels without rebuilding face\n";
+    const auto runeArea=juce::Rectangle<int>(31,387,218,46);
+    const auto firstRunes=active.getClippedImage(runeArea);
+    skeleton->phase=9.4;
+    const auto nextFrame=editor->createComponentSnapshot(editor->getLocalBounds(),true);
+    if(!nextFrame.isValid())return 78;
+    unsigned moved=0;
+    for(int y=0;y<runeArea.getHeight();++y)for(int x=0;x<runeArea.getWidth();++x)
+      if(firstRunes.getPixelAt(x,y)!=nextFrame.getPixelAt(x+runeArea.getX(),y+runeArea.getY()))++moved;
+    if(moved<50){std::cerr<<"FAIL floating rune movement\n";return 79;}
+    std::cout<<"PASS floating rune chamber changed "<<moved<<" pixels\n";
+
+    // Genuine JUCE lightning image with injected high voiced activity.
+    skeleton->activity = .96f;
+    skeleton->intensity = 1.0f;
+    skeleton->phase = 1.38;
+    skeleton->reducedMotion = false;
+    {
+        const auto image = editor->createComponentSnapshot(editor->getLocalBounds(), true);
+        const auto file = outputDir.getChildFile("skellytune-lightning-active.png");
+        juce::FileOutputStream stream(file);
+        juce::PNGImageFormat writer;
+        if (!image.isValid() || !stream.openedOk()
+            || !writer.writeImageToStream(image, stream))
+            return 26;
+        stream.flush();
+        if (file.getSize() < 1024) return 27;
+    }
+    skeleton->activity = .80f;
+    // Capture actual JUCE-rendered high/low bounce and an accessibility
+    // reduced-motion pose; never replace real screenshots with mockups.
+    // These are deterministic injected UI states, not an audio recording.
+    auto capturePose = [&](const char* name, double headPhase, bool still) {
+        skeleton->phase = headPhase;
+        skeleton->reducedMotion = still;
+        const auto shot = editor->createComponentSnapshot(editor->getLocalBounds(), true);
+        if (!shot.isValid()) return false;
+        const auto output = outputDir.getChildFile(juce::String(name) + ".png");
+        juce::FileOutputStream stream(output);
+        juce::PNGImageFormat encoder;
+        if (!stream.openedOk() || !encoder.writeImageToStream(shot, stream))
+            return false;
+        stream.flush();
+        return output.getSize() >= 1024;
+    };
+    if (!capturePose("skellytune-limb-pose-a", 1.3, false)
+        || !capturePose("skellytune-limb-pose-b", 3.4, false)) return 46;
+    if (!capturePose("skellytune-head-bounce-high", .94, false)
+        || !capturePose("skellytune-head-bounce-low", 2.06, false)
+        || !capturePose("skellytune-reduced-motion", .94, true))
+    {
+        std::cerr << "FAIL: real JUCE bounce/still screenshots unavailable\n";
+        return 22;
+    }
+    for (const double amount : {0.0, 0.5, 1.0}) {
+        humanize->setValue(amount, juce::sendNotificationSync);
+        const char* name = amount == 0.0 ? "skellytune-humanize-00"
+            : (amount == 0.5 ? "skellytune-humanize-50" : "skellytune-humanize-100");
+        if (!capturePose(name, .94, false)) return 34;
+    }
+#if defined(SKELLYTUNE_HAS_BLENDER_ASSETS)
+    // Native image regression: electrical spill must not leak its low
+    // opacity into the separate head sprite at full Humanize. Check both
+    // active and reduced-motion captures, with a forgiving skin-tone ratio.
+    const auto redQuartile = [](const juce::Image& img, int x0, int y0, int x1, int y1) {
+        std::vector<int> red;
+        for (int y=juce::roundToInt(y0*img.getHeight()/280.f);
+             y<juce::roundToInt(y1*img.getHeight()/280.f);++y)
+            for (int x=juce::roundToInt(x0*img.getWidth()/280.f);
+                 x<juce::roundToInt(x1*img.getWidth()/280.f);++x)
+                red.push_back(img.getPixelAt(x,y).getRed());
+        if(red.empty())return 0;
+        std::sort(red.begin(),red.end());
+        return red[(red.size()*3)/4];
+    };
+    for (bool still : {false,true}) {
+        skeleton->phase=.94;
+        skeleton->activity=.80f;
+        skeleton->reducedMotion=still;
+        const auto portrait=skeleton->createComponentSnapshot(skeleton->getLocalBounds(),true);
+        if (!portrait.isValid()) return 53;
+        if (!skeleton->lastOpticsRendered) return 56;
+        const int face=redQuartile(portrait,129,48,151,72);
+        const int chest=redQuartile(portrait,132,100,148,120);
+        std::cout << "Full Humanize red quartile face/chest " << face << "/" << chest
+                  << " reduced=" << still << "\n";
+        if (face < 60 || chest < 60 || face < .55f*chest) return 54;
+        if (!capturePose(still ? "skellytune-humanize-100-still" : "skellytune-humanize-100-opacity", .94, still)) return 55;
+    }
+    skeleton->reducedMotion=false;
+#endif
+#if defined(SKELLYTUNE_WITH_QUICK4)
+    // Capture real editor animation with the actual Quick4 sequence API.
+    // These are injected states, not measurements of display refresh rate.
+    humanize->setValue(.5,juce::sendNotificationSync);
+    skeleton->activity=.8f; skeleton->motionLevel=.75f;
+    const auto sequence=quick4::captureSequence(*editor,outputDir.getChildFile("quick4-animation"),18,
+        [&](int frame) { skeleton->phase=frame*.17; skeleton->sweepPhase=frame*.09; });
+    quick4::put(nativeQuality,"animation",sequence);
+    if (!saveNative() || !static_cast<bool>(sequence.getProperty("passed",false))) return 63;
+#endif
+#if defined(SKELLYTUNE_HAS_3D_RIG)
+    if (!skeleton->has3DRig()) return 47;
+    skeleton->experimental3D=true;
+    for (const double amount : {0.0, 0.25, 0.5, 0.75, 1.0}) {
+        humanize->setValue(amount, juce::sendNotificationSync);
+        const char* name=amount==0.0?"skellytune-real3d-00":
+            (amount==.25?"skellytune-real3d-25":(amount==0.5?"skellytune-real3d-50":
+                (amount==.75?"skellytune-real3d-75":"skellytune-real3d-100")));
+        if (!capturePose(name,1.3,false) || !skeleton->last3DRendered || !skeleton->lastOpticsRendered) return 48;
+    }
+    // Time actual native editor snapshots, including all compositing, with
+    // identical phases for the approved renderer and experimental rig.
+    // Fixed optical layers must survive ordinary animation and rebuild
+    // on a real size change, without depending on a timer or DSP input.
+    skeleton->experimental3D=false;
+    const auto warmFrame=skeleton->createComponentSnapshot(skeleton->getLocalBounds(),true);
+    if(!warmFrame.isValid())return 66;
+    const auto beforeCache=skeleton->glassCacheBuilds();
+    skeleton->phase+=.31;
+    const auto activeFrame=skeleton->createComponentSnapshot(skeleton->getLocalBounds(),true);
+    if(!activeFrame.isValid() || skeleton->glassCacheBuilds()!=beforeCache) {
+        std::cerr<<"FAIL fixed glass rebuilt for animation\n";return 67;
+    }
+    editor->setSize(420,384);
+    const auto smallGlass=skeleton->createComponentSnapshot(skeleton->getLocalBounds(),true);
+    if(!smallGlass.isValid() || skeleton->glassCacheBuilds()<=beforeCache)return 68;
+    editor->setSize(700,640);
+    const auto restoredGlass=skeleton->createComponentSnapshot(skeleton->getLocalBounds(),true);
+    if(!restoredGlass.isValid())return 69;
+    juce::String timing("renderer,humanize,p50_ms,p95_ms,max_ms\n");
+    for(bool real3D : {false,true}) {
+        skeleton->experimental3D=real3D;
+        for(double amount : {0.0,.5,1.0}) {
+            humanize->setValue(amount,juce::sendNotificationSync);
+            skeleton->activity=.9f;skeleton->motionLevel=.85f;skeleton->reducedMotion=false;
+            std::vector<double> samples; samples.reserve(40);
+            for(int i=0;i<44;++i) {
+                skeleton->phase=.2*i;
+                const auto start=std::chrono::steady_clock::now();
+                const auto frame=editor->createComponentSnapshot(editor->getLocalBounds(),true,1.f);
+                const double ms=std::chrono::duration<double,std::milli>(std::chrono::steady_clock::now()-start).count();
+                if(!frame.isValid()||(real3D&&!skeleton->last3DRendered))return 50;
+                if(i>=4)samples.push_back(ms);
+            }
+            std::sort(samples.begin(),samples.end());
+            timing+=(real3D?"3d,":"baked,")+juce::String(amount,2)+","
+                +juce::String(samples[20],4)+","+juce::String(samples[37],4)+","
+                +juce::String(samples.back(),4)+"\n";
+        }
+    }
+    if(!outputDir.getChildFile("native-render-timing.csv").replaceWithText(timing))return 51;
+    std::cout << timing.toStdString();
+    if (!capturePose("skellytune-real3d-other-pose",3.4,false) || !skeleton->last3DRendered
+        || !capturePose("skellytune-real3d-reduced-motion",1.3,true) || !skeleton->last3DRendered) return 49;
+    skeleton->experimental3D=false;
+#endif
+    // Capture the combined most crowded state at minimum supported scale.
+    editor->setSize(420, 384);
+    humanize->setValue(1.0, juce::sendNotificationSync);
+    formant->setValue(4.0, juce::sendNotificationSync);
+    if (!capturePose("skellytune-small-humanize-formant", .94, false)) return 41;
+    editor->setSize(700, 640);
+    humanize->setValue(0.0, juce::sendNotificationSync);
+    for (const double amount : {-4.0, 4.0}) {
+        formant->setValue(amount, juce::sendNotificationSync);
+        if (!capturePose(amount < 0 ? "skellytune-formant-deeper"
+                                   : "skellytune-formant-brighter", .94, false))
+            return 36;
+    }
+    formant->setValue(0.0, juce::sendNotificationSync);
+    const auto high = skellytune::motion::headPose(.80f, .75f, .94, false);
+    const auto low = skellytune::motion::headPose(.80f, .75f, 2.06, false);
+    if (std::abs(high.y - low.y) < 4.0f
+        || std::abs(high.x - low.x) < .6f
+        || std::abs(high.angle - low.angle) < .005f)
+    {
+        std::cerr << "FAIL: no visible activity-driven skull bounce/sway\n";
+        return 23;
+    }
+    const auto fixed = skellytune::motion::headPose(.80f, .75f, .94, true);
+    if (fixed.x != 0 || fixed.y != 0 || fixed.angle != 0)
+    {
+        std::cerr << "FAIL: reduced-motion head was still moving\n";
+        return 24;
+    }
+
+    editor.reset();
+    processor.releaseResources();
+    std::cout << "PASS approved retune direction: clockwise faster; "
+                 "display 0=instant, 100=slow\n";
+    return 0;
+}
+
+int main(int argc,char** argv) {
+    const int result=runSmoke(argc,argv);
+    std::cout << "SkellyTune editor smoke exit code " << result << std::endl;
+    return result;
+}
