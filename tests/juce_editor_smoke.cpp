@@ -29,26 +29,32 @@ static int runSmoke(int argc, char** argv)
         || emblemPixels.getPixelAt(0,0).getAlpha()!=0) {
         std::cerr << "FAIL canonical Skell emblem asset\n"; return 52;
     }
-    const auto filled=humtune::makeFilledEmblem();
-    if(!filled.isValid()||filled.getWidth()!=220||filled.getHeight()!=220)return 70;
-    skellytune::brand::Alpha originalAlpha{};
-    for(int y=0;y<220;++y)for(int x=0;x<220;++x)
-        originalAlpha[y*220+x]=emblemPixels.getPixelAt(x,y).getAlpha();
-    const auto inside=skellytune::brand::silhouette(originalAlpha);
-    unsigned filledCount=0;
+    const auto original=humtune::loadOwnerEmblem();
+    const auto trimmed=humtune::trimEmblem(original);
+    if(!original.isValid()||original.getWidth()!=220||original.getHeight()!=220||
+       trimmed.getWidth()!=186||trimmed.getHeight()!=178)return 70;
+    // Asset fidelity: do not reconstruct faces or flood-fill the owner artwork.
+    unsigned opaque=0,translucent=0;
     for(int y=0;y<220;++y)for(int x=0;x<220;++x){
-        const auto original=emblemPixels.getPixelAt(x,y),updated=filled.getPixelAt(x,y);
-        if(inside[y*220+x]) {
-            if(updated.getAlpha()!=255)return 71;
-            if(updated.getAlpha()>original.getAlpha())++filledCount;
-        } else if(updated!=original)return 72;
+        const auto px=original.getPixelAt(x,y);
+        if(px!=emblemPixels.getPixelAt(x,y))return 71;
+        opaque+=px.getAlpha()==255;
+        translucent+=px.getAlpha()>0&&px.getAlpha()<255;
     }
-    if(filledCount<5000||filled.getPixelAt(115,45).getARGB()!=skellytune::brand::green
-       ||filled.getPixelAt(0,0).getAlpha()!=0)return 73;
-    for(const auto point : {juce::Point<int>(95,80),juce::Point<int>(135,80),
-                            juce::Point<int>(115,106),juce::Point<int>(115,144)})
-        if(filled.getPixelAt(point.x,point.y)!=juce::Colours::black)return 75;
-    std::cout<<"PASS clean unboxed emblem and black facial ink: "<<filledCount<<" strengthened pixels\n";
+    if(opaque<5000||translucent<500)return 72;
+    for(int y=0;y<trimmed.getHeight();++y)for(int x=0;x<trimmed.getWidth();++x)
+        if(trimmed.getPixelAt(x,y)!=original.getPixelAt(x+23,y+23))return 73;
+    const auto& engraving=skellytune::rackdial::necroEngraving();
+    const auto& lip=skellytune::rackdial::necroEngraving(true);
+    if(!skellytune::rackdial::necromancerArtworkReady()||!engraving.isValid()||!lip.isValid())return 75;
+    unsigned engraved=0;
+    for(int y=0;y<256;++y)for(int x=0;x<256;++x){
+        const auto a=engraving.getPixelAt(x,y).getAlpha();
+        if(a>24)++engraved;
+        if(std::hypot(x+.5f-128.f,y+.5f-128.f)>54.f&&a>0)return 90;
+    }
+    if(engraved<100||engraved>9000)return 91;
+    std::cout<<"PASS owner emblem fidelity and original Skelliere engraved relief: "<<engraved<<" pixels\n";
 #if defined(SKELLYTUNE_HAS_BLENDER_ASSETS)
     if (!skellytune::visual::available()) {
         std::cerr << "FAIL: embedded Blender atlas could not be decoded\n";

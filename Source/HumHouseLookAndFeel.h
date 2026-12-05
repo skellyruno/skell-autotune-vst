@@ -3,6 +3,7 @@
 #include "BlenderArtwork.h"
 #include "BrandMark.h"
 #include "DialSurface.h"
+#include "SkelliereDialArt.h"
 #include <array>
 #include <JuceHeader.h>
 #include <cmath>
@@ -14,22 +15,17 @@ inline float measureLabel(const juce::Font& font, const juce::String& text) {
   glyphs.addLineOfText(font,text,0.f,0.f);
   return glyphs.getBoundingBox(0,-1,true).getWidth();
 }
-inline juce::Image makeFilledEmblem() {
-  const auto source=juce::ImageCache::getFromMemory(
+// Preserve the owner-supplied bitmap and original transparency/colours.
+inline juce::Image loadOwnerEmblem() {
+  return juce::ImageCache::getFromMemory(
       SkellyTuneRunes::skell_emblem_png,SkellyTuneRunes::skell_emblem_pngSize);
-  constexpr int n=skellytune::brand::size;
-  if(!source.isValid() || source.getWidth()!=n || source.getHeight()!=n)return source;
-  skellytune::brand::Alpha original{};
-  for(int y=0;y<n;++y)for(int x=0;x<n;++x)
-    original[static_cast<size_t>(y*n+x)]=source.getPixelAt(x,y).getAlpha();
-  const auto inside=skellytune::brand::silhouette(original);
-  auto filled=source.createCopy();
-  for(int y=0;y<n;++y)for(int x=0;x<n;++x)
-    if(inside[static_cast<size_t>(y*n+x)]) {
-      const auto ink=skellytune::brand::faceInk(static_cast<float>(x),static_cast<float>(y));
-      filled.setPixelAt(x,y,juce::Colour(skellytune::brand::green).interpolatedWith(juce::Colours::black,ink));
-    }
-  return filled;
+}
+inline juce::Image trimEmblem(const juce::Image& source) {
+  if(!source.isValid())return source;
+  int l=source.getWidth(),t=source.getHeight(),r=0,b=0;
+  for(int y=0;y<source.getHeight();++y)for(int x=0;x<source.getWidth();++x)
+    if(source.getPixelAt(x,y).getAlpha()>0){l=juce::jmin(l,x);t=juce::jmin(t,y);r=juce::jmax(r,x+1);b=juce::jmax(b,y+1);}
+  return r>l&&b>t?source.getClippedImage({l,t,r-l,b-t}):source;
 }
 struct Palette {
   juce::Colour body{0xffdedbd1}, surface{0xffebe8df}, edge{0xffaba99e},
@@ -48,9 +44,7 @@ public:
   Palette palette;
   float illumination = .6f, flare = 0, lightPhase = 0;
   HumHouseLookAndFeel() {
-    emblem=makeFilledEmblem();
-    if(emblem.isValid() && emblem.getWidth()==220 && emblem.getHeight()==220)
-      emblem=emblem.getClippedImage({20,20,192,184});
+    emblem=trimEmblem(loadOwnerEmblem());
     setTheme(0);
   }
   void setScale(float value) { scale = juce::jmax(0.1f, value); }
@@ -122,8 +116,8 @@ public:
     LookAndFeel_V4::drawLinearSlider(g, x, y, w, h, position, minimum,
                                      maximum, style, slider);
   }
-  // Restored original ceramic control: one cached face, one quiet travel arc,
-  // one inlaid pointer. No engraving, fluting, or extra decorative rings.
+  // Original crowned control with a quiet travel arc, inlaid pointer and
+  // the original Skelliere engraving. Keep the face and light stationary.
   const juce::Image& ceramicDial() const noexcept { return dialSurface; }
   void drawRotarySlider(juce::Graphics &g, int x, int y, int w, int h,
                         float position, float start, float end,
@@ -152,6 +146,25 @@ public:
     g.setOpacity(slider.isEnabled()?1.f:.55f);
     g.drawImage(dialSurface,juce::Rectangle<float>(cx-r,cy-r,2*r,2*r));
     g.setOpacity(1.f);
+    // Real Skelliere cutout, not its metal-disc geometry. A shallow engraved
+    // relief follows the shaft; the directional light and face stay fixed.
+    const auto& engraving=skellytune::rackdial::necroEngraving();
+    const auto& lip=skellytune::rackdial::necroEngraving(true);
+    if(engraving.isValid()&&lip.isValid()){
+      const float er=r*(small?.90f:1.0f);
+      const juce::Rectangle<float> rect(cx-er,cy-er,2*er,2*er);
+      const auto rotation=juce::AffineTransform::rotation(angle-(start+end)*.5f,cx,cy);
+      {juce::Graphics::ScopedSaveState relief(g);
+        g.setOpacity(slider.isEnabled()?(small?.62f:.86f):.36f);
+        g.addTransform(rotation.translated(juce::jmax(.40f,r*.010f),juce::jmax(.48f,r*.018f)));
+        g.drawImage(lip,rect);
+      }
+      {juce::Graphics::ScopedSaveState relief(g);
+        g.setOpacity(slider.isEnabled()?(small?.86f:1.f):.50f);
+        g.addTransform(rotation);
+        g.drawImage(engraving,rect);
+      }
+    }
     const auto ring=[&](float lo,float hi,juce::Colour ink,float width){
       if(hi-lo<.0001f)return;
       juce::Path p;p.addCentredArc(cx,cy,r*.948f,r*.948f,0.f,lo,hi,true);
@@ -162,12 +175,13 @@ public:
     ring(juce::jmin(origin,angle),juce::jmax(origin,angle),active.withAlpha(small?.76f:.78f),juce::jmax(.75f,r*.023f));
     const float sn=std::sin(angle),cs=-std::cos(angle);
     const auto index=[&](juce::Colour ink,float width){
-      juce::Path p;p.startNewSubPath(cx+sn*r*(small?.30f:.38f),cy+cs*r*(small?.30f:.38f));
-      p.lineTo(cx+sn*r*.73f,cy+cs*r*.73f);
+      juce::Path p;p.startNewSubPath(cx+sn*r*(small?.37f:.45f),cy+cs*r*(small?.37f:.45f));
+      p.lineTo(cx+sn*r*.76f,cy+cs*r*.76f);
       g.setColour(ink);g.strokePath(p,juce::PathStrokeType(width,juce::PathStrokeType::curved,juce::PathStrokeType::rounded));
     };
     index(juce::Colour(0xff080d09),juce::jmax(2.2f,r*.075f));
     index(active,juce::jmax(1.35f,r*.036f));
+    index(active.interpolatedWith(juce::Colours::white,.30f).withAlpha(.66f),juce::jmax(.50f,r*.012f));
     if(slider.isMouseOverOrDragging()||slider.hasKeyboardFocus(true))
       ring(start,end,active.withAlpha(.45f),juce::jmax(.65f,r*.015f));
   }
@@ -276,7 +290,7 @@ public:
             button.getProperties().getWithDefault("themeEmblem", false))) {
       juce::Graphics::ScopedSaveState state(g);
       const auto bounds=button.getLocalBounds().toFloat();
-      // Unboxed canonical mark. No second tile competes with the header.
+      // Owner-supplied original mark, with transparent margins trimmed only.
       if(emblem.isValid()) {
         g.setOpacity(button.isEnabled()?1.f:.45f);
         g.setImageResamplingQuality(juce::Graphics::highResamplingQuality);
