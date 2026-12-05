@@ -142,28 +142,43 @@ public:
     }
     juce::Graphics::ScopedSaveState state(g);
     g.setImageResamplingQuality(juce::Graphics::highResamplingQuality);
+    // Soft physical contact shadow; restricted to the existing slider bounds.
+    const float shadowR=r*1.05f;
+    const float shadowY=cy+r*.045f;
+    juce::ColourGradient contact(juce::Colours::black.withAlpha(.72f),cx,shadowY,
+        juce::Colours::transparentBlack,cx+shadowR,shadowY,true);
+    contact.addColour(.82,juce::Colours::black.withAlpha(.66f));
+    g.setGradientFill(contact);
+    g.fillEllipse(cx-shadowR,shadowY-shadowR,2*shadowR,2*shadowR);
     g.setOpacity(slider.isEnabled()?1.f:.55f);
     g.drawImage(dialSurface,juce::Rectangle<float>(cx-r,cy-r,2*r,2*r));
     g.setOpacity(1.f);
     const auto ring=[&](float lo,float hi,juce::Colour ink,float width){
       if(hi-lo<.0001f)return;
-      juce::Path p;p.addCentredArc(cx,cy,r*.948f,r*.948f,0.f,lo,hi,true);
+      juce::Path p;p.addCentredArc(cx,cy,r*.927f,r*.927f,0.f,lo,hi,true);
       g.setColour(ink);g.strokePath(p,juce::PathStrokeType(width,juce::PathStrokeType::curved,juce::PathStrokeType::rounded));
     };
-    // Keep the original continuous travel, subordinate to the pointer.
-    ring(start,end,juce::Colour(0xff343b36),juce::jmax(.80f,r*.019f));
+    // Deep recessed travel groove and layered LED diffusion. Preserve the
+    // actual unipolar/bipolar values; never illuminate an inactive segment.
+    ring(start,end,juce::Colour(0xff050805),juce::jmax(2.2f,r*.089f));
+    ring(start,end,juce::Colour(0xff344039),juce::jmax(.85f,r*.025f));
     const float lo=juce::jmin(origin,angle),hi=juce::jmax(origin,angle);
-    if(slider.isEnabled())ring(lo,hi,active.withAlpha(.15f),juce::jmax(2.4f,r*.072f));
-    ring(lo,hi,active.withAlpha(.96f),juce::jmax(1.05f,r*.034f));
+    if(slider.isEnabled()) {
+      ring(lo,hi,active.withAlpha(.075f),juce::jmax(3.2f,r*.145f));
+      ring(lo,hi,active.withAlpha(.12f),juce::jmax(2.7f,r*.100f));
+      ring(lo,hi,active.withAlpha(.30f),juce::jmax(2.1f,r*.067f));
+    }
+    ring(lo,hi,active.withAlpha(.98f),juce::jmax(1.35f,r*.044f));
     const float sn=std::sin(angle),cs=-std::cos(angle);
     const auto index=[&](juce::Colour ink,float width){
       juce::Path p;p.startNewSubPath(cx+sn*r*(small?.37f:.45f),cy+cs*r*(small?.37f:.45f));
-      p.lineTo(cx+sn*r*.76f,cy+cs*r*.76f);
+      p.lineTo(cx+sn*r*.735f,cy+cs*r*.735f);
       g.setColour(ink);g.strokePath(p,juce::PathStrokeType(width,juce::PathStrokeType::curved,juce::PathStrokeType::rounded));
     };
     index(juce::Colour(0xff080d09),juce::jmax(2.2f,r*.075f));
-    index(active,juce::jmax(1.35f,r*.036f));
-    index(active.interpolatedWith(juce::Colours::white,.22f).withAlpha(.62f),juce::jmax(.50f,r*.012f));
+    if(slider.isEnabled()) index(active.withAlpha(.22f),juce::jmax(2.f,r*.067f));
+    index(active,juce::jmax(1.45f,r*.039f));
+    index(active.interpolatedWith(juce::Colours::white,.16f).withAlpha(.66f),juce::jmax(.55f,r*.014f));
     if(slider.isMouseOverOrDragging()||slider.hasKeyboardFocus(true))
       ring(start,end,active.withAlpha(.45f),juce::jmax(.65f,r*.015f));
   }

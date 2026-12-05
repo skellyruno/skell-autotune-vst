@@ -415,12 +415,29 @@ static int runSmoke(int argc, char** argv)
                         visible |= ink.getGreen()>140 && ink.getGreen()>ink.getRed()+55 && ink.getGreen()>ink.getBlue()+55;
                     }
                 if(!visible){std::cerr<<"FAIL inlay contrast "<<scene.name<<" / "<<dial->getName()<<" @ "<<position<<"\n";return 88;}
+                // The decorative halo must not illuminate the inactive half
+                // of a dial. Sample away from endpoints and the pointer.
+                const bool bipolar=bool(dial->getProperties().getWithDefault("bipolarDial",false));
+                const double from=bipolar?.5:0.;
+                for(const double fraction : {.25,.75}) {
+                    const float q=params.startAngleRadians+float(fraction)*(params.endAngleRadians-params.startAngleRadians);
+                    const int ax=juce::roundToInt(cx+std::sin(q)*radius*.927f);
+                    const int ay=juce::roundToInt(cy-std::cos(q)*radius*.927f);
+                    bool on=false;
+                    for(int yy=juce::jmax(0,ay-1);yy<juce::jmin(imageDial.getHeight(),ay+2);++yy)
+                        for(int xx=juce::jmax(0,ax-1);xx<juce::jmin(imageDial.getWidth(),ax+2);++xx){
+                            const auto ink=imageDial.getPixelAt(xx,yy);
+                            on |= ink.getGreen()>125 && ink.getGreen()>ink.getRed()+55 && ink.getGreen()>ink.getBlue()+55;
+                        }
+                    const bool expected=fraction>std::min(from,position)&&fraction<std::max(from,position);
+                    if(on!=expected){std::cerr<<"FAIL arc feedback "<<scene.name<<" / "<<dial->getName()<<" @ "<<position<<" fraction "<<fraction<<"\n";return 93;}
+                }
             }
             dial->setValue(saved,juce::sendNotificationSync);
         }
         if(speedNumber->findColour(juce::Label::textColourId).getARGB()!=skellytune::brand::green ||
            humanizeNumber->findColour(juce::Label::textColourId).getARGB()!=skellytune::brand::green)return 89;
-        std::cout<<"PASS 9 actual knob positions and consistent readouts: "<<scene.name<<"\n";
+        std::cout<<"PASS 9 actual knob positions, 18 arc samples and consistent readouts: "<<scene.name<<"\n";
         const auto file = outputDir.getChildFile(
             "skellytune-" + juce::String(scene.name) + ".png");
         juce::FileOutputStream stream(file);
