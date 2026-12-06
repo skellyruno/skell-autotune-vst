@@ -44,13 +44,24 @@ class ReleaseWorkflowContractTests(unittest.TestCase):
         self.assertIsNotNone(publish)
         self.assertRegex(publish.group(1), r"(?m)^\s+needs:\s*\[build,\s*dsp-regression\]\s*$")
 
-    def test_meta25_linked_source_review_blocks_distribution(self):
+    def test_preview_scoped_to_owner_pr_and_public_release_stays_blocked(self):
         upload = re.search(
             r"(?ms)^      - name: Upload verified Windows VST3 preview\n(.*?)(?=^      - name:|^  publish:)",
             WORKFLOW,
         )
         self.assertIsNotNone(upload)
-        self.assertIn("if: ${{ false }}", upload.group(1))
+        for condition in (
+            "github.event_name == 'pull_request'",
+            "github.event.pull_request.number == 10",
+            "github.event.pull_request.head.repo.full_name == github.repository",
+            "github.event.pull_request.head.ref == 'fix/skellytune-og-trusted-motion-20261122'",
+            "github.repository == 'skellyruno/skell-autotune-vst'",
+        ):
+            self.assertIn(condition, upload.group(1))
+        self.assertIn("retention-days: 7", upload.group(1))
+        self.assertIn("python scripts/prepare_preview_sources.py --build build --output artifacts/preview-source", WORKFLOW)
+        self.assertLess(WORKFLOW.index("Assemble matching preview source and license materials"),
+                        WORKFLOW.index("Upload verified Windows VST3 preview"))
         self.assertIn("Block public release until MetaTune linked-source licensing is approved", WORKFLOW)
         publish = re.search(r"(?ms)^  publish:\n(.*)\Z", WORKFLOW)
         self.assertIn("if: ${{ false }}", publish.group(1))

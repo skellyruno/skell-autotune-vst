@@ -266,16 +266,24 @@ jobs:
           --bundle build/HumHouseVocalTune_artefacts/Release/VST3/SkellyTune.vst3
           --output artifacts/SkellyTune-Windows-x64.zip
 
-      # Owner requested downloadable engineering test build for PR #10.
-      # Unrelated public PRs/forks remain blocked; releases need approval.
+      # Owner authorized this engineering preview on PR #10 only.
+      # Public repository artifacts are accessible to other authenticated users.
+      # Commercial release and identity/licensing approval remain separate.
+      - name: Assemble matching preview source and license materials
+        if: ${{ github.event_name == 'pull_request' && github.event.pull_request.number == 10 && github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.head.ref == 'fix/skellytune-og-trusted-motion-20261122' && github.repository == 'skellyruno/skell-autotune-vst' }}
+        shell: pwsh
+        run: |
+          python scripts/prepare_preview_sources.py --build build --output artifacts/preview-source
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
       - name: Upload verified Windows VST3 preview
-        if: ${{ false }} # AGPL linked-source distribution review required
+        if: ${{ github.event_name == 'pull_request' && github.event.pull_request.number == 10 && github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.head.ref == 'fix/skellytune-og-trusted-motion-20261122' && github.repository == 'skellyruno/skell-autotune-vst' }}
         uses: actions/upload-artifact@v6
         with:
           name: SkellyTune-Windows-VST3
-          path: artifacts/*
+          path: artifacts/
           if-no-files-found: error
-          retention-days: 30
+          retention-days: 7
 
   publish:
     name: Attach owner-approved release assets
