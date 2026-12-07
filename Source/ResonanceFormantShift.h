@@ -5,6 +5,9 @@
 #include <cstdint>
 #include <cmath>
 #include <complex>
+#if defined(__SSE2__) || defined(_M_X64)
+#include <emmintrin.h>
+#endif
 
 namespace humtune {
 // Causal vocal-tract envelope relocation. Estimate a smooth all-pole LPC
@@ -75,12 +78,17 @@ public:
         const bool identical=equalRun>=taps;
         std::array<float,2> output{};
         const float mix=transition?std::min(1.f,float(fadePosition+1)/fadeFrames):0.f;
-        for(int c=0;c<(identical?1:2);++c){const float* h=history[c].data()+position;
-            const float from=identity[active]?input[c]:dot(coeff[active].data(),h,taps);
-            const float to=!transition?from:identity[1-active]?input[c]:dot(coeff[1-active].data(),h,taps);
-            const float y=from+(to-from)*mix;output[c]=std::isfinite(y)?y:input[c];
+        if(identical){
+            const float* h=history[0].data()+position;
+            const float from=identity[active]?input[0]:dot(coeff[active].data(),h,taps);
+            const float to=!transition?from:identity[1-active]?input[0]:dot(coeff[1-active].data(),h,taps);
+            const float y=from+(to-from)*mix;output[0]=output[1]=std::isfinite(y)?y:input[0];
+        }else{
+            const float* l=history[0].data()+position;const float* r=history[1].data()+position;
+            const auto from=identity[active]?std::array<float,2>{input[0],input[1]}:dotStereo(coeff[active].data(),l,r,taps);
+            const auto to=!transition?from:identity[1-active]?std::array<float,2>{input[0],input[1]}:dotStereo(coeff[1-active].data(),l,r,taps);
+            for(int c=0;c<2;++c){const float y=from[c]+(to[c]-from[c])*mix;output[c]=std::isfinite(y)?y:input[c];}
         }
-        if(identical)output[1]=output[0];
         if(transition&&++fadePosition>=fadeFrames){active=1-active;transition=false;}
         if(std::abs(target)<1.e-5f&&!transition&&identity[active]){reset();return {l,r};}
         return output;
@@ -95,6 +103,20 @@ private:
         for(;i+7<n;i+=8){x0+=a[i]*b[i];x1+=a[i+1]*b[i+1];x2+=a[i+2]*b[i+2];x3+=a[i+3]*b[i+3];
             x4+=a[i+4]*b[i+4];x5+=a[i+5]*b[i+5];x6+=a[i+6]*b[i+6];x7+=a[i+7]*b[i+7];}
         float sum=((x0+x1)+(x2+x3))+((x4+x5)+(x6+x7));for(;i<n;++i)sum+=a[i]*b[i];return sum;
+    }
+    static std::array<float,2> dotStereo(const float* a,const float* l,const float* r,int n) noexcept {
+#if defined(__SSE2__) || defined(_M_X64)
+        __m128 l0=_mm_setzero_ps(),l1=l0,r0=l0,r1=l0;int i=0;
+        for(;i+7<n;i+=8){const auto a0=_mm_loadu_ps(a+i),a1=_mm_loadu_ps(a+i+4);
+            l0=_mm_add_ps(l0,_mm_mul_ps(a0,_mm_loadu_ps(l+i)));l1=_mm_add_ps(l1,_mm_mul_ps(a1,_mm_loadu_ps(l+i+4)));
+            r0=_mm_add_ps(r0,_mm_mul_ps(a0,_mm_loadu_ps(r+i)));r1=_mm_add_ps(r1,_mm_mul_ps(a1,_mm_loadu_ps(r+i+4)));}
+        alignas(16) float x[8],y[8];_mm_store_ps(x,l0);_mm_store_ps(x+4,l1);_mm_store_ps(y,r0);_mm_store_ps(y+4,r1);
+        float left=((x[0]+x[1])+(x[2]+x[3]))+((x[4]+x[5])+(x[6]+x[7]));
+        float right=((y[0]+y[1])+(y[2]+y[3]))+((y[4]+y[5])+(y[6]+y[7]));
+        for(;i<n;++i){left+=a[i]*l[i];right+=a[i]*r[i];}return {left,right};
+#else
+        return {dot(a,l,n),dot(a,r,n)};
+#endif
     }
     void reset() noexcept {
         for(auto& w:window)w.fill(0.);

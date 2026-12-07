@@ -51,7 +51,7 @@ static int runSmoke(int argc, char** argv)
         std::cerr << "FAIL: embedded Blender atlas could not be decoded\n";
         return 42;
     }
-    skellytune::visual::FigureFrames frames;
+    auto framesStorage=std::make_unique<skellytune::visual::FigureFrames>();auto& frames=*framesStorage;
     for (const float h : {0.0f, 0.07f, .5f, .93f, 1.0f}) {
         if (!frames.update(h) || !frames.body.isValid() || !frames.head.isValid())
             return 43;
@@ -71,7 +71,7 @@ static int runSmoke(int argc, char** argv)
 #endif
     // The removed controls must not be exposed even after loading old state.
     {
-        HumHouseVocalTuneProcessor legacy;
+        auto legacyStorage=std::make_unique<HumHouseVocalTuneProcessor>();auto& legacy=*legacyStorage;
         auto state=legacy.getAPVTS().copyState();
         for(const char* id : {"lowLatencyMode", "lowLatencyFastHop"}) {
             juce::ValueTree obsolete("PARAM");
@@ -101,7 +101,7 @@ static int runSmoke(int argc, char** argv)
         legacy.releaseResources();
         std::cout<<"PASS retired latency controls, legacy state cleanup and fixed preset PDC\n";
     }
-    HumHouseVocalTuneProcessor processor;
+    auto processorStorage=std::make_unique<HumHouseVocalTuneProcessor>();auto& processor=*processorStorage;
     processor.prepareToPlay(48000.0, 512);
     std::unique_ptr<juce::AudioProcessorEditor> editor(processor.createEditor());
     if (!editor)
@@ -908,7 +908,7 @@ static int runSmoke(int argc, char** argv)
             PositionInfo position;
             juce::Optional<PositionInfo> getPosition() const override {return position;}
         } head;
-        HumHouseVocalTuneProcessor edited;
+        auto editedStorage=std::make_unique<HumHouseVocalTuneProcessor>();auto& edited=*editedStorage;
         edited.setPlayHead(&head);edited.prepareToPlay(48000.,127);
         if(!edited.addGraphEdit({500,1500,59}))return 130;
         head.position.setIsPlaying(true);
@@ -929,7 +929,7 @@ static int runSmoke(int argc, char** argv)
         int voicedCaptured=0;
         for(const auto& frame:captured)if(frame.pitch>=0)++voicedCaptured;
         if(voicedCaptured<80||captured.front().ms<0||captured.back().ms<1900)return 137;
-        PitchGraphView backgroundView;
+        auto backgroundViewStorage=std::make_unique<PitchGraphView>();auto& backgroundView=*backgroundViewStorage;
         backgroundView.syncCapture(edited.getGraphCapture(),2000,false);
         if(backgroundView.voicedSamples()<80||!backgroundView.hasHostClock())return 138;
         std::cout<<"PASS processor capture while editor closed: "<<voicedCaptured<<" voiced frames\n";
@@ -971,7 +971,7 @@ static int runSmoke(int argc, char** argv)
     if(pitchGraph->voicedSamples()!=frozen)return 124;
     if(!processor.addGraphEdit({10100,10600,59}))return 125;
     juce::MemoryBlock saved;processor.getStateInformation(saved);
-    HumHouseVocalTuneProcessor restored;restored.setStateInformation(saved.getData(),int(saved.getSize()));
+    auto restoredStorage=std::make_unique<HumHouseVocalTuneProcessor>();auto& restored=*restoredStorage;restored.setStateInformation(saved.getData(),int(saved.getSize()));
     if(restored.graphEdit(skelly::PitchEditTimeline::kCapacity-1).targetMidi!=59)return 126;
     if(!processor.undoGraphEdit()||processor.graphEdit(skelly::PitchEditTimeline::kCapacity-1).valid())return 127;
     if(!processor.redoGraphEdit()||processor.graphEdit(skelly::PitchEditTimeline::kCapacity-1).targetMidi!=59)return 132;
@@ -1001,9 +1001,76 @@ static int runSmoke(int argc, char** argv)
         if(!stream.openedOk()||!png.writeImageToStream(captured,stream))return 117;
     }
     std::cout<<"PASS live graph from real processor readbacks, "<<pitchGraph->voicedSamples()<<" voiced samples\n";
+    // Measure actual graph snapshots with full bounded history, not a
+    // fabricated UI mockup. Capture values here are synthetic stress input.
+    auto history=std::make_unique<humtune::graph::Capture>();
+    for(int i=0;i<8192;++i){
+        const float hz=220.f*std::exp2(float((i/12)%17)/12.f);
+        history->push(i*15,hz,hz,0.f,.95f,440.f,.2f);
+    }
+    pitchGraph->setHeld(false);pitchGraph->clear();
+    pitchGraph->syncCapture(*history,122880,false);pitchGraph->setHeld(true);
+    editor->setSize(700,640);
+    std::vector<double> graphPaint,graphSync;
+    for(int i=0;i<40;++i){
+        auto start=std::chrono::steady_clock::now();
+        const auto shot=pitchGraph->createComponentSnapshot(pitchGraph->getLocalBounds(),true);
+        graphPaint.push_back(std::chrono::duration<double,std::milli>(std::chrono::steady_clock::now()-start).count());
+        if(!shot.isValid())return 145;
+    }
+    pitchGraph->setHeld(false);
+    for(int i=0;i<40;++i){
+        const int ms=122880+i*15;
+        history->push(ms,220,220,0,.95f,440,.2f);
+        auto start=std::chrono::steady_clock::now();pitchGraph->syncCapture(*history,ms,true);
+        graphSync.push_back(std::chrono::duration<double,std::milli>(std::chrono::steady_clock::now()-start).count());
+    }
+    const auto p99=[](std::vector<double>& values){std::sort(values.begin(),values.end());return values[size_t((values.size()-1)*.99)];};
+    juce::String report="{\"graph_held_snapshot_p99_ms\":"+juce::String(p99(graphPaint),6)+",\"graph_live_sync_p99_ms\":"+juce::String(p99(graphSync),6)+",\"processor_runs\":[";
+    std::cout<<"Graph full-history held snapshot p99 "<<p99(graphPaint)<<" ms, live sync p99 "<<p99(graphSync)<<" ms\n";
     actualEditor->setGraphMode(false);
     editor.reset();
     processor.releaseResources();
+    // Four real JUCE processor instances, editor closed, preallocated audio.
+    // Offline wall-clock timing; this is not a physical DAW deadline claim.
+    bool firstRun=true;
+    for(const int rate:{48000,192000})for(const int block:{32,128}){
+        std::array<std::unique_ptr<HumHouseVocalTuneProcessor>,4> instances;
+        std::array<juce::AudioBuffer<float>,4> buffers;
+        juce::MidiBuffer notes;
+        std::vector<float> source(size_t(rate)*2);
+        for(int j=0;j<rate*2;++j){const double t=double(j)/rate;source[size_t(j)]=float(.18*std::sin(juce::MathConstants<double>::twoPi*220.*t)+.035*std::sin(juce::MathConstants<double>::twoPi*440.*t));}
+        for(size_t j=0;j<instances.size();++j){
+            instances[j]=std::make_unique<HumHouseVocalTuneProcessor>();
+            auto* formant=instances[j]->getAPVTS().getParameter("formantShiftWide");if(!formant)return 146;
+            formant->setValueNotifyingHost(formant->convertTo0to1(12.f));
+            instances[j]->prepareToPlay(rate,block);buffers[j].setSize(2,block);
+            if(instances[j]->getLatencySamples()!=std::max(8,int(std::lround(.0002*rate))))return 147;
+        }
+        std::vector<double> times;times.reserve(size_t(rate)*15/block+1);
+        int misses=0;double peak=0;
+        const double deadline=1000.*block/rate;
+        for(int offset=0;offset+block<=rate*15;offset+=block){
+            for(auto& audio:buffers)for(int i=0;i<block;++i){
+                const float x=source[size_t(offset+i)%source.size()];
+                audio.setSample(0,i,x);audio.setSample(1,i,-.5f*x);
+            }
+            const auto start=std::chrono::steady_clock::now();
+            for(size_t j=0;j<instances.size();++j)instances[j]->processBlock(buffers[j],notes);
+            const double ms=std::chrono::duration<double,std::milli>(std::chrono::steady_clock::now()-start).count();
+            times.push_back(ms);misses+=ms>deadline;
+            for(const auto& audio:buffers)for(int c=0;c<2;++c)for(int i=0;i<block;++i){
+                const float x=audio.getSample(c,i);if(!std::isfinite(x))return 148;peak=std::max(peak,double(std::abs(x)));
+            }
+        }
+        for(auto& instance:instances){if(instance->getLatencySamples()!=std::max(8,int(std::lround(.0002*rate))))return 149;instance->releaseResources();}
+        const double tail=p99(times);
+        if(!firstRun)report+=",";firstRun=false;
+        report+="{\"sample_rate\":"+juce::String(rate)+",\"block\":"+juce::String(block)+",\"instances\":4,\"seconds\":15,\"p99_ms\":"+juce::String(tail,6)+",\"max_ms\":"+juce::String(times.back(),6)+",\"deadline_ms\":"+juce::String(deadline,6)+",\"misses\":"+juce::String(misses)+",\"peak\":"+juce::String(peak,6)+"}";
+        std::cout<<"Four processors "<<rate<<"/"<<block<<" p99 "<<tail<<" ms, deadline misses "<<misses<<"\n";
+    }
+    report+="]}";
+    if(!outputDir.getChildFile("native-performance.json").replaceWithText(report))return 150;
     std::cout << "PASS approved retune direction: clockwise faster; "
                  "display 0=instant, 100=slow\n";
     return 0;

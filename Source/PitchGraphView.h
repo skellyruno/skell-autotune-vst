@@ -3,6 +3,7 @@
 #include "GraphViewport.hpp"
 #include "PitchEditTimeline.hpp"
 #include "GraphSegmentation.h"
+#include "GraphPaintCache.h"
 #include "GraphCapture.h"
 #include <array>
 #include <algorithm>
@@ -46,7 +47,7 @@ public:
             if(held){if(hostMs!=lastHost)repaint();lastHost=hostMs;return;}
             if(follow)viewEnd=clock;
             if(source.read(captured,captureRevision)){
-                count=0;writeIndex=0;
+                paintCache.invalidate();count=0;writeIndex=0;
                 for(const auto& f:captured){samples[writeIndex]={f.ms*.001,f.pitch,f.target,f.cents};writeIndex=(writeIndex+1)%samples.size();++count;}
                 if(follow){for(size_t n=count;n>0;--n){const auto& p=sampleAt(n-1);if(p.time<=clock&&p.pitch>=0){
                     if(!anchored||p.pitch<lowNote+2||p.pitch>lowNote+21){lowNote=juce::jlimit(0,104,int(p.pitch)-12);anchored=true;}break;}}}
@@ -62,9 +63,9 @@ public:
     bool isHeld() const noexcept{return held;}
     bool hasHostClock() const noexcept{return hostClock;}
     int segmentCount() const noexcept{return int(makeSegments().second);}
-    void clear(){captureRevision=~uint64_t{0};count=writeIndex=0;clock=viewEnd=0;timeWindow=0;status.clear();lastHost=-1;hostClock=false;lowNote=48;anchored=false;selected=-1;dragging=false;repaint();}
+    void clear(){paintCache.invalidate();captureRevision=~uint64_t{0};count=writeIndex=0;clock=viewEnd=0;timeWindow=0;status.clear();lastHost=-1;hostClock=false;lowNote=48;anchored=false;selected=-1;dragging=false;repaint();}
     size_t voicedSamples() const noexcept{
-        size_t n=0;for(size_t i=0;i<count;++i)if(sampleAt(i).pitch>=0)++n;return n;
+        return paintCache.voicedSamples(count,[this](size_t i){return sampleAt(i);});
     }
     void push(float hz,float target,float cents,float confidence,float ref,float level,float elapsed,
               int64_t hostMs=-1,bool playing=true){
@@ -75,7 +76,7 @@ public:
             clock=double(hostMs)*.001;lastHost=hostMs;
         }else{
             if(hostClock)clear();
-            clock+=std::clamp(double(elapsed),0.,.1);
+            clock+=std::clamp(std::isfinite(elapsed)?double(elapsed):0.,0.,.1);
         }
         viewEnd=clock;
         const auto midi=[ref](float f){return f>0&&ref>0&&std::isfinite(f)?69.f+12.f*std::log2(f/ref):-1.f;};
@@ -87,7 +88,7 @@ public:
             anchored=true;
         }
         samples[writeIndex]={clock,valid?note:-1.f,valid?midi(target):-1.f,valid&&std::isfinite(cents)?cents:0.f};
-        writeIndex=(writeIndex+1)%samples.size();count=std::min(count+1,samples.size());repaint();
+        writeIndex=(writeIndex+1)%samples.size();count=std::min(count+1,samples.size());paintCache.invalidate();repaint();
     }
     void mouseWheelMove(const juce::MouseEvent& e,const juce::MouseWheelDetails& d)override{
         if(e.mods.isCtrlDown()||e.mods.isCommandDown()){
@@ -142,7 +143,7 @@ public:
                 dragTarget=saved.targetMidi;dragStartY=e.position.y;dragging=true;repaint();return;
             }
         }
-        const auto segs=makeSegments();
+        const auto& segs=makeSegments();
         for(size_t i=0;i<segs.second;++i){const auto& n=segs.first[i];
             if(at>=n.start-.015&&at<=n.end+.015&&std::abs(n.note-note)<=1){
                 selected=int(i);dragSegment=n;dragTarget=n.note;dragStartY=e.position.y;dragging=hostClock;break;
@@ -178,7 +179,7 @@ public:
         g.setColour(juce::Colour(0xffa7b6ac));g.setFont(juce::Font(juce::FontOptions(juce::jmax(9.f,11*s))));
         g.drawFittedText(hostClock?"DAW TIME":"LIVE ANALYSIS",header.toNearestInt(),juce::Justification::centredLeft,1);
         auto footer=b.removeFromBottom(31*s);
-        const auto segs=makeSegments();
+        const auto& segs=makeSegments();
         juce::String info=hostClock?"Drag note to retune  /  Right-click edit tools  /  Ctrl-wheel zoom":"Play in DAW to enable edits  /  Silver: input  /  Green: estimated output";
         if(dragging||(selected>=0&&size_t(selected)<segs.second)){const auto& n=dragging?dragSegment:segs.first[size_t(selected)];
             info=juce::MidiMessage::getMidiNoteName(dragging?dragTarget:n.note,true,true,4)+"  |  "+juce::String(juce::roundToInt((n.end-n.start)*1000))+" ms"+(hostClock?"  |  Drag to edit":"  |  Live analysis only");}
@@ -221,7 +222,8 @@ public:
         if(hostClock&&getEdit)for(int i=0;i<skelly::PitchEditTimeline::kCapacity;++i){const auto e=getEdit(i);if(e.valid())drawBlock(e.startMs*.001,e.endMs*.001,e.targetMidi,false,true);}
         if(dragging&&dragTarget!=dragSegment.note)drawBlock(dragSegment.start,dragSegment.end,dragTarget,true,true);
         juce::Path raw,goal,estimated;bool last=false,lastTarget=false;double previous=-1;
-        for(size_t n=0;n<count;++n){const auto& p=sampleAt(n);
+        const size_t first=humtune::graph::firstVisible(count,[this](size_t i){return sampleAt(i);},viewEnd,windowSeconds());
+        for(size_t n=first;n<count;++n){const auto& p=sampleAt(n);
             if(viewEnd-p.time>windowSeconds()||p.time>viewEnd)continue;
             if(previous>=0&&skelly::graphDiscontinuity(int64_t(previous*1000.),int64_t(p.time*1000.)))last=lastTarget=false;
             previous=p.time;if(p.pitch<0){last=lastTarget=false;continue;}
@@ -240,8 +242,8 @@ private:
     struct Sample{double time=0;float pitch=-1,target=-1,cents=0;};
     using Segment=humtune::graph::Segment;
     const Sample& sampleAt(size_t i)const noexcept{return samples[(writeIndex+samples.size()-count+i)%samples.size()];}
-    std::pair<std::array<Segment,1024>,size_t> makeSegments()const noexcept{
-        return humtune::graph::segment<1024>(count,[this](size_t i){return sampleAt(i);});
+    const humtune::graph::PaintCache<1024>::Segments& makeSegments()const noexcept{
+        return paintCache.segments(count,[this](size_t i){return sampleAt(i);});
     }
     void showResult(bool ok,const juce::String& success,const juce::String& failure){status=ok?success:failure;repaint();}
     float zoom()const noexcept{return juce::jlimit(.60f,1.6f,getWidth()/676.f);}
@@ -254,6 +256,7 @@ private:
     }
     int noteAt(float py,juce::Rectangle<float> plot)const noexcept{return lowNote+int((plot.getBottom()-py)/plot.getHeight()*24.f);}
     std::array<Sample,humtune::graph::Capture::capacity> samples{};
+    humtune::graph::PaintCache<1024> paintCache;
     std::vector<humtune::graph::Capture::Frame> captured;
     uint64_t captureRevision=~uint64_t{0};size_t writeIndex=0,count=0;
     double clock=0,viewEnd=0,timeWindow=0;int64_t lastHost=-1;

@@ -1,5 +1,6 @@
 #include "../Source/GraphEditStore.h"
 #include "../Source/GraphSegmentation.h"
+#include "../Source/GraphPaintCache.h"
 #include "../Source/GraphCapture.h"
 #include <cstdlib>
 #include <iostream>
@@ -67,5 +68,24 @@ int main(){
         need(capture.read(history,cursor)&&history.size()==humtune::graph::Capture::capacity,"full history retained");
         for(size_t i=1;i<history.size();++i)need(history[i-1].ms<history[i].ms,"capture chronological order");
     }
+    humtune::graph::PaintCache<1024> paintCache;
+    std::vector<Frame> longHistory;
+    for(int i=0;i<8192;++i)longHistory.push_back({.015*i,i%43==0?-1.f:float(55+(i/12)%17)+.1f*std::sin(i*.21f)});
+    const auto at=[&](size_t i){return longHistory[i];};
+    const auto compareCache=[&](){
+        const auto expected=humtune::graph::segment<1024>(longHistory.size(),at);
+        const auto& actual=paintCache.segments(longHistory.size(),at);
+        need(expected.second==actual.second,"cached segment count");
+        for(size_t i=0;i<expected.second;++i){auto a=expected.first[i],b=actual.first[i];
+            need(a.start==b.start&&a.end==b.end&&a.note==b.note&&a.frames==b.frames,"cached segment parity");}
+        size_t voiced=0;for(const auto& x:longHistory)voiced+=x.pitch>=0;
+        need(voiced==paintCache.voicedSamples(longHistory.size(),at),"cached voiced count");
+    };
+    compareCache();compareCache();
+    for(int i=0;i<4000;++i){const double end=.031*i,window=1.+(i%30);size_t expected=0;
+        while(expected<longHistory.size()&&end-longHistory[expected].time>window)++expected;
+        need(expected==humtune::graph::firstVisible(longHistory.size(),at,end,window),"visible history range");}
+    longHistory.erase(longHistory.begin(),longHistory.begin()+500);paintCache.invalidate();compareCache();
+    longHistory.clear();paintCache.invalidate();compareCache();
     std::cout<<"PASS graph overlap, history, capacity, split/join, precise boundary, legacy restore, concurrent publication, robust note segmentation\n";
 }
