@@ -5,6 +5,7 @@
 #include <iostream>
 #include <vector>
 #include <thread>
+#include <limits>
 static void need(bool value,const char* message){if(!value){std::cerr<<message<<'\n';std::exit(1);}}
 int main(){
     using Store=humtune::GraphEditStore;
@@ -45,5 +46,15 @@ int main(){
     capture.clear();need(capture.read(history,cursor)&&history.empty(),"capture clear does not retain stale data");
     capture.push(1000,220,220,0,.95f,440,.2f);capture.push(1000+humtune::graph::Capture::capacity*humtune::graph::Capture::bucketMs,440,440,0,.95f,440,.2f);
     need(capture.read(history,cursor)&&history.size()==1&&history[0].pitch==69,"bounded capture wrap");
+    capture.clear();need(capture.read(history,cursor)&&history.empty(),"clear for onset regression");
+    capture.push(0,0,0,0,0,440,0);
+    capture.push(3,440,440,0,.95f,440,.2f);
+    need(capture.read(history,cursor)&&history.size()==1&&history[0].pitch==69,"voiced onset after unvoiced first observation in bucket");
+    capture.push(4,220,220,0,.95f,440,.2f);
+    need(!capture.read(history,cursor),"retain first valid observation in a continuous bucket");
+    capture.push(1,220,220,0,.95f,440,.2f);
+    need(capture.read(history,cursor)&&history.size()==1&&history[0].pitch==57,"backward seek inside same bucket replaces old observation");
+    capture.push(15,440,std::numeric_limits<float>::max(),0,.95f,440,.2f);
+    need(capture.read(history,cursor)&&history.size()==2&&history[1].target==-1,"out-of-range target cannot enter graph");
     std::cout<<"PASS graph overlap, history, capacity, split/join, precise boundary, legacy restore, concurrent publication, robust note segmentation\n";
 }

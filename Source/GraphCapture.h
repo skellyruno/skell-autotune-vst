@@ -20,10 +20,21 @@ public:
     void push(int64_t ms,float hz,float goal,float cents,float confidence,float reference,float level) noexcept {
         if(ms<0||ms>2147483647LL)return;
         const auto generation=epoch.load();const int64_t bucket=ms/bucketMs;
-        if(lastEpoch==generation&&lastBucket==bucket)return;
-        lastEpoch=generation;lastBucket=bucket;
-        const auto midi=[reference](float f){return f>0&&reference>0&&std::isfinite(f)?69.f+12.f*std::log2(f/reference):-1.f;};
-        const float note=midi(hz);const bool valid=level>.002f&&confidence>.35f&&note>=0&&note<=127;
+        // Keep the first voiced observation, not necessarily the first hop.
+        // A backward seek must invalidate deduplication even in the same bucket.
+        const bool same=lastEpoch==generation&&lastBucket==bucket&&ms>=lastMs;
+        lastMs=ms;
+        if(same&&lastValid)return;
+        const auto midi=[reference](float f){
+            if(!std::isfinite(f)||!std::isfinite(reference)||f<=0||reference<=0)return -1.f;
+            const float n=69.f+12.f*std::log2(f/reference);
+            return n>=0&&n<=127?n:-1.f;
+        };
+        const bool eligible=std::isfinite(level)&&std::isfinite(confidence)&&level>.002f&&confidence>.35f;
+        const float note=eligible?midi(hz):-1.f;
+        const bool valid=note>=0;
+        if(same&&!valid)return;
+        lastEpoch=generation;lastBucket=bucket;lastValid=valid;
         auto& slot=slots[size_t(bucket)%capacity];
         slot.seq.fetch_add(1);slot.ms.store(ms);slot.generation.store(generation);
         slot.pitch.store(valid?note:-1.f);slot.target.store(valid?midi(goal):-1.f);
@@ -47,6 +58,6 @@ private:
     struct Slot{std::atomic<uint64_t> seq{0},generation{0};std::atomic<int64_t> ms{-1};std::atomic<float> pitch{-1},target{-1},cents{0};};
     std::unique_ptr<Slot[]> slots;
     std::atomic<uint64_t> epoch{1},revision{0};
-    int64_t lastBucket=-1;uint64_t lastEpoch=0;
+    int64_t lastBucket=-1,lastMs=-1;uint64_t lastEpoch=0;bool lastValid=false;
 };
 } // namespace humtune::graph
