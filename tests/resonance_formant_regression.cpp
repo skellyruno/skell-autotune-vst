@@ -26,6 +26,18 @@ template<class Shift> static Result measure(int fs,float shift){Shift f;f.prepar
     const int lag=int(std::lround(fs/110.));double err=0,power=0;for(int j=fs+lag;j<n;++j){const auto d=a[j]-a[j-lag];err+=d*d;power+=a[j]*a[j];}
     r.fundamental=std::sqrt(err/std::max(1.e-12,power));std::sort(timings.begin(),timings.end());r.p99=timings[size_t((timings.size()-1)*.99)];r.maxMs=timings.back();return r;}
 int main(){for(int rate:{44100,48000,96000,192000}){
+    // Both lanes must share an envelope without switching the analysis
+    // waveform when the dominant lane changes. Channel swap is exact.
+    humtune::ResonanceFormantShift leftFirst,rightFirst;
+    leftFirst.prepare(rate);rightFirst.prepare(rate);
+    leftFirst.setSemitones(12.f);rightFirst.setSemitones(12.f);
+    for(int i=0;i<rate*2;++i){
+        const double time=double(i)/rate;
+        const float x=vocal(time,110.),a=float(.55+.35*std::sin(tau*3*time));
+        const float l=x*a,r=-x*(1.1f-a);
+        const auto u=leftFirst.process(l,r),v=rightFirst.process(r,l);
+        need(u[0]==v[1]&&u[1]==v[0],"stereo formant channel-swap invariance");
+    }
     const auto neutral=measure<humtune::ResonanceFormantShift>(rate,0),down=measure<humtune::ResonanceFormantShift>(rate,-12),up=measure<humtune::ResonanceFormantShift>(rate,12);
     const auto oldDown=measure<humtune::WideFormantShift>(rate,-12),oldUp=measure<humtune::WideFormantShift>(rate,12);
     std::cout<<rate<<" centroid old "<<oldDown.centroid<<" / "<<neutral.centroid<<" / "<<oldUp.centroid<<", new "<<down.centroid<<" / "<<neutral.centroid<<" / "<<up.centroid<<" RMS "<<down.rms<<" / "<<neutral.rms<<" / "<<up.rms<<" peaks "<<down.peak<<" / "<<up.peak<<" periodic residual "<<down.fundamental<<" / "<<up.fundamental<<'\n';

@@ -19,15 +19,26 @@ public:
         const double w=tau*std::min(4800.,analysisRate*.38)/rate;
         const double a=std::sin(w)*.7071067811865476;
         lpB=(1.-std::cos(w))*.5/(1.+a);lpA1=-2.*std::cos(w)/(1.+a);lpA2=(1.-a)/(1.+a);
-        size=std::clamp(int(std::lround(.035*analysisRate)),order+2,int(window.size()));
+        size=std::clamp(int(std::lround(.035*analysisRate)),order+2,int(window[0].size()));
         interval=std::max(1,int(std::lround(.025*analysisRate)));
-        smooth=1.-std::exp(-1./(.018*rate));
         fadeFrames=std::max(1,int(std::lround(.012*rate)));
         taps=std::clamp(int(std::lround(.0028*rate)),32,maxTaps);
         fftSize=256;while(fftSize<2*taps)fftSize*=2;
         for(int i=0;i<size;++i)taper[i]=.54-.46*std::cos(tau*i/double(size-1));
         // All twiddle tables prepared outside the callback.
         for(int i=0;i<fftSize/2;++i)twiddle[i]=std::polar(1.,-tau*i/fftSize);
+        const double upper=std::min(rate*.47,10000.);
+        for(int k=0;k<=fftSize/2;++k){
+            const double hz=double(k)*rate/fftSize;
+            bins[k]={hz,std::clamp((hz-70.)/150.,0.,1.)*std::clamp((upper-hz)/4500.,0.,1.),
+                hz<upper?std::polar(1.,-tau*std::clamp(hz,100.,analysisRate*.46)/analysisRate):C{},
+                hz<=analysisRate*.46?std::max(.01,std::norm(1.-.92*std::polar(1.,-tau*hz/analysisRate))):0.};
+        }
+        activeBins=0;while(activeBins<=fftSize/2&&bins[activeBins].hz<upper)++activeBins;
+        for(int k=0;k<taps;++k)tailWindow[k]=k<taps*3/4?1.:.5+.5*std::cos(3.141592653589793*(k-taps*3/4)/double(std::max(1,taps-1-taps*3/4)));
+        const double damping=std::exp(-3.141592653589793*90./analysisRate);double d=1.;
+        for(int k=1;k<=order;++k){d*=damping;radial[k]=d;}
+        cachedTarget=99.f;
         reset(); target=0.f;
     }
     void setSemitones(float st) noexcept {
@@ -37,11 +48,13 @@ public:
     std::array<float,2> process(float l,float r) noexcept {
         if(!running)return {l,r};
         const float input[]{std::isfinite(l)?l:0.f,std::isfinite(r)?r:0.f};
-        for(int c=0;c<2;++c){const auto x=input[c];lanePower[c]+=smooth*(double(x)*x-lanePower[c]);}
-        double low=input[lanePower[1]>1.25*lanePower[0]?1:0];
-        for(auto& s:antiAlias){const double y=lpB*low+s.z1;s.z1=2.*lpB*low-lpA1*y+s.z2;s.z2=lpB*low-lpA2*y;low=y;}
+        // Analyze each channel independently; summing autocorrelations avoids
+        // cancellation and waveform splices when channel dominance changes.
+        double low[]{input[0],input[1]};
+        for(int c=0;c<2;++c)for(auto& s:antiAlias[c]){const double y=lpB*low[c]+s.z1;s.z1=2.*lpB*low[c]-lpA1*y+s.z2;s.z2=lpB*low[c]-lpA2*y;low[c]=y;}
         if(++decTick>=decimation){decTick=0;
-            const double pre=low-.92*prev;prev=low;window[write]=pre;write=(write+1)%size;filled=std::min(size,filled+1);
+            for(int c=0;c<2;++c){window[c][write]=low[c]-.92*prev[c];prev[c]=low[c];}
+            write=(write+1)%size;filled=std::min(size,filled+1);
             if(++tick>=interval){tick=0;if(filled==size&&!transition&&std::abs(target)>1.e-5f)analyze();}
         }
         if(std::abs(target)<1.e-5f&&!transition&&!identity[active])startIdentity();
@@ -71,8 +84,10 @@ private:
         float sum=((x0+x1)+(x2+x3))+((x4+x5)+(x6+x7));for(;i<n;++i)sum+=a[i]*b[i];return sum;
     }
     void reset() noexcept {
-        window.fill(0.);for(auto& h:history)h.fill(0.f);antiAlias.fill({});lanePower.fill(0.);
-        prev=0;write=filled=tick=decTick=position=active=fadePosition=0;transition=false;running=false;identity={true,true};
+        for(auto& w:window)w.fill(0.);
+        for(auto& h:history)h.fill(0.f);
+        antiAlias.fill({});prev.fill(0.);
+        write=filled=tick=decTick=position=active=fadePosition=0;transition=false;running=false;identity={true,true};
     }
     void startIdentity() noexcept {if(!transition&&!identity[active]){identity[1-active]=true;fadePosition=0;transition=true;}}
     void fft(bool inverse) noexcept {
@@ -82,12 +97,12 @@ private:
         if(inverse)for(int i=0;i<fftSize;++i)spectrum[i]/=double(fftSize);
     }
     void analyze() noexcept {
-        std::array<double,640> x{};double mean=0.;
-        for(int i=0;i<size;++i)mean+=window[(write+i)%size];
-        mean/=size;
-        for(int i=0;i<size;++i)x[i]=(window[(write+i)%size]-mean)*taper[i];
+        std::array<double,640> x{},y{};double meanL=0.,meanR=0.;
+        for(int i=0;i<size;++i){const int p=(write+i)%size;meanL+=window[0][p];meanR+=window[1][p];}
+        meanL/=size;meanR/=size;
+        for(int i=0;i<size;++i){const int p=(write+i)%size;x[i]=(window[0][p]-meanL)*taper[i];y[i]=(window[1][p]-meanR)*taper[i];}
         std::array<double,order+1> r{},a{};
-        for(int j=0;j<=order;++j)for(int i=j;i<size;++i)r[j]+=x[i]*x[i-j];
+        for(int j=0;j<=order;++j){double l=0.,rgt=0.;for(int i=j;i<size;++i){l+=x[i]*x[i-j];rgt+=y[i]*y[i-j];}r[j]=.5*(l+rgt);}
         if(r[0]<1.e-8){startIdentity();return;}
         // Regularization avoids overfitting individual harmonics and narrow
         // unstable peaks. Levinson-Durbin operates only on past input.
@@ -99,32 +114,31 @@ private:
         }
         // Bandwidth expansion: 90 Hz radial decay suppresses excitation
         // leakage into the tract estimate without imposing a pitch shift.
-        const double damping=std::exp(-3.141592653589793*90./analysisRate);double d=1.;
-        for(int k=1;k<=order;++k){d*=damping;a[k]*=d;}
-        auto logEnvelope=[&](double hz){const C z=std::polar(1.,-tau*std::clamp(hz,100.,analysisRate*.46)/analysisRate);
+        for(int k=1;k<=order;++k)a[k]*=radial[k];
+        auto logEnvelope=[&](C z){
             C v=a[order];for(int k=order-1;k>=0;--k)v=v*z+a[k];return -.5*std::log(std::max(1.e-9,std::norm(v)));};
-        const double ratio=std::exp2(double(target)/12.);
+        if(target!=cachedTarget){
+            const double ratio=std::exp2(double(target)/12.);
+            for(int k=0;k<activeBins;++k)shiftedZ[k]=std::polar(1.,-tau*std::clamp(bins[k].hz/ratio,100.,analysisRate*.46)/analysisRate);
+            cachedTarget=target;
+        }
         double powerIn=0.,powerOut=0.;
         // Compute the gain ratio in log magnitude, with the shifted and
         // original envelopes explicitly evaluated at their physical frequencies.
         // Taper high frequencies to unity to preserve consonant clarity.
-        for(int k=0;k<=fftSize/2;++k){const double hz=double(k)*rate/fftSize;
-            if(hz>=std::min(rate*.47,10000.)){spectrum[k]=0.;continue;}
-            const double original=logEnvelope(hz),wanted=logEnvelope(hz/ratio);
-            const double low=std::clamp((hz-70.)/150.,0.,1.);
-            const double high=std::clamp((std::min(rate*.47,10000.)-hz)/4500.,0.,1.);
-            const double edge=low*high;
-            const double logGain=edge*std::clamp(1.45*(wanted-original),-3.20,2.05); // bounded log amplitude ratio
+        for(int k=0;k<=fftSize/2;++k){const auto& bin=bins[k];
+            if(k>=activeBins){spectrum[k]=0.;continue;}
+            const double original=logEnvelope(bin.z),wanted=logEnvelope(shiftedZ[k]);
+            const double logGain=bin.edge*std::clamp(1.45*(wanted-original),-3.20,2.05); // bounded log amplitude ratio
             spectrum[k]=logGain;
-            if(hz<=analysisRate*.46){const auto z=std::polar(1.,-tau*hz/analysisRate);
-                const double p=std::exp(2.*original)/std::max(.01,std::norm(1.-.92*z));
+            if(bin.powerDenom>0.){
+                const double p=std::exp(2.*original)/bin.powerDenom;
                 powerIn+=p;powerOut+=p*std::exp(2.*logGain);
             }
         }
         const double compensation=std::clamp(.5*std::log(std::max(1.e-12,powerIn)/std::max(1.e-12,powerOut)),-.69,.69);
-        for(int k=0;k<=fftSize/2;++k){const double hz=double(k)*rate/fftSize;
-            const double edge=std::clamp((hz-70.)/150.,0.,1.)*std::clamp((std::min(rate*.47,10000.)-hz)/4500.,0.,1.);
-            spectrum[k]=std::clamp(spectrum[k].real()+compensation*edge,-3.20,1.9);
+        for(int k=0;k<=fftSize/2;++k){
+            spectrum[k]=std::clamp(spectrum[k].real()+compensation*bins[k].edge,-3.20,1.9);
             if(k>0&&k<fftSize/2)spectrum[fftSize-k]=spectrum[k];
         }
         // Real cepstrum -> minimum-phase response. No linear-phase pre-ring
@@ -132,18 +146,21 @@ private:
         fft(true);for(int k=1;k<fftSize/2;++k)spectrum[k]*=2.;for(int k=fftSize/2+1;k<fftSize;++k)spectrum[k]=0.;
         fft(false);for(int k=0;k<fftSize;++k)spectrum[k]=std::exp(spectrum[k]);fft(true);
         auto& h=coeff[1-active];double norm=0.;
-        for(int k=0;k<taps;++k){const double tail=k<taps*3/4?1.:.5+.5*std::cos(3.141592653589793*(k-taps*3/4)/double(std::max(1,taps-1-taps*3/4)));
-            h[k]=float(spectrum[k].real()*tail);norm+=std::abs(h[k]);}
+        for(int k=0;k<taps;++k){h[k]=float(spectrum[k].real()*tailWindow[k]);norm+=std::abs(h[k]);}
         // Bounded l1 norm protects arbitrary input transients; no hard clip.
         if(!std::isfinite(norm)||norm<1.e-6){startIdentity();return;}
         if(norm>6.)for(int k=0;k<taps;++k)h[k]*=float(6./norm);
         identity[1-active]=false;fadePosition=0;transition=true;
     }
-    std::array<double,640> window{},taper{};std::array<std::array<float,maxTaps*2>,2> history{};
+    struct Bin{double hz=0.,edge=0.;C z{};double powerDenom=0.;};
+    std::array<Bin,maxFFT/2+1> bins{};std::array<C,maxFFT/2+1> shiftedZ{};
+    std::array<double,maxTaps> tailWindow{};std::array<double,order+1> radial{};
+    int activeBins=0;float cachedTarget=99.f;
+    std::array<std::array<double,640>,2> window{};std::array<double,640> taper{};std::array<std::array<float,maxTaps*2>,2> history{};
     std::array<std::array<float,maxTaps>,2> coeff{};std::array<bool,2> identity{true,true};
     std::array<C,maxFFT> spectrum{};std::array<C,maxFFT/2> twiddle{};
-    std::array<State,2> antiAlias{};std::array<double,2> lanePower{};
-    double rate=48000.,analysisRate=12000.,lpB=0,lpA1=0,lpA2=0,smooth=0,prev=0;
+    std::array<std::array<State,2>,2> antiAlias{};std::array<double,2> prev{};
+    double rate=48000.,analysisRate=12000.,lpB=0,lpA1=0,lpA2=0;
     int size=420,interval=288,decimation=4,write=0,filled=0,tick=0,decTick=0,position=0,taps=168,fftSize=1024;
     int active=0,fadeFrames=1,fadePosition=0;float target=0;bool running=false,transition=false;
 };

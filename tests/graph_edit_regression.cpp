@@ -56,5 +56,16 @@ int main(){
     need(capture.read(history,cursor)&&history.size()==1&&history[0].pitch==57,"backward seek inside same bucket replaces old observation");
     capture.push(15,440,std::numeric_limits<float>::max(),0,.95f,440,.2f);
     need(capture.read(history,cursor)&&history.size()==2&&history[1].target==-1,"out-of-range target cannot enter graph");
+    // Full sequential, single-wrap and sparse multi-wrap snapshots must
+    // always stay strictly chronological and preserve every stored bucket.
+    for(int mode=0;mode<3;++mode){
+        capture.clear();
+        for(int i=0;i<int(humtune::graph::Capture::capacity);++i){
+            const auto bucket=mode==0?i:mode==1?i+3000:i+(i%3)*int(humtune::graph::Capture::capacity);
+            capture.push(int64_t(bucket)*15+1,220,220,0,.95f,440,.2f);
+        }
+        need(capture.read(history,cursor)&&history.size()==humtune::graph::Capture::capacity,"full history retained");
+        for(size_t i=1;i<history.size();++i)need(history[i-1].ms<history[i].ms,"capture chronological order");
+    }
     std::cout<<"PASS graph overlap, history, capacity, split/join, precise boundary, legacy restore, concurrent publication, robust note segmentation\n";
 }

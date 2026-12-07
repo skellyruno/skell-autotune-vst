@@ -52,7 +52,16 @@ public:
             if(s.seq.load()==seq&&f.ms>=0)dest.push_back(f);
         }
         if(epoch.load()!=generation){dest.clear();return false;}
-        std::sort(dest.begin(),dest.end(),[](auto a,auto b){return a.ms<b.ms;});seen=rev;return true;
+        // Slot order is already chronological until the ring wraps. The
+        // common single-wrap case needs only a rotation, not a full sort.
+        const auto earlier=[](const Frame& a,const Frame& b){return a.ms<b.ms;};
+        const auto split=std::is_sorted_until(dest.begin(),dest.end(),earlier);
+        if(split!=dest.end()){
+            if(dest.back().ms<dest.front().ms&&std::is_sorted(split,dest.end(),earlier))
+                std::rotate(dest.begin(),split,dest.end());
+            else std::sort(dest.begin(),dest.end(),earlier);
+        }
+        seen=rev;return true;
     }
 private:
     struct Slot{std::atomic<uint64_t> seq{0},generation{0};std::atomic<int64_t> ms{-1};std::atomic<float> pitch{-1},target{-1},cents{0};};
