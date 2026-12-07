@@ -102,6 +102,17 @@ public:
     setColour(juce::TooltipWindow::textColourId, palette.textBright);
     setColour(juce::TooltipWindow::outlineColourId, palette.edge);
   }
+  juce::Slider::SliderLayout getSliderLayout(juce::Slider& slider) override {
+    // The reference readout is a relative vertical-drag control inside a
+    // short horizontal numeric display, not a physical fader. JUCE's default
+    // thumb indent consumes the entire height at compact zoom.
+    if(bool(slider.getProperties().getWithDefault("referenceReadout",false))) {
+      juce::Slider::SliderLayout layout;
+      layout.sliderBounds=slider.getLocalBounds();
+      return layout;
+    }
+    return LookAndFeel_V4::getSliderLayout(slider);
+  }
   void drawLinearSlider(juce::Graphics &g, int x, int y, int w, int h,
                         float position, float minimum, float maximum,
                         juce::Slider::SliderStyle style, juce::Slider &slider) override {

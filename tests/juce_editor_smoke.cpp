@@ -412,6 +412,16 @@ static int runSmoke(int argc, char** argv)
             return 7;
         }
 
+        // The actual frequency text must remain visible with the vertical
+        // drag layout, especially at the minimum 420px editor size.
+        const auto a4Image=a4Value->createComponentSnapshot(a4Value->getLocalBounds(),true);
+        int litA4=0;
+        for(int yy=0;yy<a4Image.getHeight();++yy)for(int xx=0;xx<a4Image.getWidth();++xx){
+            const auto colour=a4Image.getPixelAt(xx,yy);
+            if(colour.getGreen()>130&&colour.getGreen()>colour.getRed()+45&&colour.getGreen()>colour.getBlue()+45)++litA4;
+        }
+        if(litA4<12){std::cerr<<"FAIL A4 readout clipped at "<<scene.name<<"\n";return 122;}
+        std::cout<<"PASS A4 visible numeric readout: "<<scene.name<<", "<<litA4<<" green pixels\n";
         // Sample the illuminated pointer itself (not the perimeter), at each
         // supported size and several real slider values. The inlay must remain
         // legible even at the minimum size and never be lost in the face shading.
