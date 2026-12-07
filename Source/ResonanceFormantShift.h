@@ -1,6 +1,8 @@
 #pragma once
 #include <algorithm>
 #include <array>
+#include <bit>
+#include <cstdint>
 #include <cmath>
 #include <complex>
 
@@ -66,13 +68,19 @@ public:
         // Duplicated circular input gives a contiguous newest-first FIR vector.
         if(--position<0)position=taps-1;
         for(int c=0;c<2;++c)history[c][position]=history[c][position+taps]=input[c];
+        // Identical input histories need only one convolution. A differing
+        // sample invalidates the shortcut until it has left the entire FIR.
+        if(std::bit_cast<uint32_t>(input[0])!=std::bit_cast<uint32_t>(input[1]))equalRun=0;
+        else if(equalRun<taps)++equalRun;
+        const bool identical=equalRun>=taps;
         std::array<float,2> output{};
         const float mix=transition?std::min(1.f,float(fadePosition+1)/fadeFrames):0.f;
-        for(int c=0;c<2;++c){const float* h=history[c].data()+position;
+        for(int c=0;c<(identical?1:2);++c){const float* h=history[c].data()+position;
             const float from=identity[active]?input[c]:dot(coeff[active].data(),h,taps);
             const float to=!transition?from:identity[1-active]?input[c]:dot(coeff[1-active].data(),h,taps);
             const float y=from+(to-from)*mix;output[c]=std::isfinite(y)?y:input[c];
         }
+        if(identical)output[1]=output[0];
         if(transition&&++fadePosition>=fadeFrames){active=1-active;transition=false;}
         if(std::abs(target)<1.e-5f&&!transition&&identity[active]){reset();return {l,r};}
         return output;
@@ -91,7 +99,7 @@ private:
     void reset() noexcept {
         for(auto& w:window)w.fill(0.);
         for(auto& h:history)h.fill(0.f);
-        antiAlias.fill({});prev.fill(0.);
+        antiAlias.fill({});prev.fill(0.);equalRun=taps;
         write=filled=tick=decTick=position=active=fadePosition=0;transition=false;running=false;identity={true,true};job=Job::idle;cachedTarget=99.f;
     }
     void startIdentity() noexcept {if(!transition&&!identity[active]){identity[1-active]=true;fadePosition=0;transition=true;}}
@@ -207,6 +215,6 @@ private:
     std::array<std::array<State,2>,2> antiAlias{};std::array<double,2> prev{};
     double rate=48000.,analysisRate=12000.,lpB=0,lpA1=0,lpA2=0;
     int size=420,interval=288,decimation=4,write=0,filled=0,tick=0,decTick=0,position=0,taps=168,fftSize=1024;
-    int active=0,fadeFrames=1,fadePosition=0;float target=0;bool running=false,transition=false;
+    int active=0,fadeFrames=1,fadePosition=0,equalRun=0;float target=0;bool running=false,transition=false;
 };
 } // namespace humtune

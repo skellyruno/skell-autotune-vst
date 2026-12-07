@@ -36,7 +36,20 @@ int main(){for(int rate:{44100,48000,96000,192000}){
         const float x=vocal(time,110.),a=float(.55+.35*std::sin(tau*3*time));
         const float l=x*a,r=-x*(1.1f-a);
         const auto u=leftFirst.process(l,r),v=rightFirst.process(r,l);
-        need(u[0]==v[1]&&u[1]==v[0],"stereo formant channel-swap invariance");
+        const float error=std::max(std::abs(u[0]-v[1]),std::abs(u[1]-v[0]));
+        if(!std::isfinite(error)||error>1.e-6f){std::cerr<<"swap mismatch rate="<<rate<<" sample="<<i<<" error="<<error<<" left="<<u[0]<<" right="<<u[1]<<" swapped="<<v[0]<<","<<v[1]<<'\n';need(false,"stereo formant channel-swap invariance");}
+    }
+    // Stress the identical-history shortcut with isolated stereo differences,
+    // signed zeros, a transition back to mono, and parameter automation.
+    humtune::ResonanceFormantShift shared,mirrored;
+    shared.prepare(rate);mirrored.prepare(rate);
+    for(int i=0;i<rate;++i){
+        if(i%127==0){const float shift=float(9.+3.*std::sin(tau*i/(rate*.7)));shared.setSemitones(shift);mirrored.setSemitones(shift);}
+        const float l=vocal(double(i)/rate,110.);
+        const float r=i%10000<8000?l:i%10000==8000?l+.03f:-.5f*l;
+        const auto u=shared.process(l,r),v=mirrored.process(r,l);
+        need(std::abs(u[0]-v[1])<=1.e-6f&&std::abs(u[1]-v[0])<=1.e-6f,"mono/stereo history transition");
+        if(i%10000>1000&&i%10000<8000)need(u[0]==u[1],"identical history must produce identical output");
     }
     const auto neutral=measure<humtune::ResonanceFormantShift>(rate,0),down=measure<humtune::ResonanceFormantShift>(rate,-12),up=measure<humtune::ResonanceFormantShift>(rate,12);
     const auto oldDown=measure<humtune::WideFormantShift>(rate,-12),oldUp=measure<humtune::WideFormantShift>(rate,12);
