@@ -89,7 +89,7 @@ static int runSmoke(int argc, char** argv)
         }
         legacy.prepareToPlay(48000.,512);
         const int fixedDelay=legacy.getLatencySamples();
-        if(fixedDelay!=118)return 82;
+        if(fixedDelay!=10)return 82;
         for(int i=0;i<legacy.getNumPrograms();++i) {
             legacy.setCurrentProgram(i);
             juce::AudioBuffer<float> block(2,127);
@@ -882,6 +882,31 @@ static int runSmoke(int argc, char** argv)
         return 24;
     }
 
+    // End-to-end host transport test, including sample-only host clocks.
+    {
+        struct TestPlayHead final : juce::AudioPlayHead {
+            PositionInfo position;
+            juce::Optional<PositionInfo> getPosition() const override {return position;}
+        } head;
+        HumHouseVocalTuneProcessor edited;
+        edited.setPlayHead(&head);edited.prepareToPlay(48000.,127);
+        if(!edited.addGraphEdit({500,1500,59}))return 130;
+        head.position.setIsPlaying(true);
+        juce::MidiBuffer notes;juce::AudioBuffer<float> audio(2,120);
+        double phase=0;int targetInside=-1,targetAfter=-1;
+        for(int sample=0;sample<96000;sample+=120){
+            head.position.setTimeInSamples(sample);
+            for(int i=0;i<120;++i){phase+=juce::MathConstants<double>::twoPi*220./48000.;
+                const float v=float(.18*std::sin(phase)+.035*std::sin(phase*2));audio.setSample(0,i,v);audio.setSample(1,i,v);}
+            edited.processBlock(audio,notes);
+            if(sample==48000)targetInside=edited.getTargetMidiNote();
+            if(sample==90000)targetAfter=edited.getTargetMidiNote();
+        }
+        if(targetInside!=59||targetAfter!=57||!edited.isGraphTransportPlaying()||edited.getGraphHostMs()!=2000)return 131;
+        edited.setPlayHead(nullptr);edited.releaseResources();
+        std::cout<<"PASS host-clock graph target inside edit and automatic target after edit\n";
+    }
+
     // Capture a real signal-driven Graph view. No invented notes: process a
     // synthetic voiced phrase through the actual plugin and sample readbacks.
     actualEditor->setGraphMode(true);
@@ -901,7 +926,37 @@ static int runSmoke(int argc, char** argv)
         if(block%3==0)pitchGraph->push(processor.getDetectedHz(),processor.getTargetHz(),processor.getCorrectionCents(),
             processor.getConfidence(),440.f,processor.getInputLevel(),.03f);
     }
-    if(pitchGraph->voicedSamples()<60)return 116;
+    if(pitchGraph->voicedSamples()<60||pitchGraph->segmentCount()<4)return 116;
+    // Host-time mode: timestamp real detector readbacks, then freeze and save
+    // an edit. Standalone tests do not pretend to be FL Studio transport.
+    pitchGraph->clear();
+    for(int i=0;i<100;++i){
+        const auto hz=processor.getDetectedHz();
+        pitchGraph->push(hz,processor.getTargetHz(),processor.getCorrectionCents(),
+            processor.getConfidence(),440.f,processor.getInputLevel(),.03f,10000+i*30,true);
+    }
+    if(!pitchGraph->hasHostClock()||pitchGraph->segmentCount()<1)return 123;
+    const auto frozen=pitchGraph->voicedSamples();pitchGraph->setHeld(true);
+    pitchGraph->push(220,220,0,1,440,.2f,.03f,20000,true);
+    if(pitchGraph->voicedSamples()!=frozen)return 124;
+    if(!processor.addGraphEdit({10100,10600,59}))return 125;
+    juce::MemoryBlock saved;processor.getStateInformation(saved);
+    HumHouseVocalTuneProcessor restored;restored.setStateInformation(saved.getData(),int(saved.getSize()));
+    if(restored.graphEdit(skelly::PitchEditTimeline::kCapacity-1).targetMidi!=59)return 126;
+    if(!processor.undoGraphEdit()||processor.graphEdit(skelly::PitchEditTimeline::kCapacity-1).valid())return 127;
+    pitchGraph->setHeld(false);pitchGraph->clear();
+    // Refill with genuine processed note transitions, using deterministic
+    // host timestamps to verify the DAW-time graph layout.
+    for(int block=0;block<500;++block){
+        const double hz=220.*std::exp2((double((block/65)%5)*2.+.24*std::sin(block*.24))/12.);
+        for(int i=0;i<480;++i){phase+=juce::MathConstants<double>::twoPi*hz/48000.;
+            const float sample=static_cast<float>(.18*std::sin(phase)+.035*std::sin(2*phase));
+            voiced.setSample(0,i,sample);voiced.setSample(1,i,sample);}
+        processor.processBlock(voiced,midi);
+        if(block%3==0)pitchGraph->push(processor.getDetectedHz(),processor.getTargetHz(),processor.getCorrectionCents(),
+            processor.getConfidence(),440.f,processor.getInputLevel(),.03f,12000+block*10,true);
+    }
+    if(!processor.addGraphEdit({15050,15450,64}))return 128;
     for(const auto width:{700,420}){
         editor->setSize(width,juce::roundToInt(width*640./700.));
         const auto captured=editor->createComponentSnapshot(editor->getLocalBounds(),true);

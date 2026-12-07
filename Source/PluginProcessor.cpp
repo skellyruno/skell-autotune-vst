@@ -92,8 +92,8 @@ HumHouseVocalTuneProcessor::createParameterLayout()
 
     // Voice range: the lowest note the tuner follows. Lower notes need more delay.
     params.push_back(std::make_unique<juce::AudioParameterInt>(
-        juce::ParameterID{"range", 1}, "Voice Range", 0, humtune::MetaTune25Engine::kNumRanges - 1,
-        humtune::MetaTune25Engine::kDefaultRange));
+        juce::ParameterID{"range", 1}, "Voice Range", 0, humtune::ClassicEngine::kNumRanges - 1,
+        humtune::ClassicEngine::kDefaultRange));
 
     // Default ON: selected high-voice ranges must not silently discard the
     // fundamental of a low/mid voice. Users can turn it OFF for the original
@@ -269,6 +269,9 @@ void HumHouseVocalTuneProcessor::prepareToPlay (double sampleRate, int samplesPe
     engine.setVoiceRange(static_cast<int>(parameterRefs.range->load(std::memory_order_relaxed)));
     engine.setFormantShiftSemitones(parameterRefs.formantShift->load(std::memory_order_relaxed));
     engine.setWideFormantSemitones(parameterRefs.formantShiftWide->load(std::memory_order_relaxed));
+    graphSampleRate=sampleRate;
+    graphHostMs.store(-1,std::memory_order_relaxed);
+    graphPlaying.store(false,std::memory_order_relaxed);
     engine.prepare(sampleRate, samplesPerBlock);
     inputGainRamp.prepare(sampleRate,juce::Decibels::decibelsToGain(parameterRefs.inputGain->load(std::memory_order_relaxed)));
     outputGainRamp.prepare(sampleRate,juce::Decibels::decibelsToGain(parameterRefs.outputGain->load(std::memory_order_relaxed)));
@@ -348,16 +351,32 @@ void HumHouseVocalTuneProcessor::processBlock (juce::AudioBuffer<float>& buffer,
         inputLevel.store(peak);
     }
 
-    // Process autotune
-    engine.process(buffer.getArrayOfWritePointers(), buffer.getNumChannels(), buffer.getNumSamples());
-
-    // Publish the actual native MetaTune 2.5 latency after processing.
-    if (engine.getLatencySamples() != reportedLatency)
-    {
-        reportedLatency = engine.getLatencySamples();
-        pendingLatency.store(reportedLatency);
-        triggerAsyncUpdate();
+    // Use the same absolute host clock and edit-boundary helper as Playground.
+    int64_t hostMs=-1;
+    bool playing=false;
+    if(auto* head=getPlayHead())if(auto pos=head->getPosition()){
+        playing=pos->getIsPlaying();
+        if(auto seconds=pos->getTimeInSeconds())
+            if(std::isfinite(*seconds)&&*seconds>=0&&*seconds<=2147483.647)
+                hostMs=static_cast<int64_t>(std::llround(*seconds*1000.));
+        if(hostMs<0)if(auto samples=pos->getTimeInSamples()){
+            const double ms=double(*samples)*1000./graphSampleRate;
+            if(std::isfinite(ms)&&ms>=0.&&ms<=2147483647.)
+                hostMs=static_cast<int64_t>(std::llround(ms));
+        }
     }
+    const int64_t editClock=playing?hostMs:-1;
+    const int channels=buffer.getNumChannels(), frames=buffer.getNumSamples();
+    if(channels>=1&&channels<=2)for(int offset=0;offset<frames;){
+        const auto stamp=skelly::PitchEditTimeline::frameMs(editClock,offset,graphSampleRate);
+        engine.setManualTargetMidi(pitchEdits.targetAt(stamp));
+        const int count=pitchEdits.framesUntilBoundary(editClock,offset,frames-offset,graphSampleRate);
+        float* segment[]={buffer.getWritePointer(0,offset),channels==2?buffer.getWritePointer(1,offset):nullptr};
+        engine.process(segment,channels,count);offset+=count;
+    }
+    graphHostMs.store(hostMs>=0&&playing?skelly::PitchEditTimeline::frameMs(hostMs,frames,graphSampleRate):hostMs,std::memory_order_relaxed);
+    graphPlaying.store(playing,std::memory_order_relaxed);
+    // Native fixed sample delay is set in prepareToPlay; no latency automation.
 
     // Output gain
     float outGain = juce::Decibels::decibelsToGain(outGainDb);
@@ -467,6 +486,18 @@ void HumHouseVocalTuneProcessor::getStateInformation (juce::MemoryBlock& destDat
     // Store it outside the parameter list to preserve existing automation IDs.
     state.setProperty("factoryProgramIndex", currentPreset.load(std::memory_order_relaxed), nullptr);
     state.setProperty("customScaleEnabled", customScaleRequested.load(std::memory_order_acquire), nullptr);
+    if(auto previous=state.getChildWithName("GRAPH_EDITS");previous.isValid())
+        state.removeChild(previous,nullptr);
+    juce::ValueTree edits("GRAPH_EDITS");
+    {const juce::ScopedLock lock(editWriter);
+    for(int i=0;i<skelly::PitchEditTimeline::kCapacity;++i){
+        auto e=pitchEdits.get(i);if(!e.valid())continue;
+        juce::ValueTree item("NOTE");item.setProperty("start",juce::var(juce::int64(e.startMs)),nullptr);
+        item.setProperty("end",juce::var(juce::int64(e.endMs)),nullptr);item.setProperty("midi",e.targetMidi,nullptr);
+        edits.appendChild(item,nullptr);
+    }
+    }
+    state.appendChild(edits,nullptr);
     std::unique_ptr<juce::XmlElement> xml(state.createXml());
     copyXmlToBinary(*xml, destData);
 }
@@ -498,6 +529,17 @@ void HumHouseVocalTuneProcessor::setStateInformation (const void* data, int size
             neutral.setProperty("value", 0.f, nullptr);
             restored.appendChild(neutral, nullptr);
         }
+        {
+            const juce::ScopedLock lock(editWriter);pitchEdits.clear();
+            const auto edits=restored.getChildWithName("GRAPH_EDITS");
+            for(int i=0;i<std::min(edits.getNumChildren(),skelly::PitchEditTimeline::kCapacity);++i){
+                const auto item=edits.getChild(i);
+                skelly::PitchEditRecord record{static_cast<juce::int64>(item.getProperty("start",-1)),
+                    static_cast<juce::int64>(item.getProperty("end",-1)),static_cast<int>(item.getProperty("midi",-1))};
+                if(record.targetMidi>=24&&record.targetMidi<=107)pitchEdits.add(record);
+            }
+            if(edits.isValid())restored.removeChild(edits,nullptr);
+        }
         apvts.replaceState(restored);
         // Old sessions inferred a custom mask from any mismatch. Retain that
         // playback behavior. New sessions explicitly distinguish a manual piano
@@ -522,6 +564,20 @@ void HumHouseVocalTuneProcessor::setStateInformation (const void* data, int size
 // ---------------------------------------------------------------------------
 // Editor factory
 // ---------------------------------------------------------------------------
+bool HumHouseVocalTuneProcessor::addGraphEdit(skelly::PitchEditRecord edit) {
+    if(edit.targetMidi<24||edit.targetMidi>107||!skelly::PitchEditTimeline::acceptable(edit))return false;
+    {const juce::ScopedLock lock(editWriter);if(pitchEdits.add(edit)<0)return false;}
+    updateHostDisplay(juce::AudioProcessor::ChangeDetails{}.withNonParameterStateChanged(true));return true;
+}
+bool HumHouseVocalTuneProcessor::undoGraphEdit(){
+    {const juce::ScopedLock lock(editWriter);if(!pitchEdits.undoLast())return false;}
+    updateHostDisplay(juce::AudioProcessor::ChangeDetails{}.withNonParameterStateChanged(true));return true;
+}
+bool HumHouseVocalTuneProcessor::eraseGraphEdit(int64_t at){
+    {const juce::ScopedLock lock(editWriter);if(!pitchEdits.eraseAt(at))return false;}
+    updateHostDisplay(juce::AudioProcessor::ChangeDetails{}.withNonParameterStateChanged(true));return true;
+}
+
 juce::AudioProcessorEditor* HumHouseVocalTuneProcessor::createEditor()
 {
     if (!customScaleRequested.load(std::memory_order_acquire))

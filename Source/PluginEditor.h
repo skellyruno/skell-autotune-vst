@@ -5,6 +5,7 @@
 #include "SkeletonOrb.h"
 #include "RuneBowl.h"
 #include "PitchGraphView.h"
+#include "SignalFeedback.h"
 #include <JuceHeader.h>
 
 // Material-themed interface with physical dials, a voiced-activity skeleton orb,
@@ -35,6 +36,7 @@ class HumHouseVocalTuneEditor : public juce::AudioProcessorEditor, private juce:
     juce::TooltipWindow tooltipWindow{this, 500};
 
     SkeletonOrb orb;
+    skellytune::feedback::Signal signalFeedback;
     PitchGraphView graph;
     bool graphMode = false;
     void editReferenceFrequency();

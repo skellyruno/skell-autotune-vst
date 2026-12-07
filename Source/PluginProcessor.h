@@ -1,6 +1,7 @@
 #pragma once
 
-#include "MetaTune25Engine.h"
+#include "ClassicEngine.h"
+#include "PitchEditTimeline.hpp"
 #include "GainRamp.h"
 #include <JuceHeader.h>
 #include <SkellCore/WorldLink.h>
@@ -50,11 +51,18 @@ public:
         reducedMotion.store(value, std::memory_order_relaxed);
     }
 
+    // Published by the audio callback; -1 means the host clock is unavailable.
+    int64_t getGraphHostMs() const noexcept { return graphHostMs.load(std::memory_order_relaxed); }
+    bool isGraphTransportPlaying() const noexcept { return graphPlaying.load(std::memory_order_relaxed); }
+    skelly::PitchEditRecord graphEdit(int slot) const noexcept {return pitchEdits.get(slot);}
+    bool addGraphEdit(skelly::PitchEditRecord edit);
+    bool undoGraphEdit();
+    bool eraseGraphEdit(int64_t at);
     juce::AudioProcessorValueTreeState& getAPVTS() { return apvts; }
     humtune::KeyEstimator::Estimate getAutoKeyEstimate() const { return engine.getAutoKeyEstimate(); }
     humtune::KeyEstimator::Estimate applyAutoKeyEstimate();
 
-    // MetaTune 2.5 uses the same 12-semitone mask as the piano. Fractional-scale
+    // Classic uses the same 12-semitone mask as the piano. Fractional-scale
     // definitions retain their stored IDs but are projected to semitones.
     static bool isNoteInScale (int scaleType, int root, int note)
     {
@@ -92,6 +100,11 @@ private:
     void timerCallback() override;
     std::atomic<int> uiTheme {1};
     std::atomic<bool> reducedMotion {false};
+    double graphSampleRate=48000.;
+    skelly::PitchEditTimeline pitchEdits;
+    juce::CriticalSection editWriter;
+    std::atomic<int64_t> graphHostMs {-1};
+    std::atomic<bool> graphPlaying {false};
     juce::AudioProcessorValueTreeState::ParameterLayout createParameterLayout();
     void cacheParameterRefs();
     void parameterChanged(const juce::String&, float) override;
@@ -136,7 +149,7 @@ private:
     // Receiver is always available, but sender must click SEND TO TUNE.
     skellcore::world::WorldLink skellKeyLink_{"skell.tune", "SkellyTune"};
     std::uint64_t lastAppliedSkellKey_ = 0;
-    humtune::MetaTune25Engine engine;
+    humtune::ClassicEngine engine;
     humtune::GainRamp inputGainRamp,outputGainRamp;
 
     std::atomic<float> inputLevel  { 0.0f };

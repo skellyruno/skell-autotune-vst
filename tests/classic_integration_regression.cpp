@@ -1,0 +1,76 @@
+#include "../Source/ClassicEngine.h"
+#include "../Source/SignalFeedback.h"
+#include "PitchEditTimeline.hpp"
+#define snap snap_reference
+#include "SnapCore.original.h"
+#undef snap
+#include <cmath>
+#include <cstdlib>
+#include <iostream>
+#include <vector>
+#include <chrono>
+static void need(bool good,const char* message){if(!good){std::cerr<<message<<'\n';std::exit(1);}}
+static constexpr double tau=6.283185307179586;
+static float tone(double phase){return float(.19*std::sin(phase)+.035*std::sin(2*phase));}
+static double peakFrequency(const std::vector<float>& audio,int fs){
+    double best=0,frequency=0;const int start=fs, end=std::min(int(audio.size()),fs+fs/2);
+    for(double f=200;f<=270;f+=.5){double re=0,im=0;for(int i=start;i<end;++i){
+        const double w=.5-.5*std::cos(tau*(i-start)/double(end-start));
+        re+=w*audio[i]*std::cos(tau*f*i/fs);im+=w*audio[i]*std::sin(tau*f*i/fs);}
+        const double power=re*re+im*im;if(power>best){best=power;frequency=f;}
+    }return frequency;
+}
+int main(){
+    using Engine=humtune::ClassicEngine;
+    need(Engine::humanizeCents(1.f,.08f)==0.f,"humanize onset protection");
+    need(Engine::humanizeCents(1.f,.55f)==18.f,"humanize maximum");
+    need(Engine::humanizeCents(.5f,.55f)==9.f,"humanize amount law");
+    need(Engine::humanizeCents(1.f,.3f)>0.f&&Engine::humanizeCents(1.f,.3f)<18.f,"humanize sustained ramp");
+    skellytune::feedback::Signal signal;
+    for(int i=0;i<30;++i)signal.update(220,246.94f,195,.95f,.15f,57,59,.03f,true);
+    need(signal.direction>.8f&&signal.correction>.9f&&signal.locked>.6f,"orb pitch feedback");
+    need(signal.runeGain(0,9.5f/12.f)>signal.runeGain(0,1.5f/12.f),"detected note rune mapping");
+    signal.update(0,0,0,0,0,-1,-1,.03f,false);need(signal.confidence==0&&signal.correction==0,"power off feedback");
+    skelly::PitchEditTimeline timeline;need(timeline.add({100,300,59})>=0,"edit insert");
+    need(timeline.targetAt(99)==-1&&timeline.targetAt(100)==59&&timeline.targetAt(300)==-1,"edit boundaries");
+    need(timeline.framesUntilBoundary(90,0,1024,48000.)==480,"sample boundary");
+    need(timeline.undoLast()&&!timeline.hasEdits(),"undo edit");
+    for(int fs:{44100,48000,96000,192000}){
+        std::array<bool,12> mask{};mask[9]=true;
+        Engine e;e.setCustomScale(mask);e.prepare(fs,127);
+        snap_reference::Engine original;original.prepare(fs,2);snap_reference::Params p;
+        p.mode=0;p.latencyMs=0;p.mask=1u<<9;p.refHz=440;p.retuneMs=0;p.amount=1;p.minHz=80;
+        original.setParams(p);original.reset();
+        const int delay=std::max(8,int(std::lround(.0002*fs)));
+        need(e.getLatencySamples()==delay&&original.actualDelaySamples()==delay,"native delay mismatch");
+        const int n=fs*2;std::vector<float> l(n),r(n);for(int i=0;i<n;++i){l[i]=tone(tau*225*i/fs);r[i]=-.55f*l[i];}
+        auto x=l,y=r;
+        for(int i=0;i<n;i+=127){float* a[]={l.data()+i,r.data()+i};float* b[]={x.data()+i,y.data()+i};int k=std::min(127,n-i);e.process(a,2,k);original.setParams(p);original.process(b,2,k);}
+        double maxError=0;for(int i=fs/4;i<n;++i){need(std::isfinite(l[i])&&std::abs(l[i])<1.f,"nonfinite/unsafe Classic");maxError=std::max(maxError,std::abs(double(l[i])-x[i]));maxError=std::max(maxError,std::abs(double(r[i])-y[i]));}
+        need(maxError<1.e-7,"unaltered Classic parity failed");need(e.getTargetMidiNote()==57,"Classic target missing");
+        auto sustained=[&](float amount){Engine h;h.setCustomScale(mask);h.setHumanize(amount);h.prepare(fs,127);
+            std::array<float,127> b{};for(int i=0;i<n;i+=127){int k=std::min(127,n-i);for(int j=0;j<k;++j)b[j]=tone(tau*225*(i+j)/fs);float* a[]={b.data()};h.process(a,1,k);}return std::abs(h.getCorrectionCents());};
+        const float hard=sustained(0.f),natural=sustained(1.f);
+        std::cout<<"Humanize applied cents "<<hard<<" -> "<<natural<<"\n";need(hard-natural>10.f&&hard-natural<25.f,"humanize sustained correction not reduced");
+        Engine dry;dry.setEnabled(false);dry.setWideFormantSemitones(12.f);dry.prepare(fs,127);
+        std::vector<float> impulse(fs/4);impulse[0]=.5f;
+        for(int i=0;i<int(impulse.size());i+=127){float* a[]={impulse.data()+i};dry.process(a,1,std::min(127,int(impulse.size())-i));}
+        for(int i=0;i<int(impulse.size());++i)need(impulse[i]==(i==delay?.5f:0.f),"bypass impulse PDC mismatch");
+        Engine manual;manual.setCustomScale(mask);manual.setManualTargetMidi(59);manual.prepare(fs,127);
+        std::vector<float> rendered(n);for(int i=0;i<n;++i)rendered[i]=tone(tau*220*i/fs);
+        std::vector<double> times;times.reserve(n/127+1);
+        for(int i=0;i<n;i+=127){float* a[]={rendered.data()+i};const auto start=std::chrono::steady_clock::now();manual.process(a,1,std::min(127,n-i));times.push_back(std::chrono::duration<double,std::milli>(std::chrono::steady_clock::now()-start).count());}
+        need(manual.getTargetMidiNote()==59,"manual absolute note target failed");
+        const double pitch=peakFrequency(rendered,fs);need(std::abs(pitch-246.94)<5.,"manual pitch audio failed");
+        std::sort(times.begin(),times.end());
+        std::cout<<fs<<" Hz native delay "<<delay<<" samples / "<<1000.*delay/fs<<" ms; Classic max parity error "<<maxError<<"; edited pitch "<<pitch<<" Hz; callback p99 "<<times[size_t((times.size()-1)*.99)]<<" ms\n";
+        // Same pitch correction with the established wide formant stage active.
+        auto centroid=[&](float shift){Engine f;f.setCustomScale(mask);f.setWideFormantSemitones(shift);f.prepare(fs,127);std::vector<float> a(n);
+            for(int i=0;i<n;++i){double v=0;for(int k=1;k<=12;++k){const double hz=220.*k;v+=(.065*std::exp(-.5*std::pow((hz-1100.)/350.,2))+.012/k)*std::sin(tau*hz*i/fs);}a[i]=float(v);}
+            for(int i=0;i<n;i+=127){float* ptr[]={a.data()+i};f.process(ptr,1,std::min(127,n-i));}
+            double mass=0,weighted=0;for(int k=1;k<=12;++k){double re=0,im=0;for(int i=fs;i<n;++i){need(std::isfinite(a[i])&&std::abs(a[i])<1.f,"formant unsafe");re+=a[i]*std::cos(tau*220*k*i/fs);im+=a[i]*std::sin(tau*220*k*i/fs);}const double m=std::hypot(re,im);mass+=m;weighted+=m*220*k;}
+            need(f.getLatencySamples()==delay,"formant extra latency");return weighted/mass;};
+        const double down=centroid(-12),base=centroid(0),up=centroid(12);
+        std::cout<<"formant centroid "<<down<<" / "<<base<<" / "<<up<<'\n';need(down<base-20&&up>base+20,"formant direction");
+    }
+}

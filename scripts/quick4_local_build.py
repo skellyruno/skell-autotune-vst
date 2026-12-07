@@ -91,7 +91,7 @@ def main():
            "-DSKELLYTUNE_ENABLE_3D_RIG=ON",
            f"-DSKELLYTUNE_QUICK4_INCLUDE={overrides['quick4'] / 'include'}"]
     for key, name in (("JUCE","juce"), ("SKELLCORESHARED","skellcore"),
-                      ("SKELLYMETA25PLAYGROUND","playground"), ("SKELLYMETA25NATIVE","meta25"),
+                      ("SKELLYCLASSICSNAP","snap"),
                       ("SKELLIEREDIALART","rack")):
         cmd.append(f"-DFETCHCONTENT_SOURCE_DIR_{key}={overrides[name]}")
     if shutil.which("ccache"):

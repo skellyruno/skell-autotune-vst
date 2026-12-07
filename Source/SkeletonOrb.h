@@ -18,6 +18,8 @@ class SkeletonOrb : public juce::Component {
     double phase = 0;
     double sweepPhase = 0;
     float intensity = 1;
+    float correctionEnergy=0, pitchLock=0;
+    bool hasPitchFeedback=false;
     bool bypassed = false;
     bool reducedMotion = false;
     // Experimental renderer is opt-in; no parameter/state/layout changes.
@@ -135,8 +137,17 @@ class SkeletonOrb : public juce::Component {
             // Forked electrical channels: deterministic, nonperiodic spatial
             // offsets, tapered leaders, nested branches and a white-hot core.
             // Crossfade between seeded shapes instead of full-screen flashes.
+            // Correction-sensitive lightning in live operation. Deterministic
+            // art previews still exercise the original idle/active states.
             const float current = reducedMotion ? 0.0f
-                : juce::jlimit(0.0f, 1.0f, activity * intensity);
+                : juce::jlimit(0.0f, 1.0f, activity * intensity *
+                    (hasPitchFeedback ? .23f+.77f*correctionEnergy : 1.f));
+            if(hasPitchFeedback&&pitchLock>.08f){
+                juce::Path lockArc;
+                lockArc.addCentredArc(140,140,114,114,0,-.42f,.42f,true);
+                g.setColour(accent.withAlpha(.42f*pitchLock));
+                g.strokePath(lockArc,juce::PathStrokeType(1.5f));
+            }
             if (current > .10f) {
                 for (int i = 0; i < 3; ++i) {
                     const float visibility=skellytune::orbmotion::boltGain(i,current);

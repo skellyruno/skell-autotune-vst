@@ -36,8 +36,7 @@ def main():
     deps = {
         "juce": "juce-src",
         "skellcore": "skellcoreshared-src",
-        "playground": "skellymeta25playground-src",
-        "meta25": "skellymeta25native-src",
+        "snap": "skellyclassicsnap-src",
         "rack": "skellieredialart-src",
     }
     for name, directory in deps.items():
@@ -55,13 +54,13 @@ def main():
     with (out / "validated-Blender-assets.tar.gz").open("rb") as stream:
         manifest["artwork"] = {"archive": "validated-Blender-assets.tar.gz",
                                "sha256": hashlib.file_digest(stream, "sha256").hexdigest()}
-    shutil.copy2(root / "third_party" / "MetaTune25-AGPL.txt", out / "MetaTune25-AGPL.txt")
+    shutil.copy2(root / "third_party" / "classic" / "LICENSE-Playground.txt", out / "LICENSE-Playground.txt")
     (out / "source-manifest.json").write_text(json.dumps(manifest, indent=2) + "\n", encoding="utf-8")
     (out / "README.txt").write_text(
         "Owner-authorized engineering preview, not a commercial release.\n"
         "The project and linked dependency source archives match the build checkouts.\n"
         "Original license and copyright notices remain in the source archives.\n"
-        "The MetaTune AGPL text is supplied separately for convenience.\n"
+        "The active Classic support license is supplied separately for convenience.\n"
         "Commercial licensing and publisher approval remain pending; this package does not certify them.\n"
         "Nothing in the engineering-preview designation restricts rights granted by applicable open-source licenses.\n",
         encoding="utf-8")

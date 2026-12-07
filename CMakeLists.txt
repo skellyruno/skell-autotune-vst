@@ -40,7 +40,7 @@ option(SKELLYTUNE_DSP_TESTS_ONLY "Build offline DSP regression executables witho
 option(SKELLYTUNE_ENABLE_SANITIZERS "Enable AddressSanitizer and UBSan for DSP-only tests" OFF)
 
 option(SKELLYTUNE_META25_TESTS_ONLY "Test the active MetaTune 2.5 integration without JUCE" OFF)
-if(SKELLYTUNE_META25_TESTS_ONLY OR NOT SKELLYTUNE_DSP_TESTS_ONLY)
+if(SKELLYTUNE_META25_TESTS_ONLY)
     include(cmake/SkellyMeta25.cmake)
 endif()
 if(SKELLYTUNE_META25_TESTS_ONLY)
@@ -51,6 +51,18 @@ if(SKELLYTUNE_META25_TESTS_ONLY)
     add_executable(causal_formant_regression "${skellymeta25playground_SOURCE_DIR}/tests/playground_causal_formant_test.cpp")
     target_link_libraries(causal_formant_regression PRIVATE skellytune_meta25)
     add_test(NAME causal_formant_regression COMMAND causal_formant_regression)
+    return()
+endif()
+
+option(SKELLYTUNE_CLASSIC_TESTS_ONLY "Test active Classic integration without JUCE" OFF)
+if(SKELLYTUNE_CLASSIC_TESTS_ONLY OR NOT SKELLYTUNE_DSP_TESTS_ONLY)
+    include(cmake/SkellyClassic.cmake)
+endif()
+if(SKELLYTUNE_CLASSIC_TESTS_ONLY)
+    enable_testing()
+    add_executable(classic_integration_regression tests/classic_integration_regression.cpp)
+    target_link_libraries(classic_integration_regression PRIVATE skellytune_classic)
+    add_test(NAME classic_integration_regression COMMAND classic_integration_regression)
     return()
 endif()
 
@@ -365,7 +377,7 @@ target_link_libraries(HumHouseVocalTune
         SkellCore::UI
     PUBLIC
         skellytune_dsp_configuration
-        skellytune_meta25
+        skellytune_classic
         juce::juce_recommended_warning_flags
 )
 if(SKELLYTUNE_LOCAL_QUICK4)

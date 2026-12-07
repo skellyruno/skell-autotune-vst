@@ -6,7 +6,8 @@ on:
       - 'scripts/prepare_quick4_cache.py'
       - 'scripts/quick4_local_build.py'
       - 'CMakeLists.txt'
-      - 'cmake/SkellyMeta25.cmake'
+      - 'cmake/SkellyClassic.cmake'
+      - 'scripts/recover_classic.py'
   workflow_dispatch:
 permissions:
   contents: read

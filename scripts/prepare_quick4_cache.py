@@ -10,8 +10,7 @@ import tempfile
 PINS = {
     "juce": ("juce-framework/JUCE", "51d11a2be6d5c97ccf12b4e5e827006e19f0555a"),
     "skellcore": ("skellyruno/skellcore-vst-template", "4c499c58cb3b2791eed2d5dcef6d8d543fcaea8d"),
-    "playground": ("skellyruno/skelltune-playground", "9cfbaa6c2e5cd8025788b1035d4096355ae02eb2"),
-    "meta25": ("skellyruno/MetaTuneInspiredvst", "73d759307ce9536e522b2cf78dc1da943afc8f3d"),
+    "snap": ("skellyruno/skell-snap", "8a4876259ebf30dd100204be1cf9beae2c3b5f03"),
     "rack": ("skellyruno/skelliere-rack", "11270be7ed2a0ad5852087fad4f6c5f1ddc1a107"),
     "quick4": ("skellyruno/quick4", "b0c9aebdb07f7aee6b9b76fb8e0b03b93e757547"),
 }
@@ -27,13 +26,12 @@ def main():
     out = pathlib.Path(sys.argv[1]).resolve()
     out.mkdir(parents=True, exist_ok=True)
     cmake = pathlib.Path("CMakeLists.txt").read_text()
-    meta = pathlib.Path("cmake/SkellyMeta25.cmake").read_text()
+    classic = pathlib.Path("cmake/SkellyClassic.cmake").read_text()
     workflow = pathlib.Path(".github/workflows/build.yml").read_text()
     assert "set(JUCE_VERSION 8.0.4 CACHE" in cmake
     for name in ("skellcore", "rack"):
         assert PINS[name][1] in cmake, f"{name} pin changed"
-    for name in ("meta25", "playground"):
-        assert PINS[name][1] in meta, f"{name} pin changed"
+    assert PINS["snap"][1] in classic, "Classic Snap pin changed"
     assert PINS["quick4"][1] in workflow
     manifest_path = out / "dependencies.json"
     previous = json.loads(manifest_path.read_text()) if manifest_path.exists() else {}

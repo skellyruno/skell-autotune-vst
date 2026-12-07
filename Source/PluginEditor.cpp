@@ -76,6 +76,10 @@ HumHouseVocalTuneEditor::HumHouseVocalTuneEditor(HumHouseVocalTuneProcessor &p)
 
   addAndMakeVisible(orb);
   graph.setName("Live pitch graph");
+  graph.onEdit=[this](skelly::PitchEditRecord edit){return proc.addGraphEdit(edit);};
+  graph.onUndo=[this]{return proc.undoGraphEdit();};
+  graph.onErase=[this](int64_t at){return proc.eraseGraphEdit(at);};
+  graph.getEdit=[this](int slot){return proc.graphEdit(slot);};
   addChildComponent(graph);
   auto &apvts = proc.getAPVTS();
   // --- Knobs ---
@@ -84,7 +88,7 @@ HumHouseVocalTuneEditor::HumHouseVocalTuneEditor(HumHouseVocalTuneProcessor &p)
             "instant (hard tune), 100 = "
             "slow and natural.");
   setupKnob(humanizeKnob, "HUMANIZE",
-            "Eases off correction on sustained notes; the skeleton grows flesh.");
+            "Preserves up to 18 cents of expression on held notes; new notes retain fast correction.");
   setupKnob(formantKnob, "FORMANT SHIFT",
             "Shift vocal resonance independently of the tuned note. "
             "Turn left / down for deeper, darker tone; right / up for higher, brighter tone. "
@@ -308,14 +312,14 @@ HumHouseVocalTuneEditor::HumHouseVocalTuneEditor(HumHouseVocalTuneProcessor &p)
     applyAppearance();
   };
   settingsButton.setName("Settings");
-  settingsButton.setTooltip("MetaTune 2.5 and motion settings. Formant shift adds no fixed audio delay.");
+  settingsButton.setTooltip("Classic and motion settings. Formant shift adds no fixed audio delay.");
   settingsButton.getProperties().set("settingsGear", true);
   addAndMakeVisible(settingsButton);
   settingsButton.onClick = [this] {
     juce::PopupMenu menu;
     menu.setLookAndFeel(&lnf);
     const auto safe = juce::Component::SafePointer<HumHouseVocalTuneEditor>(this);
-    menu.addItem(11, "MetaTune 2.5: causal formants", false, true);
+    menu.addItem(11, "Classic: native minimum", false, true);
     menu.addItem("Graph", true, graphMode,
         [safe] { if(safe!=nullptr) safe->setGraphMode(!safe->isGraphMode()); });
     menu.addCustomItem(3, std::make_unique<SettingsRow>("Reduce motion", proc.getReducedMotion(),
@@ -453,7 +457,7 @@ void HumHouseVocalTuneEditor::setGraphMode(bool enabled) {
     c->setVisible(!enabled);
   for(auto& key:noteButtons)key.setVisible(!enabled);
   graph.setVisible(enabled);
-  if(enabled){graph.clear();graph.toFront(false);}
+  if(enabled)graph.toFront(false);
   repaint();
 }
 
@@ -489,7 +493,13 @@ void HumHouseVocalTuneEditor::timerCallback() {
   displayTargetMidi = powered ? proc.getTargetMidiNote() : -1;
   displayInputLevel = powered ? proc.getInputLevel() : 0;
   if(graphMode)graph.push(proc.getDetectedHz(),proc.getTargetHz(),proc.getCorrectionCents(),
-      displayConfidence,static_cast<float>(referenceFreqKnob.getValue()),displayInputLevel,elapsed);
+      displayConfidence,static_cast<float>(referenceFreqKnob.getValue()),displayInputLevel,elapsed,
+      proc.getGraphHostMs(),proc.isGraphTransportPlaying());
+  signalFeedback.update(proc.getDetectedHz(),proc.getTargetHz(),proc.getCorrectionCents(),
+      displayConfidence,displayInputLevel,displayDetectedMidi,displayTargetMidi,elapsed,powered);
+  orb.correctionEnergy=signalFeedback.correction;
+  orb.pitchLock=signalFeedback.locked;
+  orb.hasPitchFeedback=true;
   const float legacyFormant=proc.getAPVTS().getRawParameterValue("formantShift")->load();
   if(std::abs(legacyFormant-displayedLegacyFormant)>.05f){
     displayedLegacyFormant=legacyFormant;
@@ -536,7 +546,7 @@ void HumHouseVocalTuneEditor::timerCallback() {
   orb.intensity = .75f + .25f * static_cast<float>(speedKnob.getValue());
   if (motion)
     orb.sweepPhase = std::fmod(orb.sweepPhase + 1.55 * elapsed * (.42 + 1.2 * speedKnob.getValue()
-                                        + 1.75 * orb.activity),
+                                        + 1.75 * orb.activity) * (signalFeedback.direction < -.08f ? -1.0 : 1.0),
                                juce::MathConstants<double>::twoPi);
   // Near-idle sweep stays visible at 15 Hz, while audio can animate at 30 Hz.
   if (!graphMode && (powerChanged || motionChanged || (motion &&
@@ -767,7 +777,9 @@ void HumHouseVocalTuneEditor::paint(juce::Graphics &g) {
                                             orb.phase,orb.activity,orb.reducedMotion||orb.bypassed);
       const float distance=bank?(s.x-area.x):(area.x+area.w-s.x);
       const float feather=juce::jlimit(.38f,1.f,distance/35.f);
-      g.setOpacity(s.opacity*.63f*feather);
+      const float position=(runeSchool[static_cast<size_t>(i)].x)/area.w;
+      const float response=signalFeedback.runeGain(bank,position);
+      g.setOpacity(s.opacity*juce::jlimit(.15f,1.f,response)*feather);
       g.drawImageAt(glyph,juce::roundToInt(s.x*scale-glyph.getWidth()*.5f),
                           juce::roundToInt(s.y*scale-glyph.getHeight()*.5f));
     }

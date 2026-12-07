@@ -25,7 +25,7 @@ class ReleaseWorkflowContractTests(unittest.TestCase):
             WORKFLOW,
         )
         self.assertIsNotNone(build)
-        self.assertRegex(build.group(1), r"(?m)^\s+needs:\s*\[blender-assets\]\s*$")
+        self.assertRegex(build.group(1), r"(?m)^\s+needs:\s*\[blender-assets,\s*classic-regression\]\s*$")
         self.assertIn("SKELLYTUNE_REQUIRE_BLENDER_ASSETS=ON", build.group(1))
         self.assertIn("SKELLYTUNE_ENABLE_3D_RIG=${{ github.event_name == 'pull_request' && 'ON' || 'OFF' }}", build.group(1))
         self.assertIn("tests/rig3d_regression.cpp", WORKFLOW)
