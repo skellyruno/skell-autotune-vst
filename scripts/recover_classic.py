@@ -13,6 +13,34 @@ import tempfile
 def digest(data):
     return hashlib.sha256(data).hexdigest()
 
+# Standalone-only, arithmetic-preserving SIMD refinement. The upstream
+# audition and manual-target reference copies stay untouched.
+def optimize_refinement(source: str) -> str:
+    include = "#include <vector>"
+    anchor = "                for (int L = lo; L <= hi; ++L) {"
+    if source.count(include) != 1 or source.count(anchor) != 1:
+        raise ValueError("Unexpected Classic SIMD refinement anchors")
+    source = source.replace(include, include + "\n#if defined(__SSE2__) || defined(_M_X64)\n#include <emmintrin.h>\n#endif", 1)
+    return source.replace(anchor, """                // Keep four independent lag accumulators in SIMD lanes; no
+                // horizontal reduction across time, preserving each lag's sum.
+                int L = lo;
+#if defined(__SSE2__) || defined(_M_X64)
+                for (; L + 3 <= hi; L += 4) {
+                    __m128d ac0=_mm_setzero_pd(),ac1=ac0,m0=ac0,m1=ac0;
+                    for (int i=0;i<Wf;++i) {
+                        const auto ix=uint64_t(n-i), first=(ix-uint64_t(L+3))&mmask;
+                        const __m128 samples=first+3<=mmask?_mm_loadu_ps(mono+first):_mm_set_ps(mono[(first+3)&mmask],mono[(first+2)&mmask],mono[(first+1)&mmask],mono[first]);
+                        const __m128d b0=_mm_cvtps_pd(samples),b1=_mm_cvtps_pd(_mm_movehl_ps(samples,samples));
+                        const double av=mono[ix&mmask];const __m128d a=_mm_set1_pd(av),aa=_mm_set1_pd(av*av);
+                        ac0=_mm_add_pd(ac0,_mm_mul_pd(a,b0));ac1=_mm_add_pd(ac1,_mm_mul_pd(a,b1));
+                        m0=_mm_add_pd(m0,_mm_add_pd(aa,_mm_mul_pd(b0,b0)));m1=_mm_add_pd(m1,_mm_add_pd(aa,_mm_mul_pd(b1,b1)));
+                    }
+                    alignas(16) double ac[4],m[4];_mm_store_pd(ac,ac0);_mm_store_pd(ac+2,ac1);_mm_store_pd(m,m0);_mm_store_pd(m+2,m1);
+                    for(int k=0;k<4;++k){const int j=3-k;fnsdf_[size_t(L+k-lo)]=yin_?-(m[j]-2.0*ac[j]):(m[j]>1e-12?2.0*ac[j]/m[j]:0.0);}
+                }
+#endif
+                for (; L <= hi; ++L) {""", 1)
+
 def recover(root: Path, target: Path):
     parts = []
     for i in range(1, 9):
@@ -89,6 +117,8 @@ def recover(root: Path, target: Path):
         if source.count(before) != 1:
             raise ValueError("Unexpected Classic manual-target patch anchor")
         source = source.replace(before, after, 1)
+    target.with_name("SnapCore.manual-reference.h").write_bytes(source.encode("utf-8"))
+    source = optimize_refinement(source)
     target.write_bytes(source.encode("utf-8"))
     print("Recovered exact audition baseline and verified Playground stereo rescue:", target)
 

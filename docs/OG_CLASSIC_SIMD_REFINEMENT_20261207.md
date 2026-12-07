@@ -1,0 +1,16 @@
+# OG — exact-parity SIMD pitch refinement (2026-12-07)
+
+Baseline branch head 18de582fac1cbc11dc655a2ddf432ae6995bea60. Its PR merge checkout 3e66562c1c8e3891281cba7001f4db837a0c01fc passed Windows CI run 47912903332, actual editor smoke and pluginval strictness 5. Verified preview ZIP and six accompanying source archive SHA256 checksums, and Quick4 recovery kit internal checksums. Direct GitHub clone is unavailable locally; recovered exact offline dependencies from the package. The Windows native measurements for that baseline (4 actual JUCE processors, 15 seconds each) were 48k/32: 0.1696 ms p99, 0 misses; 48k/128: .2549 ms, 0; 192k/32: .2669 ms, 5616 misses; 192k/128: .4061 ms, 0. Held graph native snapshot p99 3.0777 ms; full history live sync .0799 ms. Inspected real screenshot contact sheet and compact graph; no visual redesign.
+
+## Candidate
+The previous optimization work did not remove the tiny-buffer spikes. Reproduced spikes even at neutral formant. A wrapper duplicate-configure/ring index candidate passed exact A/B but had mixed timings and was reverted. A grouped scalar lag candidate also had mixed results. Adopt four-lag SSE2 full-rate detector refinement with a scalar fallback, preserving each lag's sequential double accumulation and score/order. Original pinned Snap overlay and original audition file remain unchanged; new generated manual-reference header retains the exact pre-SIMD code. Does not optimize read-head alignment; no added transport, parameter, preset, or UI changes.
+
+Local Debian GCC 14.2 -O3, pinned one CPU for timing runs. Four ClassicEngine wrappers (NOT four JUCE processors) serial processing, 1-second synthetic stereo per run, three alternating-order repetitions. At +12 formant, median p99 (ms) before -> after:
+- 48k/32 .204897 -> .203104; 48k/128 .351657 -> .295633
+- 96k/32 .212819 -> .148803; 96k/128 .340360 -> .346439 (slightly worse)
+- 192k/32 .358728 -> .209164; 192k/128 .548343 -> .390005
+At 192k/32 +12, median mean .0516872 -> .0431297, misses 371 -> 376 (not resolved); neutral p99 .341552 -> .185918, misses 371 -> 366. At 192k/128 +12 misses 4 -> 1. Shared runner timings are noisy and are not physical host validation. Need further analysis of read-head alignment and tiny-buffer deadlines.
+
+Local 32 wrapper A/B configurations passed exact output and telemetry; separate 32 core test checks exact output, pitch/target/confidence, ratio, delay, silence and changes across four rates, four block sizes and G/A major. Two existing private 12s dry stereo-file excerpts, 44.1k/127, G/A major, -12/0/+12, all 12 combinations exact sample and tuning-telemetry parity. Largest observed output peak .905746; no private audio committed. This establishes sound preservation for these fixtures, not improved formant energy or subjective naturalness.
+
+Recovered CMake Classic-only suite 4/4 passed, including new classic_refinement_parity. Generated optimized header SHA256 a435d2927245f9ed15e4b21358a4009d71c771579db4dd56289f0fdc22e1620f. Earlier benchmark candidate differs only in a retained YIN comment. Windows, native performance, full historical suite, portability beyond local GCC and physical DAW validation for this new revision pending. Prior Windows preview remains separate. Do not merge.
