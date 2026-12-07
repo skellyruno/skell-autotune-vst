@@ -2,7 +2,7 @@
   "schema_version": 1,
   "product_name": "SkellyTune",
   "version": "1.1.2",
-  "vendor": "HumHouse",
+  "vendor": "Skelly Audios",
   "manufacturer_code": "Humh",
   "plugin_code": "Sktn",
   "class_ids": [
@@ -17,5 +17,5 @@
   "third_party_notices_status": "missing",
   "eula_status": "missing",
   "trademark_status": "pending",
-  "notes": "Protected from the verified 1.1.2 Windows preview metadata. Publisher identity and legal/commercial details are recorded as currently built, not approved for public release. Do not change manufacturer/plugin codes or class IDs without explicit owner approval."
+  "notes": "Owner requested vendor display name Skelly Audios on 2026-12-06. Existing class IDs and manufacturer/plugin codes remain protected. Publisher identity and legal/commercial details are recorded as currently built, not approved for public release. Do not change manufacturer/plugin codes or class IDs without explicit owner approval."
 }

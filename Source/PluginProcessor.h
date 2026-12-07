@@ -112,6 +112,7 @@ private:
         std::atomic<float>* noteStabilizer = nullptr;
         std::atomic<float>* formantPreserve = nullptr;
         std::atomic<float>* formantShift = nullptr;
+        std::atomic<float>* formantShiftWide = nullptr;
         std::atomic<float>* range = nullptr;
         std::atomic<float>* rangeProtection = nullptr;
         std::atomic<float>* enabled = nullptr;

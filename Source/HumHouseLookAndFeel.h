@@ -80,12 +80,12 @@ public:
     // Real screenshot review: the first pass still tinted entire panels
     // green/brown. Keep all structural surfaces achromatic near-black;
     // reserve theme hues for accents, metal trim, orb and lit controls.
-    palette.bgPanel = juce::Colour(0xff090909);
+    palette.bgPanel = theme==2 ? juce::Colour(0xff0b170d) : theme==3 ? juce::Colour(0xff19140f) : juce::Colour(0xff090909);
     palette.bgSection = juce::Colour(0xff111111);
     palette.surface = theme == 0 ? juce::Colour(0xff111111)
-                    : theme == 1 ? juce::Colour(0xff0c0c0c)
-                    : theme == 2 ? juce::Colour(0xff080808)
-                                 : juce::Colour(0xff171717);
+                    : theme == 1 ? juce::Colour(0xff1c2326)
+                    : theme == 2 ? juce::Colour(0xff102117)
+                                 : juce::Colour(0xff251e17);
     // Previous theme 0/3 used dark label text on light surfaces.
     // New near-black material requires bright labels across all themes.
     palette.bodyText = palette.textBright;
@@ -302,9 +302,11 @@ public:
         g.drawImage(emblem,bounds.reduced(.7f*scale,.7f*scale),juce::RectanglePlacement::centred);
         g.setOpacity(1.f);
       }
-      if (button.isMouseOver() || button.hasKeyboardFocus(true)) {
-        g.setColour(palette.accentBright.withAlpha(.75f));
-        g.drawRoundedRectangle(bounds.reduced(.8f*scale),4.f*scale,juce::jmax(.65f,scale));
+      // No focus/hover rectangle over the owner's mark. Mouse focus cannot
+      // linger on the logo when a rotary is operated.
+      if (button.hasKeyboardFocus(false) && !button.isMouseOver()) {
+        g.setColour(palette.accentBright.withAlpha(.65f));
+        g.fillRoundedRectangle(bounds.withTrimmedTop(bounds.getHeight()-1.3f*scale).reduced(5.f*scale,0),.65f*scale);
       }
       return;
     }

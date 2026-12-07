@@ -124,6 +124,11 @@ HumHouseVocalTuneProcessor::createParameterLayout()
             juce::ParameterID{id, 1}, name, inCMajor));
     }
 
+    // Append rather than renumber the old parameter inventory. The legacy ±4 st
+    // control retains its exact normalized host mapping and sound.
+    params.push_back(std::make_unique<juce::AudioParameterFloat>(
+        juce::ParameterID{"formantShiftWide", 1}, "Formant Shift (Wide)",
+        juce::NormalisableRange<float>(-12.f, 12.f, .1f), 0.f, "st"));
     return { params.begin(), params.end() };
 }
 
@@ -213,7 +218,7 @@ void HumHouseVocalTuneProcessor::registerPresetTracking(bool add)
     static constexpr const char* kParameters[] = {
         "retune", "humanize", "flexTune", "glide", "rootNote", "scaleType",
         "scaleExtension", "referenceFreq", "noteStabilizer", "formantPreserve",
-        "formantShift", "range", "rangeProtection", "enabled", "inputGain", "outputGain"
+        "formantShift", "range", "rangeProtection", "enabled", "inputGain", "outputGain", "formantShiftWide"
     };
     for (const auto* id : kParameters)
     {
@@ -241,6 +246,7 @@ void HumHouseVocalTuneProcessor::cacheParameterRefs()
     parameterRefs.noteStabilizer = apvts.getRawParameterValue("noteStabilizer");
     parameterRefs.formantPreserve = apvts.getRawParameterValue("formantPreserve");
     parameterRefs.formantShift = apvts.getRawParameterValue("formantShift");
+    parameterRefs.formantShiftWide = apvts.getRawParameterValue("formantShiftWide");
     parameterRefs.range = apvts.getRawParameterValue("range");
     parameterRefs.rangeProtection = apvts.getRawParameterValue("rangeProtection");
     parameterRefs.enabled = apvts.getRawParameterValue("enabled");
@@ -262,6 +268,7 @@ void HumHouseVocalTuneProcessor::prepareToPlay (double sampleRate, int samplesPe
     engine.setRangeProtection(parameterRefs.rangeProtection->load(std::memory_order_relaxed) > 0.5f);
     engine.setVoiceRange(static_cast<int>(parameterRefs.range->load(std::memory_order_relaxed)));
     engine.setFormantShiftSemitones(parameterRefs.formantShift->load(std::memory_order_relaxed));
+    engine.setWideFormantSemitones(parameterRefs.formantShiftWide->load(std::memory_order_relaxed));
     engine.prepare(sampleRate, samplesPerBlock);
     inputGainRamp.prepare(sampleRate,juce::Decibels::decibelsToGain(parameterRefs.inputGain->load(std::memory_order_relaxed)));
     outputGainRamp.prepare(sampleRate,juce::Decibels::decibelsToGain(parameterRefs.outputGain->load(std::memory_order_relaxed)));
@@ -314,6 +321,7 @@ void HumHouseVocalTuneProcessor::processBlock (juce::AudioBuffer<float>& buffer,
     engine.setReferenceFreq(refFreq);
     engine.setNoteStabilizer(stab);
     engine.setFormantShiftSemitones(formantShift);
+    engine.setWideFormantSemitones(parameterRefs.formantShiftWide->load(std::memory_order_relaxed));
     engine.setRangeProtection(rangeProtection);
     engine.setVoiceRange(range);
     engine.setEnabled(on);
@@ -403,6 +411,7 @@ void HumHouseVocalTuneProcessor::setCurrentProgram (int index)
     set("flexTune", 0.0f);
     set("glide", 0.0f);
     set("formantShift", 0.0f);
+    set("formantShiftWide", 0.0f);
     currentPreset.store(index, std::memory_order_relaxed);
 }
 
@@ -482,6 +491,13 @@ void HumHouseVocalTuneProcessor::setStateInformation (const void* data, int size
         const int index = static_cast<int>(restored.getProperty("factoryProgramIndex", -1));
         setUiTheme(static_cast<int>(restored.getProperty("appearanceTheme",0)));
         setReducedMotion(static_cast<bool>(restored.getProperty("reducedMotion",false)));
+        // Old states must not inherit a previous instance-wide offset.
+        if (!restored.getChildWithProperty("id", "formantShiftWide").isValid()) {
+            juce::ValueTree neutral("PARAM");
+            neutral.setProperty("id", "formantShiftWide", nullptr);
+            neutral.setProperty("value", 0.f, nullptr);
+            restored.appendChild(neutral, nullptr);
+        }
         apvts.replaceState(restored);
         // Old sessions inferred a custom mask from any mismatch. Retain that
         // playback behavior. New sessions explicitly distinguish a manual piano

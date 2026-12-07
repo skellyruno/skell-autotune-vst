@@ -3,6 +3,7 @@
 // Shared causal formant colour has no extra audio transport.
 #include "SkellyFusionEngine.h"
 #include "shared/CausalFormantShift.hpp"
+#include "WideFormantShift.h"
 #include "ScaleQuantizer.h"
 #include "KeyEstimator.h"
 #include <algorithm>
@@ -29,6 +30,7 @@ public:
     void setVoiceRange(int v) noexcept { range_=std::clamp(v,0,kNumRanges-1); }
     void setEnabled(bool v) noexcept { enabled_=v; }
     void setFormantShiftSemitones(float v) noexcept { formant_=std::clamp(std::isfinite(v)?v:0.f,-4.f,4.f); }
+    void setWideFormantSemitones(float v) noexcept { wideFormant_=std::clamp(std::isfinite(v)?v:0.f,-12.f,12.f); }
     void setCustomScale(const std::array<bool,12>& v) noexcept { mask_=v; custom_=true; }
     void clearCustomScale() noexcept { custom_=false; }
 
@@ -36,6 +38,7 @@ public:
         rate_=std::clamp(std::isfinite(rate)?rate:48000.,8000.,192000.);
         core_.prepare(rate_,70.f,1000.f);
         colour_.prepare(rate_,true);
+        wideColour_.prepare(rate_);
         for(auto& lane:dry_)lane.assign(size_t(std::ceil(.050*rate_))+2,0.f);
         pos_=0; fade_=0.f; fadeStep_=1.f/float(std::max(1,int(std::lround(.006*rate_))));
         latency_=0;
@@ -81,7 +84,8 @@ public:
                 const auto capacity=dry_[0].size();
                 const auto read=(pos_+capacity-size_t(latency_))%capacity;
                 for(int c=0;c<channels;++c)dry_[size_t(c)][pos_]=raw[size_t(c)][size_t(i)];
-                const auto y=colour_.process(q[0][i],channels==2?q[1][i]:q[0][i]);
+                const auto legacy=colour_.process(q[0][i],channels==2?q[1][i]:q[0][i]);
+                const auto y=wideColour_.process(legacy[0],legacy[1]);
                 q[0][i]=y[0];if(channels==2)q[1][i]=y[1];
                 const float targetGain=wet?1.f:0.f;
                 fade_+=std::clamp(targetGain-fade_,-fadeStep_,fadeStep_);
@@ -128,6 +132,7 @@ private:
         core_.setSettings(p);
         referenceReadback_.store(reference_,std::memory_order_relaxed);
         colour_.setSemitones(formant_);
+        wideColour_.setSemitones(wideFormant_);
         const int delay=core_.latencySamples();
         if(delay!=latency_){latency_=delay;fade_=0.f;}
     }
@@ -138,6 +143,8 @@ private:
     }
     autotune::SkellyFusionEngine core_;
     skell::research::CausalFormantShift colour_;
+    WideFormantShift wideColour_;
+    float wideFormant_=0.f;
     KeyEstimator key_;
     std::array<std::vector<float>,2> dry_;
     size_t pos_=0;

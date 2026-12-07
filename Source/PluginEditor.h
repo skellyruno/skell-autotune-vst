@@ -4,6 +4,7 @@
 #include "PluginProcessor.h"
 #include "SkeletonOrb.h"
 #include "RuneBowl.h"
+#include "PitchGraphView.h"
 #include <JuceHeader.h>
 
 // Material-themed interface with physical dials, a voiced-activity skeleton orb,
@@ -19,6 +20,8 @@ class HumHouseVocalTuneEditor : public juce::AudioProcessorEditor, private juce:
     void paint(juce::Graphics &) override;
     void paintOverChildren(juce::Graphics &) override;
     void resized() override;
+    void setGraphMode(bool enabled);
+    bool isGraphMode() const noexcept { return graphMode; }
 
   private:
     void timerCallback() override;
@@ -32,6 +35,9 @@ class HumHouseVocalTuneEditor : public juce::AudioProcessorEditor, private juce:
     juce::TooltipWindow tooltipWindow{this, 500};
 
     SkeletonOrb orb;
+    PitchGraphView graph;
+    bool graphMode = false;
+    void editReferenceFrequency();
     juce::TextButton appearanceButton{""};
     juce::TextButton settingsButton{""};
     bool lastPowered = true;
@@ -49,7 +55,27 @@ class HumHouseVocalTuneEditor : public juce::AudioProcessorEditor, private juce:
     void applyAppearance();
 
     // Knobs
-    juce::Slider speedKnob, humanizeKnob, formantKnob, referenceFreqKnob;
+    class ReferenceSlider final : public juce::Slider {
+    public:
+        std::function<void()> onNumericEdit;
+        void mouseDown(const juce::MouseEvent& e) override {
+            editingClick=e.mods.isPopupMenu();
+            if(editingClick){if(onNumericEdit)onNumericEdit();return;}
+            juce::Slider::mouseDown(e);
+        }
+        void mouseDrag(const juce::MouseEvent& e) override {if(!editingClick)juce::Slider::mouseDrag(e);}
+        void mouseUp(const juce::MouseEvent& e) override {if(!editingClick)juce::Slider::mouseUp(e);editingClick=false;}
+        void mouseDoubleClick(const juce::MouseEvent& e) override {
+            if(!e.mods.isPopupMenu())juce::Slider::mouseDoubleClick(e);
+        }
+        bool keyPressed(const juce::KeyPress& key) override {
+            if(key==juce::KeyPress::returnKey){if(onNumericEdit)onNumericEdit();return true;}
+            return juce::Slider::keyPressed(key);
+        }
+    private: bool editingClick=false;
+    };
+    juce::Slider speedKnob, humanizeKnob, formantKnob;
+    ReferenceSlider referenceFreqKnob;
 
     // Labels for knobs
     juce::Label referenceFreqLabel;

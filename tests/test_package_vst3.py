@@ -8,7 +8,7 @@ from pathlib import Path
 from scripts.package_vst3 import PackageError, check_release_approval, load_strict_json, package_preview, strip_trailing_commas, validate_bundle
 
 IDENTITY = {
-    "schema_version": 1, "product_name": "SkellyTune", "version": "1.1.2", "vendor": "HumHouse",
+    "schema_version": 1, "product_name": "SkellyTune", "version": "1.1.2", "vendor": "Skelly Audios",
     "manufacturer_code": "Humh", "plugin_code": "Sktn",
     "class_ids": ["ABCDEF019182FAEB48756D68536B746E", "ABCDEF011234ABCD48756D68536B746E", "ABCDEF01C0DEF00D48756D68536B746E"],
     "owner_approved": False, "vendor_url": "", "support_email": "", "license_status": "pending",
@@ -44,7 +44,7 @@ def make_bundle(root, machine=0x8664, optional_magic=0x20B, duplicate=False):
 
 def cmake_file(root):
     path = root / "CMakeLists.txt"
-    path.write_text('''project(HumHouseVocalTune VERSION 1.1.2 LANGUAGES C CXX)\njuce_add_plugin(HumHouseVocalTune\n COMPANY_NAME "HumHouse"\n PLUGIN_MANUFACTURER_CODE Humh\n PLUGIN_CODE Sktn\n PRODUCT_NAME "SkellyTune")\n''', encoding="utf-8")
+    path.write_text('''project(HumHouseVocalTune VERSION 1.1.2 LANGUAGES C CXX)\njuce_add_plugin(HumHouseVocalTune\n COMPANY_NAME "Skelly Audios"\n PLUGIN_MANUFACTURER_CODE Humh\n PLUGIN_CODE Sktn\n PRODUCT_NAME "SkellyTune")\n''', encoding="utf-8")
     return path
 
 class PackageTests(unittest.TestCase):

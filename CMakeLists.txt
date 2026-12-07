@@ -281,7 +281,7 @@ if(APPLE)
 endif()
 
 juce_add_plugin(HumHouseVocalTune
-    COMPANY_NAME              "HumHouse"
+    COMPANY_NAME              "Skelly Audios"
     BUNDLE_ID                 "com.humhouse.skellytune"
     PLUGIN_MANUFACTURER_CODE  Humh
     PLUGIN_CODE               Sktn

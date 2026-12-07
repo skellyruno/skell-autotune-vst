@@ -202,14 +202,16 @@ static int runSmoke(int argc, char** argv)
     }
     speed->setValue(1.0, juce::sendNotificationSync);
 
-    auto* storedFormant = processor.getAPVTS().getRawParameterValue("formantShift");
-    if (!storedFormant || !formantNumber || !near(formant->getMinimum(), -4.0)
-        || !near(formant->getMaximum(), 4.0) || !near(storedFormant->load(), 0.0)
-        || !near(formant->valueToProportionOfLength(-4.0), 0.0)
+    auto* storedFormant = processor.getAPVTS().getRawParameterValue("formantShiftWide");
+    auto* legacyFormant=processor.getAPVTS().getParameter("formantShift");
+    if(!legacyFormant||!near(legacyFormant->convertFrom0to1(0.f),-4.)||!near(legacyFormant->convertFrom0to1(1.f),4.))return 110;
+    if (!storedFormant || !formantNumber || !near(formant->getMinimum(), -12.0)
+        || !near(formant->getMaximum(), 12.0) || !near(storedFormant->load(), 0.0)
+        || !near(formant->valueToProportionOfLength(-12.0), 0.0)
         || !near(formant->valueToProportionOfLength(0.0), 0.5)
-        || !near(formant->valueToProportionOfLength(4.0), 1.0))
+        || !near(formant->valueToProportionOfLength(12.0), 1.0))
         return 30;
-    for (const double value : {-4.0, 2.5, 0.0}) {
+    for (const double value : {-12.0, 2.5, 12.0, 0.0}) {
         formant->setValue(value, juce::sendNotificationSync);
         if (!near(storedFormant->load(), value)
             || formantNumber->getText() != ((value > 0 ? juce::String("+") : juce::String())
@@ -222,6 +224,14 @@ static int runSmoke(int argc, char** argv)
     // Actual A4 step controls, not just their geometry: verify one step
     // in each direction and exact restoration without modifying the preset.
     if (!plus->onClick || !minus->onClick) return 37;
+    if(a4Value->getSliderStyle()!=juce::Slider::LinearVertical||
+        !near(a4Value->getDoubleClickReturnValue(),440.))return 111;
+    auto* actualEditor=dynamic_cast<HumHouseVocalTuneEditor*>(editor.get());
+    if(!actualEditor)return 112;
+    actualEditor->setGraphMode(true);
+    if(!actualEditor->isGraphMode()||speed->isVisible()||skeleton->isVisible()||!settings->isVisible())return 113;
+    actualEditor->setGraphMode(false);
+    if(!speed->isVisible()||!skeleton->isVisible())return 114;
     const double beforeA4 = a4Value->getValue();
     const double stepA4 = a4Value->getInterval();
     if (stepA4 <= 0.0) return 38;

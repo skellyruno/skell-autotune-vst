@@ -84,7 +84,7 @@ class SkeletonOrb : public juce::Component {
             // Rotate longitude on a tilted sphere, leaving the rim and reflection fixed.
             const float rotation = reducedMotion ? 0.f : static_cast<float>(sweepPhase);
             const float tilt = -.22f;
-            for (int meridian = 0; meridian < (baked ? 0 : 10); ++meridian) {
+            for (int meridian = 0; meridian < 10; ++meridian) {
                 const float longitude = rotation + meridian * juce::MathConstants<float>::twoPi / 10;
                 const float depth = std::cos(longitude);
                 if (depth <= 0) continue;
@@ -97,7 +97,7 @@ class SkeletonOrb : public juce::Component {
                     if (step == 0) line.startNewSubPath(140 + 121 * x, 140 + 121 * y);
                     else line.lineTo(140 + 121 * x, 140 + 121 * y);
                 }
-                g.setColour(accent.withAlpha(.035f + .075f * depth));
+                g.setColour(accent.withAlpha((baked ? .05f : .035f) + .09f * depth));
                 g.strokePath(line, juce::PathStrokeType(.8f));
             }
             if (!reducedMotion) for (int light = 0; light < 2; ++light) {
