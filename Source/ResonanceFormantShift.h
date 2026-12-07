@@ -55,7 +55,12 @@ public:
         if(++decTick>=decimation){decTick=0;
             for(int c=0;c<2;++c){window[c][write]=low[c]-.92*prev[c];prev[c]=low[c];}
             write=(write+1)%size;filled=std::min(size,filled+1);
-            if(++tick>=interval){tick=0;if(filled==size&&!transition&&std::abs(target)>1.e-5f)analyze();}
+            if(std::abs(target)<1.e-5f&&job!=Job::idle){job=Job::idle;cachedTarget=99.f;}
+            if(++tick>=interval){tick=0;if(filled==size&&!transition&&job==Job::idle&&std::abs(target)>1.e-5f)beginAnalysis();}
+            if(job!=Job::idle){
+                if(rate<=48000.)while(job!=Job::idle)stepAnalysis();
+                else stepAnalysis();
+            }
         }
         if(std::abs(target)<1.e-5f&&!transition&&!identity[active])startIdentity();
         // Duplicated circular input gives a contiguous newest-first FIR vector.
@@ -87,71 +92,111 @@ private:
         for(auto& w:window)w.fill(0.);
         for(auto& h:history)h.fill(0.f);
         antiAlias.fill({});prev.fill(0.);
-        write=filled=tick=decTick=position=active=fadePosition=0;transition=false;running=false;identity={true,true};
+        write=filled=tick=decTick=position=active=fadePosition=0;transition=false;running=false;identity={true,true};job=Job::idle;cachedTarget=99.f;
     }
     void startIdentity() noexcept {if(!transition&&!identity[active]){identity[1-active]=true;fadePosition=0;transition=true;}}
-    void fft(bool inverse) noexcept {
-        for(int i=1,j=0;i<fftSize;++i){int bit=fftSize>>1;for(;j&bit;bit>>=1)j^=bit;j^=bit;if(i<j)std::swap(spectrum[i],spectrum[j]);}
-        for(int len=2;len<=fftSize;len*=2){const int step=fftSize/len;
-            for(int i=0;i<fftSize;i+=len)for(int j=0;j<len/2;++j){const C w=inverse?std::conj(twiddle[j*step]):twiddle[j*step];const C u=spectrum[i+j],v=spectrum[i+j+len/2]*w;spectrum[i+j]=u+v;spectrum[i+j+len/2]=u-v;}}
-        if(inverse)for(int i=0;i<fftSize;++i)spectrum[i]/=double(fftSize);
-    }
-    void analyze() noexcept {
-        std::array<double,640> x{},y{};double meanL=0.,meanR=0.;
+    // High-rate coefficient design is scheduled in small units on the existing
+    // decimated clock. No new audio FIFO, worker, allocation or lock. The
+    // existing active FIR stays valid until a complete replacement is ready.
+    enum class Job {idle,autocorrelation,solve,bins,compensation,fft,cepstrum,exponent,finish};
+    void beginAnalysis() noexcept {
+        double meanL=0.,meanR=0.;
         for(int i=0;i<size;++i){const int p=(write+i)%size;meanL+=window[0][p];meanR+=window[1][p];}
         meanL/=size;meanR/=size;
-        for(int i=0;i<size;++i){const int p=(write+i)%size;x[i]=(window[0][p]-meanL)*taper[i];y[i]=(window[1][p]-meanR)*taper[i];}
-        std::array<double,order+1> r{},a{};
-        for(int j=0;j<=order;++j){double l=0.,rgt=0.;for(int i=j;i<size;++i){l+=x[i]*x[i-j];rgt+=y[i]*y[i-j];}r[j]=.5*(l+rgt);}
-        if(r[0]<1.e-8){startIdentity();return;}
-        // Regularization avoids overfitting individual harmonics and narrow
-        // unstable peaks. Levinson-Durbin operates only on past input.
-        double error=r[0]*1.003;a[0]=1.;
-        for(int k=1;k<=order;++k){double v=r[k];for(int j=1;j<k;++j)v+=a[j]*r[k-j];
-            const double reflection=std::clamp(-v/std::max(1.e-14,error),-.98,.98);
-            const auto previous=a;for(int j=1;j<k;++j)a[j]=previous[j]+reflection*previous[k-j];
-            a[k]=reflection;error*=1.-reflection*reflection;
-        }
-        // Bandwidth expansion: 90 Hz radial decay suppresses excitation
-        // leakage into the tract estimate without imposing a pitch shift.
-        for(int k=1;k<=order;++k)a[k]*=radial[k];
-        auto logEnvelope=[&](C z){
-            C v=a[order];for(int k=order-1;k>=0;--k)v=v*z+a[k];return -.5*std::log(std::max(1.e-9,std::norm(v)));};
-        if(target!=cachedTarget){
-            const double ratio=std::exp2(double(target)/12.);
-            for(int k=0;k<activeBins;++k)shiftedZ[k]=std::polar(1.,-tau*std::clamp(bins[k].hz/ratio,100.,analysisRate*.46)/analysisRate);
-            cachedTarget=target;
-        }
-        double powerIn=0.,powerOut=0.;
-        // Compute the gain ratio in log magnitude, with the shifted and
-        // original envelopes explicitly evaluated at their physical frequencies.
-        // Taper high frequencies to unity to preserve consonant clarity.
-        for(int k=0;k<=fftSize/2;++k){const auto& bin=bins[k];
-            if(k>=activeBins){spectrum[k]=0.;continue;}
-            const double original=logEnvelope(bin.z),wanted=logEnvelope(shiftedZ[k]);
-            const double logGain=bin.edge*std::clamp(1.45*(wanted-original),-3.20,2.05); // bounded log amplitude ratio
-            spectrum[k]=logGain;
-            if(bin.powerDenom>0.){
-                const double p=std::exp(2.*original)/bin.powerDenom;
-                powerIn+=p;powerOut+=p*std::exp(2.*logGain);
-            }
-        }
-        const double compensation=std::clamp(.5*std::log(std::max(1.e-12,powerIn)/std::max(1.e-12,powerOut)),-.69,.69);
-        for(int k=0;k<=fftSize/2;++k){
-            spectrum[k]=std::clamp(spectrum[k].real()+compensation*bins[k].edge,-3.20,1.9);
-            if(k>0&&k<fftSize/2)spectrum[fftSize-k]=spectrum[k];
-        }
-        // Real cepstrum -> minimum-phase response. No linear-phase pre-ring
-        // or fixed group-delay buffer. Crossfade complete bounded FIRs.
-        fft(true);for(int k=1;k<fftSize/2;++k)spectrum[k]*=2.;for(int k=fftSize/2+1;k<fftSize;++k)spectrum[k]=0.;
-        fft(false);for(int k=0;k<fftSize;++k)spectrum[k]=std::exp(spectrum[k]);fft(true);
-        auto& h=coeff[1-active];double norm=0.;
-        for(int k=0;k<taps;++k){h[k]=float(spectrum[k].real()*tailWindow[k]);norm+=std::abs(h[k]);}
-        // Bounded l1 norm protects arbitrary input transients; no hard clip.
-        if(!std::isfinite(norm)||norm<1.e-6){startIdentity();return;}
-        if(norm>6.)for(int k=0;k<taps;++k)h[k]*=float(6./norm);
-        identity[1-active]=false;fadePosition=0;transition=true;
+        for(int i=0;i<size;++i){const int p=(write+i)%size;analysisX[i]=(window[0][p]-meanL)*taper[i];analysisY[i]=(window[1][p]-meanR)*taper[i];}
+        designTarget=target;cursor=0;job=Job::autocorrelation;
     }
+    void beginFFT(bool inverse,Job next) noexcept {
+        fftInverse=inverse;fftNext=next;fftLength=0;cursor=0;job=Job::fft;
+    }
+    void stepFFT() noexcept {
+        if(fftLength==0){
+            for(int i=1,j=0;i<fftSize;++i){int bit=fftSize>>1;for(;j&bit;bit>>=1)j^=bit;j^=bit;if(i<j)std::swap(spectrum[i],spectrum[j]);}
+            fftLength=2;return;
+        }
+        if(fftLength<=fftSize){
+            const int len=fftLength,step=fftSize/len;
+            for(int i=0;i<fftSize;i+=len)for(int j=0;j<len/2;++j){const C w=fftInverse?std::conj(twiddle[j*step]):twiddle[j*step];const C u=spectrum[i+j],v=spectrum[i+j+len/2]*w;spectrum[i+j]=u+v;spectrum[i+j+len/2]=u-v;}
+            fftLength*=2;return;
+        }
+        if(fftInverse)for(int i=0;i<fftSize;++i)spectrum[i]/=double(fftSize);
+        cursor=0;job=fftNext;
+    }
+    double logEnvelope(C z) const noexcept {
+        C v=lpc[order];for(int k=order-1;k>=0;--k)v=v*z+lpc[k];return -.5*std::log(std::max(1.e-9,std::norm(v)));
+    }
+    void stepAnalysis() noexcept {
+        switch(job){
+        case Job::idle:return;
+        case Job::autocorrelation: {
+            const int end=std::min(cursor+2,order+1);
+            for(int j=cursor;j<end;++j){double l=0.,rgt=0.;for(int i=j;i<size;++i){l+=analysisX[i]*analysisX[i-j];rgt+=analysisY[i]*analysisY[i-j];}correlation[j]=.5*(l+rgt);}
+            cursor=end;if(cursor==order+1)job=Job::solve;return;
+        }
+        case Job::solve: {
+            if(correlation[0]<1.e-8){job=Job::idle;startIdentity();return;}
+            double error=correlation[0]*1.003;lpc.fill(0.);lpc[0]=1.;
+            for(int k=1;k<=order;++k){double v=correlation[k];for(int j=1;j<k;++j)v+=lpc[j]*correlation[k-j];
+                const double reflection=std::clamp(-v/std::max(1.e-14,error),-.98,.98);
+                const auto previous=lpc;for(int j=1;j<k;++j)lpc[j]=previous[j]+reflection*previous[k-j];
+                lpc[k]=reflection;error*=1.-reflection*reflection;
+            }
+            for(int k=1;k<=order;++k)lpc[k]*=radial[k];
+            designRatio=std::exp2(double(designTarget)/12.);powerIn=powerOut=0.;cursor=0;job=Job::bins;return;
+        }
+        case Job::bins: {
+            const int end=std::min(cursor+16,activeBins);
+            for(int k=cursor;k<end;++k){const auto& bin=bins[k];
+                if(designTarget!=cachedTarget)shiftedZ[k]=std::polar(1.,-tau*std::clamp(bin.hz/designRatio,100.,analysisRate*.46)/analysisRate);
+                const double original=logEnvelope(bin.z),wanted=logEnvelope(shiftedZ[k]);
+                const double logGain=bin.edge*std::clamp(1.45*(wanted-original),-3.20,2.05);
+                spectrum[k]=logGain;
+                if(bin.powerDenom>0.){const double p=std::exp(2.*original)/bin.powerDenom;powerIn+=p;powerOut+=p*std::exp(2.*logGain);}
+            }
+            cursor=end;
+            if(cursor==activeBins){cachedTarget=designTarget;compensation=std::clamp(.5*std::log(std::max(1.e-12,powerIn)/std::max(1.e-12,powerOut)),-.69,.69);cursor=0;job=Job::compensation;}
+            return;
+        }
+        case Job::compensation: {
+            const int end=std::min(cursor+128,fftSize/2+1);
+            const double amount=std::clamp((double(designTarget)-6.)/6.,0.,1.);
+            for(int k=cursor;k<end;++k){
+                if(k>=activeBins)spectrum[k]=0.;
+                double gain=std::clamp(spectrum[k].real()+compensation*bins[k].edge,-3.20,1.9);
+                // At large upward shifts avoid erasing the pitch-bearing lower
+                // partials. Smoothly engage above +6; preserve other settings.
+                const double protectedFloor=-.20+(-2.2-(-.20))*std::clamp((bins[k].hz-300.)/300.,0.,1.);
+                gain+=amount*(std::max(gain,protectedFloor)-gain+.35*bins[k].edge);
+                spectrum[k]=std::min(gain,1.9);
+                if(k>0&&k<fftSize/2)spectrum[fftSize-k]=spectrum[k];
+            }
+            cursor=end;if(cursor==fftSize/2+1)beginFFT(true,Job::cepstrum);return;
+        }
+        case Job::fft:stepFFT();return;
+        case Job::cepstrum:
+            for(int k=1;k<fftSize/2;++k)spectrum[k]*=2.;
+            for(int k=fftSize/2+1;k<fftSize;++k)spectrum[k]=0.;
+            beginFFT(false,Job::exponent);return;
+        case Job::exponent: {
+            const int end=std::min(cursor+128,fftSize);
+            for(int k=cursor;k<end;++k)spectrum[k]=std::exp(spectrum[k]);
+            cursor=end;if(cursor==fftSize)beginFFT(true,Job::finish);return;
+        }
+        case Job::finish: {
+            auto& h=coeff[1-active];double norm=0.;
+            for(int k=0;k<taps;++k){h[k]=float(spectrum[k].real()*tailWindow[k]);norm+=std::abs(h[k]);}
+            job=Job::idle;
+            if(!std::isfinite(norm)||norm<1.e-6){startIdentity();return;}
+            if(norm>6.)for(int k=0;k<taps;++k)h[k]*=float(6./norm);
+            identity[1-active]=false;fadePosition=0;transition=true;return;
+        }
+        }
+    }
+    Job job=Job::idle,fftNext=Job::idle;
+    bool fftInverse=false;int fftLength=0,cursor=0;
+    float designTarget=0.f;double designRatio=1.,powerIn=0.,powerOut=0.,compensation=0.;
+    std::array<double,640> analysisX{},analysisY{};
+    std::array<double,order+1> correlation{},lpc{};
     struct Bin{double hz=0.,edge=0.;C z{};double powerDenom=0.;};
     std::array<Bin,maxFFT/2+1> bins{};std::array<C,maxFFT/2+1> shiftedZ{};
     std::array<double,maxTaps> tailWindow{};std::array<double,order+1> radial{};

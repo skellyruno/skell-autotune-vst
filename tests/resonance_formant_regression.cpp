@@ -45,6 +45,22 @@ int main(){for(int rate:{44100,48000,96000,192000}){
     need(down.centroid<oldDown.centroid*.9&&up.centroid>oldUp.centroid*1.1,"must improve previous wide shift");
     need(down.peak<1.&&up.peak<1.&&down.rms>neutral.rms*.20&&up.rms>neutral.rms*.20&&down.rms<neutral.rms*2.5&&up.rms<neutral.rms*2.5,"steady gain safety");
     need(down.fundamental<.35&&up.fundamental<.35,"F0 periodicity changed");
+    // Preserve the established formant-strength gates above while requiring
+    // substantially more positive-shift energy than the former FIR design.
+    need(up.rms>=neutral.rms*.45,"extreme positive formant energy loss");
+    // Cancel coefficient work at different phases; return to bit-exact
+    // neutral and prove a subsequent activation starts with a clean state.
+    for(double stop:{.051,.055,.080}){
+        humtune::ResonanceFormantShift interrupted,fresh;
+        interrupted.prepare(rate);fresh.prepare(rate);
+        interrupted.setSemitones(12.f);
+        for(int i=0;i<int(rate*stop);++i){const float x=vocal(double(i)/rate,110.);interrupted.process(x,-.5f*x);}
+        interrupted.setSemitones(0.f);
+        for(int i=0;i<int(rate*.04);++i){const float x=vocal(double(i)/rate,110.);const auto y=interrupted.process(x,-.5f*x);
+            if(i>=int(rate*.026))need(y[0]==x&&y[1]==-.5f*x,"cancelled design must return to exact neutral");}
+        interrupted.setSemitones(9.f);fresh.setSemitones(9.f);
+        for(int i=0;i<int(rate*.12);++i){const float x=vocal(double(i)/rate,110.);need(interrupted.process(x,-.5f*x)==fresh.process(x,-.5f*x),"restart after cancelled design");}
+    }
     // Host automation, silence, silence exit, stereo differences. Measure DSP-only callbacks.
     humtune::ResonanceFormantShift f;f.prepare(rate);double peak=0,maxMs=0;std::vector<double> elapsed;std::array<float,128> x{};
     for(int i=0;i<rate*3;i+=128){for(int j=0;j<128;++j)x[j]=(i+j>rate&&i+j<rate*3/2)?0.f:vocal(double(i+j)/rate,110.);
