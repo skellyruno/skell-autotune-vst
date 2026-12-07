@@ -944,6 +944,12 @@ static int runSmoke(int argc, char** argv)
     HumHouseVocalTuneProcessor restored;restored.setStateInformation(saved.getData(),int(saved.getSize()));
     if(restored.graphEdit(skelly::PitchEditTimeline::kCapacity-1).targetMidi!=59)return 126;
     if(!processor.undoGraphEdit()||processor.graphEdit(skelly::PitchEditTimeline::kCapacity-1).valid())return 127;
+    if(!processor.redoGraphEdit()||processor.graphEdit(skelly::PitchEditTimeline::kCapacity-1).targetMidi!=59)return 132;
+    if(!processor.splitGraphEdit(10300)||!processor.joinGraphEdit(10200))return 133;
+    if(!processor.eraseGraphEdit(10400)||processor.graphEdit(skelly::PitchEditTimeline::kCapacity-1).valid())return 134;
+    if(!processor.undoGraphEdit()||!processor.redoGraphEdit())return 135;
+    std::cout<<"PASS native graph transaction, redo, split, join and erase\n";
+
     pitchGraph->setHeld(false);pitchGraph->clear();
     // Refill with genuine processed note transitions, using deterministic
     // host timestamps to verify the DAW-time graph layout.

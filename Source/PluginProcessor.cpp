@@ -352,29 +352,30 @@ void HumHouseVocalTuneProcessor::processBlock (juce::AudioBuffer<float>& buffer,
     }
 
     // Use the same absolute host clock and edit-boundary helper as Playground.
-    int64_t hostMs=-1;
+    double hostMs=-1;
     bool playing=false;
     if(auto* head=getPlayHead())if(auto pos=head->getPosition()){
         playing=pos->getIsPlaying();
         if(auto seconds=pos->getTimeInSeconds())
             if(std::isfinite(*seconds)&&*seconds>=0&&*seconds<=2147483.647)
-                hostMs=static_cast<int64_t>(std::llround(*seconds*1000.));
+                hostMs=*seconds*1000.;
         if(hostMs<0)if(auto samples=pos->getTimeInSamples()){
             const double ms=double(*samples)*1000./graphSampleRate;
             if(std::isfinite(ms)&&ms>=0.&&ms<=2147483647.)
-                hostMs=static_cast<int64_t>(std::llround(ms));
+                hostMs=ms;
         }
     }
-    const int64_t editClock=playing?hostMs:-1;
+    const double editClock=playing?hostMs:-1.;
+    pitchEdits.read(audioGraphEdits,audioGraphRevision);
     const int channels=buffer.getNumChannels(), frames=buffer.getNumSamples();
     if(channels>=1&&channels<=2)for(int offset=0;offset<frames;){
-        const auto stamp=skelly::PitchEditTimeline::frameMs(editClock,offset,graphSampleRate);
-        engine.setManualTargetMidi(pitchEdits.targetAt(stamp));
-        const int count=pitchEdits.framesUntilBoundary(editClock,offset,frames-offset,graphSampleRate);
+        const double stamp=editClock<0?-1.:editClock+offset*1000./graphSampleRate;
+        engine.setManualTargetMidi(audioGraphEdits.targetAt(stamp));
+        const int count=audioGraphEdits.framesUntilBoundary(editClock,offset,frames-offset,graphSampleRate);
         float* segment[]={buffer.getWritePointer(0,offset),channels==2?buffer.getWritePointer(1,offset):nullptr};
         engine.process(segment,channels,count);offset+=count;
     }
-    graphHostMs.store(hostMs>=0&&playing?skelly::PitchEditTimeline::frameMs(hostMs,frames,graphSampleRate):hostMs,std::memory_order_relaxed);
+    graphHostMs.store(hostMs<0?-1:static_cast<int64_t>(std::llround(hostMs+(playing?frames*1000./graphSampleRate:0.))),std::memory_order_relaxed);
     graphPlaying.store(playing,std::memory_order_relaxed);
     // Native fixed sample delay is set in prepareToPlay; no latency automation.
 
@@ -490,8 +491,9 @@ void HumHouseVocalTuneProcessor::getStateInformation (juce::MemoryBlock& destDat
         state.removeChild(previous,nullptr);
     juce::ValueTree edits("GRAPH_EDITS");
     {const juce::ScopedLock lock(editWriter);
-    for(int i=0;i<skelly::PitchEditTimeline::kCapacity;++i){
-        auto e=pitchEdits.get(i);if(!e.valid())continue;
+    const auto snapshot=pitchEdits.writerSnapshot();
+    for(int i=0;i<snapshot.count;++i){
+        auto e=snapshot.records[size_t(i)];if(!e.valid())continue;
         juce::ValueTree item("NOTE");item.setProperty("start",juce::var(juce::int64(e.startMs)),nullptr);
         item.setProperty("end",juce::var(juce::int64(e.endMs)),nullptr);item.setProperty("midi",e.targetMidi,nullptr);
         edits.appendChild(item,nullptr);
@@ -530,14 +532,15 @@ void HumHouseVocalTuneProcessor::setStateInformation (const void* data, int size
             restored.appendChild(neutral, nullptr);
         }
         {
-            const juce::ScopedLock lock(editWriter);pitchEdits.clear();
+            const juce::ScopedLock lock(editWriter);humtune::GraphEditStore::Snapshot snapshot;
             const auto edits=restored.getChildWithName("GRAPH_EDITS");
             for(int i=0;i<std::min(edits.getNumChildren(),skelly::PitchEditTimeline::kCapacity);++i){
                 const auto item=edits.getChild(i);
                 skelly::PitchEditRecord record{static_cast<juce::int64>(item.getProperty("start",-1)),
                     static_cast<juce::int64>(item.getProperty("end",-1)),static_cast<int>(item.getProperty("midi",-1))};
-                if(record.targetMidi>=24&&record.targetMidi<=107)pitchEdits.add(record);
+                if(humtune::GraphEditStore::acceptable(record))snapshot.records[size_t(snapshot.count++)]=record;
             }
+            pitchEdits.restore(snapshot);
             if(edits.isValid())restored.removeChild(edits,nullptr);
         }
         apvts.replaceState(restored);
@@ -566,11 +569,23 @@ void HumHouseVocalTuneProcessor::setStateInformation (const void* data, int size
 // ---------------------------------------------------------------------------
 bool HumHouseVocalTuneProcessor::addGraphEdit(skelly::PitchEditRecord edit) {
     if(edit.targetMidi<24||edit.targetMidi>107||!skelly::PitchEditTimeline::acceptable(edit))return false;
-    {const juce::ScopedLock lock(editWriter);if(pitchEdits.add(edit)<0)return false;}
+    {const juce::ScopedLock lock(editWriter);if(!pitchEdits.add(edit))return false;}
     updateHostDisplay(juce::AudioProcessor::ChangeDetails{}.withNonParameterStateChanged(true));return true;
 }
 bool HumHouseVocalTuneProcessor::undoGraphEdit(){
-    {const juce::ScopedLock lock(editWriter);if(!pitchEdits.undoLast())return false;}
+    {const juce::ScopedLock lock(editWriter);if(!pitchEdits.undo())return false;}
+    updateHostDisplay(juce::AudioProcessor::ChangeDetails{}.withNonParameterStateChanged(true));return true;
+}
+bool HumHouseVocalTuneProcessor::redoGraphEdit(){
+    {const juce::ScopedLock lock(editWriter);if(!pitchEdits.redo())return false;}
+    updateHostDisplay(juce::AudioProcessor::ChangeDetails{}.withNonParameterStateChanged(true));return true;
+}
+bool HumHouseVocalTuneProcessor::splitGraphEdit(int64_t at){
+    {const juce::ScopedLock lock(editWriter);if(!pitchEdits.splitAt(at))return false;}
+    updateHostDisplay(juce::AudioProcessor::ChangeDetails{}.withNonParameterStateChanged(true));return true;
+}
+bool HumHouseVocalTuneProcessor::joinGraphEdit(int64_t at){
+    {const juce::ScopedLock lock(editWriter);if(!pitchEdits.joinAt(at))return false;}
     updateHostDisplay(juce::AudioProcessor::ChangeDetails{}.withNonParameterStateChanged(true));return true;
 }
 bool HumHouseVocalTuneProcessor::eraseGraphEdit(int64_t at){

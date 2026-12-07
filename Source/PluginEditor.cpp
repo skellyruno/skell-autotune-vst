@@ -78,6 +78,9 @@ HumHouseVocalTuneEditor::HumHouseVocalTuneEditor(HumHouseVocalTuneProcessor &p)
   graph.setName("Live pitch graph");
   graph.onEdit=[this](skelly::PitchEditRecord edit){return proc.addGraphEdit(edit);};
   graph.onUndo=[this]{return proc.undoGraphEdit();};
+  graph.onRedo=[this]{return proc.redoGraphEdit();};
+  graph.onSplit=[this](int64_t at){return proc.splitGraphEdit(at);};
+  graph.onJoin=[this](int64_t at){return proc.joinGraphEdit(at);};
   graph.onErase=[this](int64_t at){return proc.eraseGraphEdit(at);};
   graph.getEdit=[this](int slot){return proc.graphEdit(slot);};
   addChildComponent(graph);

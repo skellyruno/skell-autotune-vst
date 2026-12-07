@@ -1,7 +1,7 @@
 #pragma once
 
 #include "ClassicEngine.h"
-#include "PitchEditTimeline.hpp"
+#include "GraphEditStore.h"
 #include "GainRamp.h"
 #include <JuceHeader.h>
 #include <SkellCore/WorldLink.h>
@@ -57,6 +57,9 @@ public:
     skelly::PitchEditRecord graphEdit(int slot) const noexcept {return pitchEdits.get(slot);}
     bool addGraphEdit(skelly::PitchEditRecord edit);
     bool undoGraphEdit();
+    bool redoGraphEdit();
+    bool splitGraphEdit(int64_t at);
+    bool joinGraphEdit(int64_t at);
     bool eraseGraphEdit(int64_t at);
     juce::AudioProcessorValueTreeState& getAPVTS() { return apvts; }
     humtune::KeyEstimator::Estimate getAutoKeyEstimate() const { return engine.getAutoKeyEstimate(); }
@@ -101,7 +104,9 @@ private:
     std::atomic<int> uiTheme {1};
     std::atomic<bool> reducedMotion {false};
     double graphSampleRate=48000.;
-    skelly::PitchEditTimeline pitchEdits;
+    humtune::GraphEditStore pitchEdits;
+    humtune::GraphEditStore::Snapshot audioGraphEdits;
+    uint64_t audioGraphRevision=~uint64_t{0};
     juce::CriticalSection editWriter;
     std::atomic<int64_t> graphHostMs {-1};
     std::atomic<bool> graphPlaying {false};

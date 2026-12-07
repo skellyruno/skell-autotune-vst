@@ -1,0 +1,116 @@
+#pragma once
+#include "PitchEditTimeline.hpp"
+#include <array>
+#include <atomic>
+#include <cmath>
+#include <cstdint>
+#include <algorithm>
+
+namespace humtune {
+// Writer is serialized by the processor's existing editWriter. The audio
+// callback reads one coherent fixed-size snapshot, never locks or allocates.
+class GraphEditStore {
+public:
+    using Record=skelly::PitchEditRecord;
+    static constexpr int capacity=skelly::PitchEditTimeline::kCapacity;
+    static constexpr int historyCapacity=32;
+    struct Snapshot {
+        std::array<Record,capacity> records{};
+        int count=0;
+        int targetAt(double ms) const noexcept {
+            if(ms<0||!std::isfinite(ms))return -1;
+            for(int i=count-1;i>=0;--i){const auto r=records[size_t(i)];if(ms>=r.startMs&&ms<r.endMs)return r.targetMidi;}
+            return -1;
+        }
+        int framesUntilBoundary(double blockMs,int offset,int remaining,double rate) const noexcept {
+            if(count==0||blockMs<0||!std::isfinite(blockMs)||!std::isfinite(rate)||rate<=0||remaining<=0)return remaining;
+            const double now=blockMs+double(offset)*1000./rate;
+            double next=blockMs+double(offset+remaining)*1000./rate;
+            for(int i=0;i<count;++i){const auto r=records[size_t(i)];for(auto boundary:{r.startMs,r.endMs})if(double(boundary)>now&&double(boundary)<next)next=double(boundary);}
+            return std::clamp(int(std::ceil((next-blockMs)*rate/1000.-offset-1.e-7)),1,remaining);
+        }
+    };
+    static bool acceptable(Record r) noexcept{return skelly::PitchEditTimeline::acceptable(r)&&r.targetMidi>=24&&r.targetMidi<=107;}
+    // All writer methods are called under the processor's writer lock.
+    bool add(Record r) noexcept {
+        if(!acceptable(r))return false;
+        Snapshot next;
+        // New edits replace only the intersecting time region. Preserve both
+        // uncovered tails; reject if full instead of dropping old corrections.
+        for(int i=0;i<current.count;++i){auto old=current.records[size_t(i)];
+            if(old.endMs<=r.startMs||old.startMs>=r.endMs){if(!append(next,old))return false;continue;}
+            if(old.startMs<r.startMs&&!append(next,{old.startMs,r.startMs,old.targetMidi}))return false;
+            if(old.endMs>r.endMs&&!append(next,{r.endMs,old.endMs,old.targetMidi}))return false;
+        }
+        if(!append(next,r))return false;
+        return commit(next);
+    }
+    bool eraseAt(int64_t at) noexcept {
+        const int i=find(at);if(i<0)return false;auto next=current;
+        for(int j=i;j+1<next.count;++j)next.records[size_t(j)]=next.records[size_t(j+1)];
+        next.records[size_t(--next.count)]={};return commit(next);
+    }
+    bool splitAt(int64_t at) noexcept {
+        const int i=find(at);if(i<0||current.count==capacity)return false;
+        auto next=current;auto& r=next.records[size_t(i)];
+        if(at-r.startMs<30||r.endMs-at<30)return false;
+        const Record right{at,r.endMs,r.targetMidi};r.endMs=at;
+        // Insert adjacent in the original precedence order, including old sessions.
+        for(int j=next.count;j>i+1;--j)next.records[size_t(j)]=next.records[size_t(j-1)];
+        next.records[size_t(i+1)]=right;++next.count;return commit(next);
+    }
+    bool joinAt(int64_t at) noexcept {
+        const int i=find(at);if(i<0)return false;const auto a=current.records[size_t(i)];int other=-1;
+        for(int j=0;j<current.count;++j){const auto b=current.records[size_t(j)];if(j!=i&&a.targetMidi==b.targetMidi&&a.endMs==b.startMs){other=j;break;}}
+        if(other<0)return false;
+        const auto b=current.records[size_t(other)];const Record merged{a.startMs,b.endMs,a.targetMidi};
+        if(!acceptable(merged))return false;
+        // Do not merge across a legacy overlapping record with different priority.
+        for(int j=0;j<current.count;++j){const auto r=current.records[size_t(j)];if(j!=i&&j!=other&&r.startMs<merged.endMs&&r.endMs>merged.startMs)return false;}
+        Snapshot next;for(int j=0;j<current.count;++j)if(j!=i&&j!=other)append(next,current.records[size_t(j)]);
+        append(next,merged);return commit(next);
+    }
+    bool undo() noexcept {if(undoCount==0)return false;push(redoHistory,redoCount,current);current=undoHistory[size_t(--undoCount)];publish();return true;}
+    bool redo() noexcept {if(redoCount==0)return false;push(undoHistory,undoCount,current);current=redoHistory[size_t(--redoCount)];publish();return true;}
+    // Preserve legacy saved record order (later wins), without creating undo history.
+    void restore(Snapshot s) noexcept {Snapshot clean;for(int i=0;i<std::clamp(s.count,0,capacity);++i)if(acceptable(s.records[size_t(i)]))append(clean,s.records[size_t(i)]);current=clean;undoCount=redoCount=0;publish();}
+    Snapshot writerSnapshot() const noexcept{return current;}
+    // GUI reads and audio use atomics, no UB from concurrent non-atomic copies.
+    // A failed read leaves the caller's previous complete snapshot intact.
+    bool read(Snapshot& dest,uint64_t& seen) const noexcept {
+        const auto before=revision.load();if((before&1u)||before==seen)return false;
+        Snapshot fresh;fresh.count=publishedCount.load();
+        if(fresh.count<0||fresh.count>capacity)return false;
+        for(int i=0;i<fresh.count;++i){const auto& slot=published[size_t(i)];fresh.records[size_t(i)]={slot.start.load(),slot.end.load(),slot.note.load()};}
+        if(revision.load()!=before)return false;
+        dest=fresh;seen=before;return true;
+    }
+    Record get(int slot) const noexcept {
+        if(slot<0||slot>=capacity)return {};
+        const auto before=revision.load();if(before&1u)return {};
+        const int i=slot-(capacity-publishedCount.load());
+        if(i<0||i>=capacity)return {};
+        const auto& p=published[size_t(i)];Record r{p.start.load(),p.end.load(),p.note.load()};
+        return revision.load()==before&&acceptable(r)?r:Record{};
+    }
+private:
+    static bool append(Snapshot& s,Record r) noexcept {if(s.count>=capacity)return false;s.records[size_t(s.count++)]=r;return true;}
+    static bool equal(Record a,Record b) noexcept{return a.startMs==b.startMs&&a.endMs==b.endMs&&a.targetMidi==b.targetMidi;}
+    int find(int64_t at) const noexcept {for(int i=current.count-1;i>=0;--i){auto r=current.records[size_t(i)];if(at>=r.startMs&&at<r.endMs)return i;}return -1;}
+    static void push(std::array<Snapshot,historyCapacity>& h,int& n,const Snapshot& s) noexcept {if(n==historyCapacity){for(int i=1;i<n;++i)h[size_t(i-1)]=h[size_t(i)];--n;}h[size_t(n++)]=s;}
+    bool commit(const Snapshot& next) noexcept {if(next.count==current.count&&std::equal(next.records.begin(),next.records.begin()+next.count,current.records.begin(),equal))return false;push(undoHistory,undoCount,current);redoCount=0;current=next;publish();return true;}
+    void publish() noexcept {
+        // Sequentially consistent atomics intentionally make the bounded
+        // snapshot protocol portable. No spinning reader or realtime lock.
+        revision.fetch_add(1);for(int i=0;i<current.count;++i){auto& p=published[size_t(i)];const auto r=current.records[size_t(i)];p.start.store(r.startMs);p.end.store(r.endMs);p.note.store(r.targetMidi);}
+        publishedCount.store(current.count);revision.fetch_add(1);
+    }
+    struct AtomicRecord{std::atomic<int64_t> start{-1},end{-1};std::atomic<int> note{-1};};
+    static_assert(std::atomic<int64_t>::is_always_lock_free&&std::atomic<int>::is_always_lock_free,"Graph requires lock-free native atomics");
+    Snapshot current;
+    std::array<Snapshot,historyCapacity> undoHistory{},redoHistory{};
+    int undoCount=0,redoCount=0;
+    std::array<AtomicRecord,capacity> published{};
+    std::atomic<int> publishedCount{0};std::atomic<uint64_t> revision{0};
+};
+} // namespace humtune

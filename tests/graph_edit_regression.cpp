@@ -1,0 +1,40 @@
+#include "../Source/GraphEditStore.h"
+#include "../Source/GraphSegmentation.h"
+#include <cstdlib>
+#include <iostream>
+#include <vector>
+#include <thread>
+static void need(bool value,const char* message){if(!value){std::cerr<<message<<'\n';std::exit(1);}}
+int main(){
+    using Store=humtune::GraphEditStore;
+    Store store;Store::Snapshot audio;uint64_t rev=~uint64_t{0};
+    need(store.read(audio,rev)&&audio.count==0,"empty graph");
+    need(store.add({100,500,57}),"initial edit");
+    need(store.add({200,400,59}),"overlap replacement");
+    need(store.read(audio,rev)&&audio.count==3,"preserve both tails");
+    need(audio.targetAt(199.99)==57&&audio.targetAt(200)==59&&audio.targetAt(400)==57,"exclusive edit boundaries");
+    need(audio.framesUntilBoundary(199.25,0,128,48000)==36,"fractional clock boundary");
+    need(store.undo()&&store.read(audio,rev)&&audio.count==1&&audio.targetAt(300)==57,"undo replacement");
+    need(store.redo()&&store.read(audio,rev)&&audio.count==3&&audio.targetAt(300)==59,"redo replacement");
+    need(store.splitAt(300)&&store.read(audio,rev)&&audio.count==4,"split");
+    need(store.joinAt(250)&&store.read(audio,rev)&&audio.count==3,"join");
+    need(store.eraseAt(300)&&store.read(audio,rev)&&audio.targetAt(300)==-1,"erase without old hidden edit");
+    need(store.undo()&&store.read(audio,rev)&&audio.targetAt(300)==59,"undo erase");
+    need(store.add({600,700,60})&&!store.redo(),"new edit invalidates redo");
+    Store full;for(int i=0;i<Store::capacity;++i)need(full.add({i*100,i*100+50,60}),"fill graph");
+    need(!full.add({10000,10050,61})&&full.writerSnapshot().count==Store::capacity,"no eviction");
+    need(full.add({0,50,62})&&full.writerSnapshot().count==Store::capacity,"replace at capacity");
+    // Legacy overlapping states retain newest-wins precedence and load without undo history.
+    Store::Snapshot old;old.count=2;old.records[0]={100,500,57};old.records[1]={200,400,59};store.restore(old);
+    need(!store.undo()&&store.read(audio,rev)&&audio.targetAt(300)==59,"legacy restore");
+    // Hammer whole-state publication: an audio reader must never see a torn transaction.
+    Store concurrent;Store::Snapshot a,b;a.count=b.count=2;a.records[0]={100,200,57};a.records[1]={200,300,57};b.records[0]={100,200,59};b.records[1]={200,300,59};
+    concurrent.restore(a);std::atomic<bool> done=false;std::thread writer([&]{for(int i=0;i<10000;++i)concurrent.restore(i%2?a:b);done=true;});
+    Store::Snapshot stable;uint64_t seen=~uint64_t{0};int reads=0;do{if(concurrent.read(stable,seen)){need(stable.count==2&&stable.targetAt(150)==stable.targetAt(250),"torn graph transaction");++reads;}}while(!done.load());writer.join();need(reads>0||concurrent.read(stable,seen),"snapshot unavailable");
+    struct Frame{double time;float pitch;};
+    std::vector<Frame> frames{{.02,60},{.04,60.2f},{.06,61.1f},{.08,60.1f},{.10,-1},{.12,60.2f},{.14,62},{.16,62.1f},{.18,62},{.20,62.1f},{.24,-1},{.28,-1},{.32,64},{.34,64}};
+    auto seg=humtune::graph::segment<32>(frames.size(),[&](size_t i){return frames[i];});
+    need(seg.second==3,"segmentation fragmented by outlier/dropout");need(seg.first[0].note==60&&seg.first[1].note==62&&seg.first[2].note==64,"segmentation pitch labels");
+    need(seg.first[0].end==seg.first[1].start&&seg.first[1].end<seg.first[2].start,"segmentation boundaries/gap");
+    std::cout<<"PASS graph overlap, history, capacity, split/join, precise boundary, legacy restore, concurrent publication, robust note segmentation\n";
+}
