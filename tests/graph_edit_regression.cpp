@@ -1,5 +1,6 @@
 #include "../Source/GraphEditStore.h"
 #include "../Source/GraphSegmentation.h"
+#include "../Source/GraphCapture.h"
 #include <cstdlib>
 #include <iostream>
 #include <vector>
@@ -36,5 +37,13 @@ int main(){
     auto seg=humtune::graph::segment<32>(frames.size(),[&](size_t i){return frames[i];});
     need(seg.second==3,"segmentation fragmented by outlier/dropout");need(seg.first[0].note==60&&seg.first[1].note==62&&seg.first[2].note==64,"segmentation pitch labels");
     need(seg.first[0].end==seg.first[1].start&&seg.first[1].end<seg.first[2].start,"segmentation boundaries/gap");
+    humtune::graph::Capture capture;std::vector<humtune::graph::Capture::Frame> history;uint64_t cursor=~uint64_t{0};
+    capture.push(1000,220,220,0,.95f,440,.2f);capture.push(1015,247,247,0,.95f,440,.2f);
+    capture.push(2000,330,330,0,.95f,440,.2f);capture.push(1000,440,440,0,.95f,440,.2f);
+    need(capture.read(history,cursor)&&history.size()==3&&history[0].ms==1000&&std::abs(history[0].pitch-69)<.001f,"rewind replaces bucket, preserves other notes");
+    need(!capture.read(history,cursor),"unchanged capture revision");
+    capture.clear();need(capture.read(history,cursor)&&history.empty(),"capture clear does not retain stale data");
+    capture.push(1000,220,220,0,.95f,440,.2f);capture.push(1000+humtune::graph::Capture::capacity*humtune::graph::Capture::bucketMs,440,440,0,.95f,440,.2f);
+    need(capture.read(history,cursor)&&history.size()==1&&history[0].pitch==69,"bounded capture wrap");
     std::cout<<"PASS graph overlap, history, capacity, split/join, precise boundary, legacy restore, concurrent publication, robust note segmentation\n";
 }

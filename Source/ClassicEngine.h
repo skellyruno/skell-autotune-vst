@@ -3,7 +3,8 @@
 // Shared causal formant colour has no extra audio transport.
 #include "SnapCore.h"
 #include "shared/CausalFormantShift.hpp"
-#include "WideFormantShift.h"
+#include "ResonanceFormantShift.h"
+#include "GraphCapture.h"
 #include "ScaleQuantizer.h"
 #include "KeyEstimator.h"
 #include <algorithm>
@@ -75,7 +76,7 @@ public:
         e.evidenceSeconds=keyEvidence_.load();e.profileScore=keyScore_.load();e.scoreMargin=keyMargin_.load();
         e.distinctPitchClasses=keyDistinct_.load();e.valid=keyValid_.load();return e;
     }
-    void process(float* const* io,int channels,int frames) {
+    void process(float* const* io,int channels,int frames,graph::Capture* capture=nullptr,double startMs=-1.) {
         if(!prepared_||!io||channels<1||channels>2||frames<=0||!io[0]||(channels==2&&!io[1]))return;
         configure();
         const bool wet=enabled_&&(activeMask_!=0||manualMidi_>=0);
@@ -120,6 +121,12 @@ public:
             if(midi>0)key_.observePitch(midi,conf,seconds);
             keySamples_+=count;if(keySamples_>=int(rate_*.1)){keySamples_=0;publishKey();}
             offset+=count;
+            if(capture&&startMs>=0.){
+                const double stamp=startMs+offset*1000./rate_;
+                float level=0.f;
+                for(int c=0;c<channels;++c)for(int j=0;j<count;++j)level=std::max(level,std::abs(raw[size_t(c)][size_t(j)]));
+                if(stamp<=2147483647.)capture->push(int64_t(std::llround(stamp)),wet?hz:0.f,getTargetHz(),getCorrectionCents(),wet?conf:0.f,reference_,level);
+            }
         }
     }
 private:
@@ -153,7 +160,7 @@ private:
     int manualMidi_=-1,previousNote_=-1;
     float noteAge_=0.f;
     skell::research::CausalFormantShift colour_;
-    WideFormantShift wideColour_;
+    ResonanceFormantShift wideColour_;
     float wideFormant_=0.f;
     KeyEstimator key_;
     std::array<std::vector<float>,2> dry_;

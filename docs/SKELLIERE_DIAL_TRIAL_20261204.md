@@ -1,3 +1,0 @@
-# Skelliere dial trial on original SkellyTune
-
-Owner rejected the bespoke graphite dials and boxed logo and requested seeing the actual Skelliere controls. This candidate uses the original 256px Necromancer cap (asset git blob 3906e520d102b83751e08061c5fc0115187a27d8), exact metal maths and image compositing from Skelliere RC 11270be7. The rack is not modified. The asset-only dependency is pinned and can be resolved from a compatible offline checkout. SkellyTune uses green pointer tips/active scale marks; no extra dial ring. Small Formant knob has three graduations. Original header mark is larger, unboxed, with simplified skull facial features. No DSP or parameter changes. Actual native capture and visual inspection required before approval; this is a design trial.

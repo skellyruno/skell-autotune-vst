@@ -2,6 +2,7 @@
 
 #include "ClassicEngine.h"
 #include "GraphEditStore.h"
+#include "GraphCapture.h"
 #include "GainRamp.h"
 #include <JuceHeader.h>
 #include <SkellCore/WorldLink.h>
@@ -54,6 +55,8 @@ public:
     // Published by the audio callback; -1 means the host clock is unavailable.
     int64_t getGraphHostMs() const noexcept { return graphHostMs.load(std::memory_order_relaxed); }
     bool isGraphTransportPlaying() const noexcept { return graphPlaying.load(std::memory_order_relaxed); }
+    const humtune::graph::Capture& getGraphCapture() const noexcept {return graphCapture;}
+    void clearGraphCapture() noexcept {graphCapture.clear();}
     skelly::PitchEditRecord graphEdit(int slot) const noexcept {return pitchEdits.get(slot);}
     bool addGraphEdit(skelly::PitchEditRecord edit);
     bool undoGraphEdit();
@@ -105,6 +108,7 @@ private:
     std::atomic<bool> reducedMotion {false};
     double graphSampleRate=48000.;
     humtune::GraphEditStore pitchEdits;
+    humtune::graph::Capture graphCapture;
     humtune::GraphEditStore::Snapshot audioGraphEdits;
     uint64_t audioGraphRevision=~uint64_t{0};
     juce::CriticalSection editWriter;

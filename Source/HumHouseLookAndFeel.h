@@ -37,6 +37,9 @@ struct Palette {
   juce::Colour textBright{0xffedf2e9}, textDim{0xffa0afa4},
       textValue{skellytune::brand::green};
   juce::Colour heatCold{0xffdbe9df}, heatWarm{skellytune::brand::green};
+  juce::Colour dialTint{0xff414141}, keyTint{0xff92928d}, orbTint{skellytune::brand::green}, chamberTint{0xff182a1a};
+  juce::Colour graphBackground{0xff070b09};
+  float materialMix=0.f;
 };
 class HumHouseLookAndFeel : public juce::LookAndFeel_V4 {
 public:
@@ -51,6 +54,8 @@ public:
   unsigned dialCacheBuilds() const noexcept { return dialBuildCount; }
   void setTheme(int theme) {
     palette = Palette{};
+    currentTheme=juce::jlimit(0,3,theme);
+    dialSurface=dialSurfaces[size_t(currentTheme)];
     if (theme == 1) {
       palette.body = juce::Colour(0xff060807);
       palette.surface = juce::Colour(0xff0b0f0d);
@@ -86,8 +91,25 @@ public:
                     : theme == 1 ? juce::Colour(0xff0c0c0c)
                     : theme == 2 ? juce::Colour(0xff102117)
                                  : juce::Colour(0xff251e17);
-    // Previous theme 0/3 used dark label text on light surfaces.
-    // New near-black material requires bright labels across all themes.
+    // Distinct material families, not just a different background tile.
+    // The approved default Steel is untouched; the green note LEDs, numerical
+    // readouts and wordmark remain a common functional brand language.
+    if(theme==0){
+      palette.surface=juce::Colour(0xff20262b);palette.bgPanel=juce::Colour(0xff13191f);palette.bgSection=juce::Colour(0xff252e36);
+      palette.edge=juce::Colour(0xff465866);palette.metalHigh=juce::Colour(0xffbdcbd4);palette.metalLow=juce::Colour(0xff4b5b69);
+      palette.dialTint=juce::Colour(0xff536575);palette.keyTint=juce::Colour(0xff899dad);palette.orbTint=juce::Colour(0xffb8dafa);
+      palette.chamberTint=juce::Colour(0xff20364a);palette.graphBackground=juce::Colour(0xff111a22);palette.materialMix=.34f;
+    }else if(theme==2){
+      palette.surface=juce::Colour(0xff183525);palette.bgPanel=juce::Colour(0xff102519);palette.bgSection=juce::Colour(0xff284031);
+      palette.edge=juce::Colour(0xff3b6b4a);palette.metalHigh=juce::Colour(0xffbec9a8);palette.metalLow=juce::Colour(0xff576949);
+      palette.dialTint=juce::Colour(0xff435a39);palette.keyTint=juce::Colour(0xff9ba887);palette.orbTint=juce::Colour(0xff57ec81);
+      palette.chamberTint=juce::Colour(0xff16432c);palette.graphBackground=juce::Colour(0xff0d2015);palette.materialMix=.30f;
+    }else if(theme==3){
+      palette.surface=juce::Colour(0xff382a20);palette.bgPanel=juce::Colour(0xff261c16);palette.bgSection=juce::Colour(0xff453328);
+      palette.edge=juce::Colour(0xff806043);palette.metalHigh=juce::Colour(0xffe7c895);palette.metalLow=juce::Colour(0xff78563a);
+      palette.dialTint=juce::Colour(0xff795b42);palette.keyTint=juce::Colour(0xffb9a38a);palette.orbTint=juce::Colour(0xfff6bd6e);
+      palette.chamberTint=juce::Colour(0xff57371d);palette.graphBackground=juce::Colour(0xff241910);palette.materialMix=.38f;
+    }
     palette.bodyText = palette.textBright;
     setColour(juce::Label::textColourId, palette.textBright);
     setColour(juce::ComboBox::textColourId, palette.textBright);
@@ -147,8 +169,14 @@ public:
       juce::Image::BitmapData pixels(dialSurface,juce::Image::BitmapData::writeOnly);
       for(int py=0;py<n;++py)for(int px=0;px<n;++px){
         const auto p=skellytune::dial::surface((2*px+1.f)/n-1.f,(2*py+1.f)/n-1.f,2.f/n);
-        pixels.setPixelColour(px,py,juce::Colour(p.r,p.g,p.b,p.a));
+        auto material=juce::Colour(p.r,p.g,p.b,p.a);
+        if(p.a&&palette.materialMix>0){
+          const auto tinted=palette.dialTint.withBrightness(juce::jlimit(0.f,1.f,material.getBrightness()*1.10f)).withAlpha(p.a);
+          material=material.interpolatedWith(tinted,palette.materialMix);
+        }
+        pixels.setPixelColour(px,py,material);
       }
+      dialSurfaces[size_t(currentTheme)]=dialSurface;
       ++dialBuildCount;
     }
     juce::Graphics::ScopedSaveState state(g);
@@ -344,6 +372,10 @@ public:
       top=black?juce::Colour(0xff1c1f1d):juce::Colour(0xff787973);
       bottom=black?juce::Colour(0xff080a09):juce::Colour(0xff5e605b);
     }
+    if(palette.materialMix>0){
+      top=top.interpolatedWith(palette.keyTint.withBrightness(top.getBrightness()),palette.materialMix);
+      bottom=bottom.interpolatedWith(palette.keyTint.withBrightness(bottom.getBrightness()),palette.materialMix);
+    }
     if (target && button.isEnabled() && allowed) {
       top = top.interpolatedWith(palette.accentBright, .46f);
       bottom = bottom.interpolatedWith(palette.accent, .70f);
@@ -434,9 +466,9 @@ public:
   void drawComboBox(juce::Graphics &g, int w, int h, bool, int, int, int, int,
                     juce::ComboBox &box) override {
     auto b = juce::Rectangle<float>(1, 1, w - 2.0f, h - 2.0f);
-    juce::ColourGradient inset(juce::Colour(0xff111311),b.getX(),b.getY(),
-        juce::Colour(0xff171918),b.getX(),b.getBottom(),false);
-    inset.addColour(.28,juce::Colour(0xff232624));
+    juce::ColourGradient inset(juce::Colour(0xff111311).interpolatedWith(palette.bgSection,palette.materialMix),b.getX(),b.getY(),
+        juce::Colour(0xff171918).interpolatedWith(palette.bgPanel,palette.materialMix),b.getX(),b.getBottom(),false);
+    inset.addColour(.28,juce::Colour(0xff232624).interpolatedWith(palette.bgSection,palette.materialMix));
     g.setGradientFill(inset);g.fillRoundedRectangle(b, 5 * scale);
     g.setColour(palette.metalHigh.withAlpha(.10f));
     g.drawRoundedRectangle(b.reduced(scale),4*scale,juce::jmax(.5f,.65f*scale));
@@ -543,6 +575,8 @@ private:
   // Filled presentation is cached once per editor; original image remains intact.
   juce::Image emblem;
   juce::Image dialSurface;
+  std::array<juce::Image,4> dialSurfaces{};
+  int currentTheme=0;
   unsigned dialBuildCount=0;
   float scale = 1;
 };

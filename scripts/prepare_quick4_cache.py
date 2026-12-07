@@ -11,7 +11,6 @@ PINS = {
     "juce": ("juce-framework/JUCE", "51d11a2be6d5c97ccf12b4e5e827006e19f0555a"),
     "skellcore": ("skellyruno/skellcore-vst-template", "4c499c58cb3b2791eed2d5dcef6d8d543fcaea8d"),
     "snap": ("skellyruno/skell-snap", "8a4876259ebf30dd100204be1cf9beae2c3b5f03"),
-    "rack": ("skellyruno/skelliere-rack", "11270be7ed2a0ad5852087fad4f6c5f1ddc1a107"),
     "quick4": ("skellyruno/quick4", "b0c9aebdb07f7aee6b9b76fb8e0b03b93e757547"),
 }
 
@@ -29,8 +28,7 @@ def main():
     classic = pathlib.Path("cmake/SkellyClassic.cmake").read_text()
     workflow = pathlib.Path(".github/workflows/build.yml").read_text()
     assert "set(JUCE_VERSION 8.0.4 CACHE" in cmake
-    for name in ("skellcore", "rack"):
-        assert PINS[name][1] in cmake, f"{name} pin changed"
+    assert PINS["skellcore"][1] in cmake, "SkellCore pin changed"
     assert PINS["snap"][1] in classic, "Classic Snap pin changed"
     assert PINS["quick4"][1] in workflow
     manifest_path = out / "dependencies.json"

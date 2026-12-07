@@ -373,7 +373,7 @@ void HumHouseVocalTuneProcessor::processBlock (juce::AudioBuffer<float>& buffer,
         engine.setManualTargetMidi(audioGraphEdits.targetAt(stamp));
         const int count=audioGraphEdits.framesUntilBoundary(editClock,offset,frames-offset,graphSampleRate);
         float* segment[]={buffer.getWritePointer(0,offset),channels==2?buffer.getWritePointer(1,offset):nullptr};
-        engine.process(segment,channels,count);offset+=count;
+        engine.process(segment,channels,count,playing&&hostMs>=0?&graphCapture:nullptr,stamp);offset+=count;
     }
     graphHostMs.store(hostMs<0?-1:static_cast<int64_t>(std::llround(hostMs+(playing?frames*1000./graphSampleRate:0.))),std::memory_order_relaxed);
     graphPlaying.store(playing,std::memory_order_relaxed);
@@ -543,6 +543,7 @@ void HumHouseVocalTuneProcessor::setStateInformation (const void* data, int size
             pitchEdits.restore(snapshot);
             if(edits.isValid())restored.removeChild(edits,nullptr);
         }
+        graphCapture.clear();
         apvts.replaceState(restored);
         // Old sessions inferred a custom mask from any mismatch. Retain that
         // playback behavior. New sessions explicitly distinguish a manual piano

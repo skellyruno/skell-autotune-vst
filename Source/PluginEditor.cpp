@@ -79,6 +79,7 @@ HumHouseVocalTuneEditor::HumHouseVocalTuneEditor(HumHouseVocalTuneProcessor &p)
   graph.onEdit=[this](skelly::PitchEditRecord edit){return proc.addGraphEdit(edit);};
   graph.onUndo=[this]{return proc.undoGraphEdit();};
   graph.onRedo=[this]{return proc.redoGraphEdit();};
+  graph.onClearCapture=[this]{proc.clearGraphCapture();};
   graph.onSplit=[this](int64_t at){return proc.splitGraphEdit(at);};
   graph.onJoin=[this](int64_t at){return proc.joinGraphEdit(at);};
   graph.onErase=[this](int64_t at){return proc.eraseGraphEdit(at);};
@@ -410,7 +411,7 @@ void HumHouseVocalTuneEditor::applyAppearance() {
     value->setColour(juce::Label::textColourId,
                      lnf.palette.textValue);
   formantValue.setColour(juce::Label::textColourId, lnf.palette.textValue);
-  orb.accent = lnf.palette.accentBright;
+  orb.accent = lnf.palette.orbTint;
   orb.metalHigh = lnf.palette.metalHigh;
   orb.metalLow = lnf.palette.metalLow;
   rootNoteLabel.setColour(juce::Label::textColourId, lnf.palette.bodyText);
@@ -424,6 +425,7 @@ void HumHouseVocalTuneEditor::applyAppearance() {
   sendLookAndFeelChange();
   orb.repaint();
   graph.setAccent(lnf.palette.accentBright);
+  graph.setMaterial(lnf.palette.graphBackground,lnf.palette.edge);
   repaint();
 }
 
@@ -495,9 +497,11 @@ void HumHouseVocalTuneEditor::timerCallback() {
   displayDetectedMidi = powered ? proc.getDetectedMidiNote() : -1;
   displayTargetMidi = powered ? proc.getTargetMidiNote() : -1;
   displayInputLevel = powered ? proc.getInputLevel() : 0;
-  if(graphMode)graph.push(proc.getDetectedHz(),proc.getTargetHz(),proc.getCorrectionCents(),
-      displayConfidence,static_cast<float>(referenceFreqKnob.getValue()),displayInputLevel,elapsed,
-      proc.getGraphHostMs(),proc.isGraphTransportPlaying());
+  if(graphMode){const auto stamp=proc.getGraphHostMs();
+    if(stamp>=0)graph.syncCapture(proc.getGraphCapture(),stamp,proc.isGraphTransportPlaying());
+    else graph.push(proc.getDetectedHz(),proc.getTargetHz(),proc.getCorrectionCents(),
+        displayConfidence,static_cast<float>(referenceFreqKnob.getValue()),displayInputLevel,elapsed);
+  }
   signalFeedback.update(proc.getDetectedHz(),proc.getTargetHz(),proc.getCorrectionCents(),
       displayConfidence,displayInputLevel,displayDetectedMidi,displayTargetMidi,elapsed,powered);
   orb.correctionEnergy=signalFeedback.correction;
@@ -643,7 +647,7 @@ void HumHouseVocalTuneEditor::paintBackdrop(juce::Graphics &g) {
     g.drawLine(bounds.getX()+radius,bounds.getY()+2.f,bounds.getRight()-radius,bounds.getY()+2.f,1.4f);
   };
   // One shared geometry serves all four materials.
-  g.setColour(juce::Colour(0xff202220));
+  g.setColour(juce::Colour(0xff202220).interpolatedWith(p.edge,p.materialMix));
   g.drawRoundedRectangle(1, 1, kDesignW - 2, kDesignH - 2, 12, 1);
   for (auto point :
        {juce::Point<float>(13, 13), juce::Point<float>(687, 13),
@@ -681,7 +685,7 @@ void HumHouseVocalTuneEditor::paintBackdrop(juce::Graphics &g) {
     juce::Graphics::ScopedSaveState surfaceState(g);
     juce::Path inset;inset.addRoundedRectangle(26.f,86.f,648.f,282.f,10.f);
     g.reduceClipRegion(inset);
-    juce::ColourGradient broadLight(p.metalHigh.withAlpha(.035f),190,100,
+    juce::ColourGradient broadLight(p.metalHigh.withAlpha(.035f+.045f*p.materialMix),190,100,
         p.metalHigh.withAlpha(0.f),620,365,true);
     g.setGradientFill(broadLight);g.fillPath(inset);
     juce::ColourGradient falloff(juce::Colours::transparentBlack,350,175,
@@ -706,7 +710,7 @@ void HumHouseVocalTuneEditor::paintBackdrop(juce::Graphics &g) {
     g.reduceClipRegion(wall);
     // Dark rear wall with curved thickness, pale glass shoulder and
     // green caustic on the floor. Only the cached backdrop draws these.
-    juce::ColourGradient volume(juce::Colour(0xff182a1a),350,384,
+    juce::ColourGradient volume(p.chamberTint,350,384,
         juce::Colour(0xff010503),350,438,false);
     volume.addColour(.35,juce::Colour(0xff020906));
     volume.addColour(.77,juce::Colour(0xff07150b));
@@ -744,7 +748,7 @@ void HumHouseVocalTuneEditor::paintBackdrop(juce::Graphics &g) {
   text("FORMANT", 245, 399, 70, 22, 12.f, p.bodyText.interpolatedWith(p.textDim,.35f));
   text("A4", 464, 386, 33, 22, 11.f, p.textDim);
   // The piano itself is the note selector; no redundant heading or wasted row.
-  panel({24, 446, 652, 168}, p.bgDark, 8);
+  panel({24, 446, 652, 168}, p.bgDark.interpolatedWith(p.bgPanel,p.materialMix), 8);
 }
 
 void HumHouseVocalTuneEditor::paint(juce::Graphics &g) {

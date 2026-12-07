@@ -1,0 +1,43 @@
+#include "../Source/ResonanceFormantShift.h"
+#include "../Source/WideFormantShift.h"
+#include <algorithm>
+#include <array>
+#include <chrono>
+#include <cmath>
+#include <cstdlib>
+#include <iostream>
+#include <vector>
+static void need(bool ok,const char* why){if(!ok){std::cerr<<why<<'\n';std::exit(1);}}
+static constexpr double tau=6.283185307179586;
+// Deterministic harmonic source filtered by two known broad vocal resonances.
+static float vocal(double t,double f0){double sum=0.;for(int k=1;k<=28;++k){const double hz=k*f0;
+    const double a=.045*std::exp(-.5*std::pow((hz-850.)/160.,2))+.027*std::exp(-.5*std::pow((hz-1850.)/240.,2))+.003/k;
+    sum+=a*std::sin(tau*hz*t+.17*k); }return float(sum);}
+struct Result{double centroid=0,rms=0,peak=0,fundamental=0,p99=0,maxMs=0;};
+template<class Shift> static Result measure(int fs,float shift){Shift f;f.prepare(fs);f.setSemitones(shift);
+    const int n=fs*2;std::vector<float> a(n);std::vector<double> timings;timings.reserve(n/128+1);
+    for(int i=0;i<n;i+=128){auto start=std::chrono::steady_clock::now();for(int j=i;j<std::min(i+128,n);++j){const float x=vocal(double(j)/fs,110.);auto y=f.process(x,-.5f*x);a[j]=y[0];need(std::isfinite(y[0])&&std::abs(y[0]+2*y[1])<2.e-5,"stereo coherence / finite");if(shift==0)need(y[0]==x,"neutral must be exact");}
+    timings.push_back(std::chrono::duration<double,std::milli>(std::chrono::steady_clock::now()-start).count());}
+    // Exclude signal-generator CPU from the interpretation of timing numbers.
+    Result r;double mass=0;for(int k=1;k<=50;++k){double re=0,im=0;for(int j=fs;j<n;++j){re+=a[j]*std::cos(tau*k*110.*j/fs);im+=a[j]*std::sin(tau*k*110.*j/fs);}double amp=std::hypot(re,im);mass+=amp;r.centroid+=amp*k*110.;}
+    r.centroid/=mass;for(int j=fs;j<n;++j){r.rms+=a[j]*a[j];r.peak=std::max(r.peak,double(std::abs(a[j])));}r.rms=std::sqrt(r.rms/fs);
+    // Periodic waveform must retain the same F0; compare one-period lag and
+    // a deliberately wrong 1.5-period lag rather than confusing formants with F0.
+    const int lag=int(std::lround(fs/110.));double err=0,power=0;for(int j=fs+lag;j<n;++j){const auto d=a[j]-a[j-lag];err+=d*d;power+=a[j]*a[j];}
+    r.fundamental=std::sqrt(err/std::max(1.e-12,power));std::sort(timings.begin(),timings.end());r.p99=timings[size_t((timings.size()-1)*.99)];r.maxMs=timings.back();return r;}
+int main(){for(int rate:{44100,48000,96000,192000}){
+    const auto neutral=measure<humtune::ResonanceFormantShift>(rate,0),down=measure<humtune::ResonanceFormantShift>(rate,-12),up=measure<humtune::ResonanceFormantShift>(rate,12);
+    const auto oldDown=measure<humtune::WideFormantShift>(rate,-12),oldUp=measure<humtune::WideFormantShift>(rate,12);
+    std::cout<<rate<<" centroid old "<<oldDown.centroid<<" / "<<neutral.centroid<<" / "<<oldUp.centroid<<", new "<<down.centroid<<" / "<<neutral.centroid<<" / "<<up.centroid<<" RMS "<<down.rms<<" / "<<neutral.rms<<" / "<<up.rms<<" peaks "<<down.peak<<" / "<<up.peak<<" periodic residual "<<down.fundamental<<" / "<<up.fundamental<<'\n';
+    need(down.centroid<neutral.centroid*.8&&up.centroid>neutral.centroid*1.25,"stronger shift required");
+    need(down.centroid<oldDown.centroid*.9&&up.centroid>oldUp.centroid*1.1,"must improve previous wide shift");
+    need(down.peak<1.&&up.peak<1.&&down.rms>neutral.rms*.20&&up.rms>neutral.rms*.20&&down.rms<neutral.rms*2.5&&up.rms<neutral.rms*2.5,"steady gain safety");
+    need(down.fundamental<.35&&up.fundamental<.35,"F0 periodicity changed");
+    // Host automation, silence, silence exit, stereo differences. Measure DSP-only callbacks.
+    humtune::ResonanceFormantShift f;f.prepare(rate);double peak=0,maxMs=0;std::vector<double> elapsed;std::array<float,128> x{};
+    for(int i=0;i<rate*3;i+=128){for(int j=0;j<128;++j)x[j]=(i+j>rate&&i+j<rate*3/2)?0.f:vocal(double(i+j)/rate,110.);
+        f.setSemitones(float(12*std::sin(tau*i/(rate*.7))));const auto t=std::chrono::steady_clock::now();
+        for(int j=0;j<128;++j){auto y=f.process(x[j],-.55f*x[j]);need(std::isfinite(y[0])&&std::abs(y[1]+.55f*y[0])<2.e-5,"automation stereo/finite");peak=std::max(peak,double(std::abs(y[0])));}
+        const auto ms=std::chrono::duration<double,std::milli>(std::chrono::steady_clock::now()-t).count();elapsed.push_back(ms);maxMs=std::max(maxMs,ms);
+    }std::sort(elapsed.begin(),elapsed.end());std::cout<<"automation peak "<<peak<<" p99 "<<elapsed[size_t(.99*(elapsed.size()-1))]<<" ms max "<<maxMs<<" ms deadline "<<128000./rate<<" ms\n";need(peak<1.,"automation peak safety");
+}}

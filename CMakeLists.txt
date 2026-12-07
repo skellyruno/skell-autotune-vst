@@ -39,7 +39,7 @@ endif()
 option(SKELLYTUNE_DSP_TESTS_ONLY "Build offline DSP regression executables without JUCE" OFF)
 option(SKELLYTUNE_ENABLE_SANITIZERS "Enable AddressSanitizer and UBSan for DSP-only tests" OFF)
 
-option(SKELLYTUNE_META25_TESTS_ONLY "Test the active MetaTune 2.5 integration without JUCE" OFF)
+option(SKELLYTUNE_META25_TESTS_ONLY "Test the historical MetaTune 2.5 integration without JUCE" OFF)
 if(SKELLYTUNE_META25_TESTS_ONLY)
     include(cmake/SkellyMeta25.cmake)
 endif()
@@ -67,6 +67,8 @@ if(SKELLYTUNE_CLASSIC_TESTS_ONLY)
     add_executable(graph_edit_regression tests/graph_edit_regression.cpp)
     target_link_libraries(graph_edit_regression PRIVATE skellytune_classic Threads::Threads)
     add_test(NAME graph_edit_regression COMMAND graph_edit_regression)
+    add_executable(resonance_formant_regression tests/resonance_formant_regression.cpp)
+    add_test(NAME resonance_formant_regression COMMAND resonance_formant_regression)
     return()
 endif()
 
@@ -328,17 +330,10 @@ target_compile_definitions(HumHouseVocalTune
         JUCE_DISPLAY_SPLASH_SCREEN=0
 )
 
-# Reuse the exact approved Skelliere release-candidate cap. Pin the source;
-# disconnected builds can point FETCHCONTENT_SOURCE_DIR_SKELLIEREDIALART
-# at an existing checkout. Only the PNG is embedded, never the rack plugin.
-FetchContent_Declare(SkelliereDialArt
-    GIT_REPOSITORY https://github.com/skellyruno/skelliere-rack.git
-    GIT_TAG 11270be7ed2a0ad5852087fad4f6c5f1ddc1a107
-    SOURCE_SUBDIR _asset_only)
-FetchContent_MakeAvailable(SkelliereDialArt)
+# Current dial materials are rendered by DialSurface.h; the rejected rack
+# cap is not referenced and must not add a dependency to the active plugin.
 juce_add_binary_data(SkellyTuneRunes HEADER_NAME SkellyTuneRunes.h
-    NAMESPACE SkellyTuneRunes SOURCES Assets/rune_atlas.png Assets/skell_emblem.png
-    "${skellieredialart_SOURCE_DIR}/assets/knob_cap_big.png")
+    NAMESPACE SkellyTuneRunes SOURCES Assets/rune_atlas.png Assets/skell_emblem.png)
 target_link_libraries(HumHouseVocalTune PUBLIC SkellyTuneRunes)
 
 # Blender is an offline authoring dependency, never a runtime dependency.

@@ -37,7 +37,6 @@ def main():
         "juce": "juce-src",
         "skellcore": "skellcoreshared-src",
         "snap": "skellyclassicsnap-src",
-        "rack": "skellieredialart-src",
     }
     for name, directory in deps.items():
         repository, commit = PINS[name]

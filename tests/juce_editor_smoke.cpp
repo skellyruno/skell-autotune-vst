@@ -328,7 +328,7 @@ static int runSmoke(int argc, char** argv)
             }
         }
         int menuW=0,menuH=0;
-        const juce::String longItem="MetaTune 2.5: native formants";
+        const juce::String longItem="Classic: resonance formants";
         look.getIdealPopupMenuItemSize(longItem,false,0,menuW,menuH);
         juce::GlyphArrangement glyphs;
         glyphs.addLineOfText(look.getPopupMenuFont().boldened(),longItem,0.f,0.f);
@@ -626,6 +626,26 @@ static int runSmoke(int argc, char** argv)
                   << ", distinct theme body=0x" << std::hex
                   << sample.getARGB() << std::dec << ")\n";
     }
+    // Same-size actual component captures make material differences auditable.
+    editor->setSize(700,640);
+    std::array<juce::Colour,4> dialMaterial{}, keyMaterial{}, orbMaterial{};
+    for(int theme=0;theme<4;++theme){
+        for(int attempt=0;attempt<4&&processor.getUiTheme()!=theme;++attempt)cycleTheme->onClick();
+        const auto snapshot=editor->createComponentSnapshot(editor->getLocalBounds(),true);
+        auto* look=dynamic_cast<humtune::HumHouseLookAndFeel*>(&editor->getLookAndFeel());
+        if(!look||!look->ceramicDial().isValid())return 139;
+        auto cap=look->ceramicDial();
+        dialMaterial[size_t(theme)]=cap.getPixelAt(cap.getWidth()/2,cap.getHeight()/3);
+        keyMaterial[size_t(theme)]=look->palette.keyTint;
+        orbMaterial[size_t(theme)]=skeleton->accent;
+        for(int prev=0;prev<theme;++prev){
+            if(dialMaterial[size_t(prev)]==dialMaterial[size_t(theme)]||keyMaterial[size_t(prev)]==keyMaterial[size_t(theme)]||orbMaterial[size_t(prev)]==orbMaterial[size_t(theme)])return 140;
+        }
+        juce::FileOutputStream file(outputDir.getChildFile("skellytune-material-theme"+juce::String(theme)+".png"));
+        juce::PNGImageFormat format;
+        if(!file.openedOk()||!format.writeImageToStream(snapshot,file))return 141;
+    }
+    std::cout<<"PASS four distinct dial, key and orb material themes\n";
     // A genuine native-JUCE snapshot with injected target/activity state.
     // Used solely to inspect the persistent skull without a note badge,
     // not as evidence of actual audio processing.
@@ -683,7 +703,7 @@ static int runSmoke(int argc, char** argv)
     const auto dialWarm=speed->createComponentSnapshot(speed->getLocalBounds(),true);
     const auto builds=dialLook->dialCacheBuilds();
     const auto dialRepeat=speed->createComponentSnapshot(speed->getLocalBounds(),true);
-    if(!dialWarm.isValid()||!dialRepeat.isValid()||builds!=1||dialLook->dialCacheBuilds()!=builds)return 77;
+    if(!dialWarm.isValid()||!dialRepeat.isValid()||builds!=4||dialLook->dialCacheBuilds()!=builds)return 77;
     // A real control snapshot must change with the value but reuse its
     // ceramic static face. Keep the approved clockwise/faster mapping.
     const auto oldValue=speed->getValue();
@@ -903,6 +923,16 @@ static int runSmoke(int argc, char** argv)
             if(sample==90000)targetAfter=edited.getTargetMidiNote();
         }
         if(targetInside!=59||targetAfter!=57||!edited.isGraphTransportPlaying()||edited.getGraphHostMs()!=2000)return 131;
+        std::vector<humtune::graph::Capture::Frame> captured;
+        uint64_t captureRevision=~uint64_t{0};
+        if(!edited.getGraphCapture().read(captured,captureRevision)||captured.size()<100)return 136;
+        int voicedCaptured=0;
+        for(const auto& frame:captured)if(frame.pitch>=0)++voicedCaptured;
+        if(voicedCaptured<80||captured.front().ms<0||captured.back().ms<1900)return 137;
+        PitchGraphView backgroundView;
+        backgroundView.syncCapture(edited.getGraphCapture(),2000,false);
+        if(backgroundView.voicedSamples()<80||!backgroundView.hasHostClock())return 138;
+        std::cout<<"PASS processor capture while editor closed: "<<voicedCaptured<<" voiced frames\n";
         edited.setPlayHead(nullptr);edited.releaseResources();
         std::cout<<"PASS host-clock graph target inside edit and automatic target after edit\n";
     }

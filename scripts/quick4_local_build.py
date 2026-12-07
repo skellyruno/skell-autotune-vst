@@ -31,7 +31,8 @@ def main():
     deps = work / "deps"
     deps.mkdir(exist_ok=True)
     m = json.loads((a.dependencies / "dependencies.json").read_text())
-    assert set(m) == set(PINS)
+    # Accept older verified kits that additionally contain the unused rack asset.
+    assert set(PINS).issubset(m) and set(m)-set(PINS) <= {"rack"}
     overrides = {}
     for name, (repo, commit) in PINS.items():
         record = m[name]
@@ -91,8 +92,7 @@ def main():
            "-DSKELLYTUNE_ENABLE_3D_RIG=ON",
            f"-DSKELLYTUNE_QUICK4_INCLUDE={overrides['quick4'] / 'include'}"]
     for key, name in (("JUCE","juce"), ("SKELLCORESHARED","skellcore"),
-                      ("SKELLYCLASSICSNAP","snap"),
-                      ("SKELLIEREDIALART","rack")):
+                      ("SKELLYCLASSICSNAP","snap")):
         cmd.append(f"-DFETCHCONTENT_SOURCE_DIR_{key}={overrides[name]}")
     if shutil.which("ccache"):
         cmd.append("-DCMAKE_CXX_COMPILER_LAUNCHER=ccache")
