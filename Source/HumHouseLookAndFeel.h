@@ -83,7 +83,7 @@ public:
     palette.bgPanel = theme==2 ? juce::Colour(0xff0b170d) : theme==3 ? juce::Colour(0xff19140f) : juce::Colour(0xff090909);
     palette.bgSection = juce::Colour(0xff111111);
     palette.surface = theme == 0 ? juce::Colour(0xff111111)
-                    : theme == 1 ? juce::Colour(0xff1c2326)
+                    : theme == 1 ? juce::Colour(0xff0c0c0c)
                     : theme == 2 ? juce::Colour(0xff102117)
                                  : juce::Colour(0xff251e17);
     // Previous theme 0/3 used dark label text on light surfaces.

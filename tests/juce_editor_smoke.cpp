@@ -1,6 +1,7 @@
 // Actual JUCE editor snapshots, plus real-control/appearance checks.
 // Runs on Windows CI and the local Linux/Xvfb Quick4 build.
 #include "PluginProcessor.h"
+#include "PluginEditor.h"
 #include "SkeletonOrb.h"
 #include "SkeletonMotion.h"
 #include "SkellyTuneRunes.h"
@@ -181,7 +182,8 @@ static int runSmoke(int argc, char** argv)
         return 3;
     }
 
-    if (!static_cast<bool>(cycleTheme->getProperties().getWithDefault("themeEmblem",false))) return 57;
+    if (!static_cast<bool>(cycleTheme->getProperties().getWithDefault("themeEmblem",false))
+        ||cycleTheme->getMouseClickGrabsKeyboardFocus()) return 57;
     for (const auto* note : piano)
         if (!note)
         {
@@ -232,6 +234,18 @@ static int runSmoke(int argc, char** argv)
     if(!actualEditor->isGraphMode()||speed->isVisible()||skeleton->isVisible()||!settings->isVisible())return 113;
     actualEditor->setGraphMode(false);
     if(!speed->isVisible()||!skeleton->isVisible())return 114;
+    juce::TextEditor* a4Entry=nullptr;
+    for(int i=0;i<editor->getNumChildComponents();++i){auto* c=editor->getChildComponent(i);
+        if(c->getName()=="A4 numeric entry")a4Entry=dynamic_cast<juce::TextEditor*>(c);}
+    if(!a4Entry||!a4Value->keyPressed(juce::KeyPress(juce::KeyPress::returnKey))||!a4Entry->isVisible())return 118;
+    a4Entry->setText("432.5",false);a4Entry->onReturnKey();
+    if(a4Entry->isVisible()||!near(a4Value->getValue(),432.5))return 119;
+    a4Value->keyPressed(juce::KeyPress(juce::KeyPress::returnKey));a4Entry->setText("499.9",false);a4Entry->onReturnKey();
+    if(!near(a4Value->getValue(),432.5))return 120;
+    a4Value->keyPressed(juce::KeyPress(juce::KeyPress::returnKey));a4Entry->setText("450.0",false);a4Entry->onEscapeKey();
+    if(!near(a4Value->getValue(),432.5))return 121;
+    a4Value->setValue(a4Value->getDoubleClickReturnValue(),juce::sendNotificationSync);
+    std::cout<<"PASS A4 inline numeric edit, invalid entry, cancel and retained reset value\n";
     const double beforeA4 = a4Value->getValue();
     const double stepA4 = a4Value->getInterval();
     if (stepA4 <= 0.0) return 38;
@@ -831,11 +845,11 @@ static int runSmoke(int argc, char** argv)
     // Capture the combined most crowded state at minimum supported scale.
     editor->setSize(420, 384);
     humanize->setValue(1.0, juce::sendNotificationSync);
-    formant->setValue(4.0, juce::sendNotificationSync);
+    formant->setValue(12.0, juce::sendNotificationSync);
     if (!capturePose("skellytune-small-humanize-formant", .94, false)) return 41;
     editor->setSize(700, 640);
     humanize->setValue(0.0, juce::sendNotificationSync);
-    for (const double amount : {-4.0, 4.0}) {
+    for (const double amount : {-12.0, 12.0}) {
         formant->setValue(amount, juce::sendNotificationSync);
         if (!capturePose(amount < 0 ? "skellytune-formant-deeper"
                                    : "skellytune-formant-brighter", .94, false))
@@ -858,6 +872,35 @@ static int runSmoke(int argc, char** argv)
         return 24;
     }
 
+    // Capture a real signal-driven Graph view. No invented notes: process a
+    // synthetic voiced phrase through the actual plugin and sample readbacks.
+    actualEditor->setGraphMode(true);
+    PitchGraphView* pitchGraph=nullptr;
+    for(int i=0;i<editor->getNumChildComponents();++i)
+        if(auto* v=dynamic_cast<PitchGraphView*>(editor->getChildComponent(i)))pitchGraph=v;
+    if(!pitchGraph||!pitchGraph->isVisible())return 115;
+    double phase=0.;
+    juce::MidiBuffer midi;
+    juce::AudioBuffer<float> voiced(2,480);
+    for(int block=0;block<500;++block){
+        const double hz=220.*std::exp2((double((block/65)%5)*2.+.24*std::sin(block*.24))/12.);
+        for(int i=0;i<480;++i){phase+=juce::MathConstants<double>::twoPi*hz/48000.;
+            const float sample=static_cast<float>(.18*std::sin(phase)+.035*std::sin(2*phase));
+            voiced.setSample(0,i,sample);voiced.setSample(1,i,sample);}
+        processor.processBlock(voiced,midi);
+        if(block%3==0)pitchGraph->push(processor.getDetectedHz(),processor.getTargetHz(),processor.getCorrectionCents(),
+            processor.getConfidence(),440.f,processor.getInputLevel(),.03f);
+    }
+    if(pitchGraph->voicedSamples()<60)return 116;
+    for(const auto width:{700,420}){
+        editor->setSize(width,juce::roundToInt(width*640./700.));
+        const auto captured=editor->createComponentSnapshot(editor->getLocalBounds(),true);
+        auto file=outputDir.getChildFile(width==700?"skellytune-graph-live.png":"skellytune-graph-compact.png");
+        juce::FileOutputStream stream(file);juce::PNGImageFormat png;
+        if(!stream.openedOk()||!png.writeImageToStream(captured,stream))return 117;
+    }
+    std::cout<<"PASS live graph from real processor readbacks, "<<pitchGraph->voicedSamples()<<" voiced samples\n";
+    actualEditor->setGraphMode(false);
     editor.reset();
     processor.releaseResources();
     std::cout << "PASS approved retune direction: clockwise faster; "

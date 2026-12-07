@@ -9,12 +9,21 @@ class PitchGraphView final : public juce::Component {
 public:
     PitchGraphView(){setOpaque(true);setTitle("Live pitch analysis");}
     void setAccent(juce::Colour c){accent=c;repaint();}
-    void clear(){count=write=0;clock=0;repaint();}
+    void clear(){count=write=0;clock=0;lowNote=48;anchored=false;repaint();}
+    size_t voicedSamples() const noexcept {
+        size_t n=0;for(size_t i=0;i<count;++i){const auto& p=samples[(write+samples.size()-count+i)%samples.size()];if(p.pitch>=0&&clock-p.time<=12.)++n;}return n;
+    }
     void push(float hz,float target,float cents,float confidence,float ref,float level,float elapsed){
         clock+=std::clamp(double(elapsed),0.,.1);
         const auto midi=[ref](float f){return f>0&&ref>0&&std::isfinite(f)?69.f+12.f*std::log2(f/ref):-1.f;};
-        const bool valid=level>.002f&&confidence>.35f&&hz>0;
-        samples[write]={clock,valid?midi(hz):-1.f,valid?midi(target):-1.f,
+        const float note=midi(hz);
+        const bool valid=level>.002f&&confidence>.35f&&note>=0&&note<=127;
+        if(valid&&(!anchored||note<lowNote+2||note>lowNote+21)){
+            lowNote=juce::jlimit(0,104,12*(int(note)/12)-12);
+            if(note>lowNote+21)lowNote=juce::jlimit(0,104,int(note)-12);
+            anchored=true;
+        }
+        samples[write]={clock,valid?note:-1.f,valid?midi(target):-1.f,
             valid&&std::isfinite(cents)?cents:0.f};
         write=(write+1)%samples.size();count=std::min(count+1,samples.size());repaint();
     }
@@ -29,11 +38,18 @@ public:
         g.drawFittedText("LIVE ANALYSIS  /  READ ONLY",header.toNearestInt(),juce::Justification::centredRight,1);
         auto footer=b.removeFromBottom(27*s);
         g.setColour(juce::Colour(0xffa7b6ac));g.drawFittedText("Detected pitch: silver   |   Target: green   |   Correction: estimated from engine",footer.toNearestInt(),juce::Justification::centredLeft,1);
+        auto timeAxis=b.removeFromTop(18*s);
         auto lanes=b.removeFromLeft(37*s);auto plot=b.reduced(1);
+        timeAxis.removeFromLeft(37*s);
+        g.setFont(juce::Font(juce::FontOptions(10*s)));
+        for(int t=0;t<=12;t+=3){
+            const float px=timeAxis.getRight()-t*timeAxis.getWidth()/12.f;
+            auto label=juce::Rectangle<float>(px-23*s,timeAxis.getY(),46*s,timeAxis.getHeight());
+            g.setColour(juce::Colour(0xff829187));
+            g.drawText(t==0?juce::String("NOW"):juce::String(-t)+" s",label.getIntersection(timeAxis),juce::Justification::centred);
+        }
         if(plot.getWidth()<10||plot.getHeight()<10)return;
-        float centre=60;
-        for(size_t n=0;n<count;++n){const auto& p=samples[(write+samples.size()-1-n)%samples.size()];if(p.pitch>=0){centre=std::round(p.pitch);break;}}
-        const int low=juce::jlimit(12,96,int(centre)-12);
+        const int low=lowNote;
         const float row=plot.getHeight()/24.f;
         const auto y=[&](float m){return plot.getBottom()-(m-low+.5f)*row;};
         const auto x=[&](double t){return plot.getRight()-float((clock-t)/12.)*plot.getWidth();};
@@ -66,10 +82,11 @@ public:
         g.setColour(accent.withAlpha(.30f));g.strokePath(goal,juce::PathStrokeType(3*s));
         g.setColour(juce::Colour(0xffd9e2db));g.strokePath(raw,juce::PathStrokeType(1.3f*s));
         g.setColour(accent);g.strokePath(estimated,juce::PathStrokeType(1.1f*s));
-        if(count==0){g.setColour(juce::Colour(0xffa7b6ac));g.drawText("Play a vocal to capture pitch",plot,juce::Justification::centred);}
+        if(voicedSamples()==0){g.setColour(juce::Colour(0xffa7b6ac));g.drawText("Play a vocal to capture pitch",plot,juce::Justification::centred);}
     }
 private:
     struct Sample{double time=0;float pitch=-1,target=-1,cents=0;};
     std::array<Sample,512> samples{};size_t write=0,count=0;double clock=0;
+    int lowNote=48;bool anchored=false;
     juce::Colour accent{0xff39ff1a};
 };

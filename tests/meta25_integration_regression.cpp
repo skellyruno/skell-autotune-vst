@@ -42,6 +42,23 @@ int main(){
   const auto down=measureWide(-12),neutral=measureWide(0),up=measureWide(12);
   std::cout<<fs<<" wide formant spectral centroid "<<down<<" / "<<neutral<<" / "<<up<<'\n';
   need(down<neutral-25&&up>neutral+25,"wide formant direction/effect too weak");
+  // Exercise the complete tuner, not only the isolated formant shaper.
+  auto integratedWide=[&](float shift,int blockSize){
+    humtune::MetaTune25Engine f;f.setCustomScale(mask);f.setWideFormantSemitones(shift);f.prepare(fs,blockSize);
+    std::vector<float> a(fs*2),b(fs*2);
+    for(int i=0;i<int(a.size());++i){double v=0;for(int k=1;k<=12;++k){const double hz=220.*k;
+        v+=(.065*std::exp(-.5*std::pow((hz-1100.)/350.,2))+.012/k)*std::sin(6.283185307179586*hz*i/fs);}
+        a[i]=float(v);b[i]=-.5f*a[i];}
+    for(int i=0;i<int(a.size());i+=blockSize){float* ptr[]={a.data()+i,b.data()+i};f.process(ptr,2,std::min(blockSize,int(a.size())-i));}
+    double mass=0,centroid=0;for(int k=1;k<=12;++k){double re=0,im=0;for(int i=fs;i<int(a.size());++i){
+        need(std::isfinite(a[i])&&std::abs(a[i])<1.f,"integrated wide unsafe sample");
+        const double ph=6.283185307179586*220.*k*i/fs;re+=a[i]*std::cos(ph);im+=a[i]*std::sin(ph);}
+        const double mag=std::hypot(re,im);mass+=mag;centroid+=mag*220.*k;}
+    need(f.getLatencySamples()==d,"integrated wide PDC changed");return centroid/mass;
+  };
+  const double fullDown=integratedWide(-12,127),fullBase=integratedWide(0,127),fullUp=integratedWide(12,127);
+  std::cout<<fs<<" complete engine spectral centroid "<<fullDown<<" / "<<fullBase<<" / "<<fullUp<<'\n';
+  need(fullDown<fullBase-20&&fullUp>fullBase+20,"integrated wide direction too weak");
   for(float st:{-12.f,12.f,0.f}){e.setWideFormantSemitones(st);float b[128]{};float* io[]={b};e.process(io,1,128);need(e.getLatencySamples()==d,"wide formant changed PDC");}
   for(float st:{-4.f,4.f,0.f}){e.setFormantShiftSemitones(st);float b[128]{};float* io[]={b};e.process(io,1,128);need(e.getLatencySamples()==d,"formant altered native PDC");}
   humtune::MetaTune25Engine dry;dry.setEnabled(false);dry.setFormantShiftSemitones(4.f);dry.prepare(fs,127);

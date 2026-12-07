@@ -92,7 +92,7 @@ HumHouseVocalTuneEditor::HumHouseVocalTuneEditor(HumHouseVocalTuneProcessor &p)
   formantKnob.setDoubleClickReturnValue(true, 0.0);
   formantKnob.setMouseDragSensitivity(150);
   formantKnob.setNumDecimalPlacesToDisplay(1);
-  formantKnob.setTitle("Formant shift: deeper to brighter");
+  formantKnob.setTitle("Formant shift: deeper to brighter (wide offset)");
   formantKnob.getProperties().set("bipolarDial", true);
   formantKnob.getProperties().set("blackDial", true);
 
@@ -104,6 +104,15 @@ HumHouseVocalTuneEditor::HumHouseVocalTuneEditor(HumHouseVocalTuneProcessor &p)
   referenceFreqKnob.setWantsKeyboardFocus(true);
   referenceFreqKnob.setTooltip("Drag up/down to adjust. Double-click resets to 440 Hz. Right-click or Enter to type a frequency.");
   referenceFreqKnob.onNumericEdit=[this]{editReferenceFrequency();};
+  referenceEditor.setName("A4 numeric entry");
+  referenceEditor.setMultiLine(false);
+  referenceEditor.setReturnKeyStartsNewLine(false);
+  referenceEditor.setInputRestrictions(7,"0123456789.");
+  referenceEditor.setJustification(juce::Justification::centred);
+  referenceEditor.onReturnKey=[this]{finishReferenceFrequencyEdit(true);};
+  referenceEditor.onEscapeKey=[this]{finishReferenceFrequencyEdit(false);};
+  referenceEditor.onFocusLost=[this]{finishReferenceFrequencyEdit(true);};
+  addChildComponent(referenceEditor);
   referenceFreqKnob.getProperties().set("referenceReadout", true);
   referenceFreqKnob.setScrollWheelEnabled(true);
   referenceFreqKnob.setNumDecimalPlacesToDisplay(1);
@@ -307,9 +316,8 @@ HumHouseVocalTuneEditor::HumHouseVocalTuneEditor(HumHouseVocalTuneProcessor &p)
     menu.setLookAndFeel(&lnf);
     const auto safe = juce::Component::SafePointer<HumHouseVocalTuneEditor>(this);
     menu.addItem(11, "MetaTune 2.5: causal formants", false, true);
-    menu.addCustomItem(4, std::make_unique<SettingsRow>("Graph", graphMode,
-        [safe] { if(safe!=nullptr) safe->setGraphMode(!safe->isGraphMode()); },
-        lnf.palette.bodyText, scaleFactor()));
+    menu.addItem("Graph", true, graphMode,
+        [safe] { if(safe!=nullptr) safe->setGraphMode(!safe->isGraphMode()); });
     menu.addCustomItem(3, std::make_unique<SettingsRow>("Reduce motion", proc.getReducedMotion(),
         [safe] {
           if (safe == nullptr) return;
@@ -326,6 +334,10 @@ HumHouseVocalTuneEditor::HumHouseVocalTuneEditor(HumHouseVocalTuneProcessor &p)
 
 HumHouseVocalTuneEditor::~HumHouseVocalTuneEditor() {
   stopTimer();
+  referenceEditor.onFocusLost=nullptr;
+  referenceEditor.onReturnKey=nullptr;
+  referenceEditor.onEscapeKey=nullptr;
+  finishReferenceFrequencyEdit(false);
   juce::PopupMenu::dismissAllActiveMenus();
   if (themeNotificationPending)
     proc.updateHostDisplay(juce::AudioProcessor::ChangeDetails{}.withNonParameterStateChanged(true));
@@ -409,24 +421,32 @@ void HumHouseVocalTuneEditor::applyAppearance() {
 }
 
 void HumHouseVocalTuneEditor::editReferenceFrequency() {
-  if(!referenceFreqKnob.isEnabled())return;
-  auto* dialog=new juce::AlertWindow("A4 reference", "Enter a frequency from 400.0 to 480.0 Hz.", juce::MessageBoxIconType::NoIcon, this);
-  dialog->addTextEditor("frequency",juce::String(referenceFreqKnob.getValue(),1),"Hz");
-  dialog->addButton("Apply",1,juce::KeyPress(juce::KeyPress::returnKey));
-  dialog->addButton("Cancel",0,juce::KeyPress(juce::KeyPress::escapeKey));
-  auto safe=juce::Component::SafePointer<HumHouseVocalTuneEditor>(this);
-  auto window=juce::Component::SafePointer<juce::AlertWindow>(dialog);
-  dialog->enterModalState(true,juce::ModalCallbackFunction::create([safe,window](int result){
-    if(result!=1||safe==nullptr||window==nullptr)return;
-    const auto value=window->getTextEditorContents("frequency").trim();
-    if(value.isEmpty()||!value.containsOnly("0123456789.")||value.indexOfChar('.')!=value.lastIndexOfChar('.'))return;
-    const double hz=value.getDoubleValue();
-    if(std::isfinite(hz)&&hz>=400.&&hz<=480.)
-      safe->referenceFreqKnob.setValue(hz,juce::sendNotificationSync);
-  }),true);
+  if(!referenceFreqKnob.isEnabled()||graphMode)return;
+  referenceEditor.setBounds(referenceFreqKnob.getBounds());
+  referenceEditor.setFont(juce::Font(juce::FontOptions(juce::jmax(10.5f,14.5f*scaleFactor())).withStyle("Bold")));
+  referenceEditor.setColour(juce::TextEditor::backgroundColourId, lnf.palette.bgDark);
+  referenceEditor.setColour(juce::TextEditor::textColourId, lnf.palette.textValue);
+  referenceEditor.setColour(juce::TextEditor::outlineColourId, lnf.palette.edge);
+  referenceEditor.setColour(juce::TextEditor::focusedOutlineColourId, lnf.palette.accentBright);
+  referenceEditor.setText(juce::String(referenceFreqKnob.getValue(),1),false);
+  referenceEditor.setVisible(true);
+  referenceEditor.toFront(true);
+  referenceEditor.grabKeyboardFocus();
+  referenceEditor.selectAll();
+}
+
+void HumHouseVocalTuneEditor::finishReferenceFrequencyEdit(bool commit) {
+  if(!referenceEditor.isVisible())return;
+  const auto value=referenceEditor.getText().trim();
+  referenceEditor.setVisible(false);
+  if(!commit||value.isEmpty()||!value.containsOnly("0123456789.")||value.indexOfChar('.')!=value.lastIndexOfChar('.'))return;
+  const double hz=value.getDoubleValue();
+  if(std::isfinite(hz)&&hz>=400.&&hz<=480.)
+    referenceFreqKnob.setValue(hz,juce::sendNotificationSync);
 }
 
 void HumHouseVocalTuneEditor::setGraphMode(bool enabled) {
+  finishReferenceFrequencyEdit(false);
   graphMode=enabled;
   for(auto* c:std::array<juce::Component*,10>{&orb,&speedKnob,&humanizeKnob,&formantKnob,
       &referenceFreqKnob,&retuneValue,&humanizeValue,&formantValue,&referenceUp,&referenceDown})
@@ -453,6 +473,7 @@ void HumHouseVocalTuneEditor::timerCallback() {
   const bool powerChanged = powered != lastPowered;
   if (powerChanged) {
     lastPowered = powered;
+    if(!powered)finishReferenceFrequencyEdit(false);
     for (auto *control : std::array<juce::Component *, 9>{
              &speedKnob, &humanizeKnob, &formantKnob, &referenceFreqKnob, &rangeBox,
              &rootNoteBox, &scaleBox,
@@ -469,6 +490,13 @@ void HumHouseVocalTuneEditor::timerCallback() {
   displayInputLevel = powered ? proc.getInputLevel() : 0;
   if(graphMode)graph.push(proc.getDetectedHz(),proc.getTargetHz(),proc.getCorrectionCents(),
       displayConfidence,static_cast<float>(referenceFreqKnob.getValue()),displayInputLevel,elapsed);
+  const float legacyFormant=proc.getAPVTS().getRawParameterValue("formantShift")->load();
+  if(std::abs(legacyFormant-displayedLegacyFormant)>.05f){
+    displayedLegacyFormant=legacyFormant;
+    auto tooltip=juce::String("Wide formant shift: -12 to +12 st. Double-click resets this offset.");
+    if(std::abs(legacyFormant)>.05f)tooltip+=" Existing legacy shift: "+juce::String(legacyFormant,1)+" st (preserved).";
+    formantKnob.setTooltip(tooltip);
+  }
   const int voice =
       static_cast<int>(proc.getAPVTS().getRawParameterValue("range")->load());
   // A ComboBox change callback is asynchronous. Refresh only on a real
@@ -718,6 +746,7 @@ void HumHouseVocalTuneEditor::paint(juce::Graphics &g) {
   }
   g.setOpacity(1.f);
   g.drawImage(backdrop, getLocalBounds().toFloat());
+  if(graphMode)return;
   const auto scale=scaleFactor();
   const auto physical=[scale](skellytune::runes::Region r){
     return juce::Rectangle<float>(r.x*scale,r.y*scale,r.w*scale,r.h*scale).getSmallestIntegerContainer();
@@ -820,6 +849,7 @@ void HumHouseVocalTuneEditor::resized() {
   rootNoteBox.setBounds(rect(382, 26, 62, 30));
   scaleBox.setBounds(rect(450, 26, 154, 30));
   referenceFreqKnob.setBounds(rect(510, 385, 118, 24));
+  referenceEditor.setBounds(referenceFreqKnob.getBounds());
   referenceUp.setBounds(rect(642, 385, 18, 18));   // square +
   referenceDown.setBounds(rect(642, 409, 18, 18)); // square -
   referenceFreqLabel.setVisible(false);

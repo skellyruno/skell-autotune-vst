@@ -38,6 +38,8 @@ class HumHouseVocalTuneEditor : public juce::AudioProcessorEditor, private juce:
     PitchGraphView graph;
     bool graphMode = false;
     void editReferenceFrequency();
+    void finishReferenceFrequencyEdit(bool commit);
+    juce::TextEditor referenceEditor;
     juce::TextButton appearanceButton{""};
     juce::TextButton settingsButton{""};
     bool lastPowered = true;
@@ -52,6 +54,7 @@ class HumHouseVocalTuneEditor : public juce::AudioProcessorEditor, private juce:
     void rebuildRuneSprites();
     void paintBackdrop(juce::Graphics &);
     int appearanceTheme = -1;
+    float displayedLegacyFormant = 100.f;
     void applyAppearance();
 
     // Knobs
