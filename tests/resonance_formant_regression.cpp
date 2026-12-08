@@ -144,6 +144,27 @@ int main(){for(int rate:{44100,48000,96000,192000}){
         interrupted.setSemitones(9.f);fresh.setSemitones(9.f);
         for(int i=0;i<int(rate*.12);++i){const float x=vocal(double(i)/rate,110.);need(interrupted.process(x,-.5f*x)==fresh.process(x,-.5f*x),"restart after cancelled design");}
     }
+    // A sign reversal should start the next design at the first available
+    // analysis tick, not wait for another 25 ms periodic scheduling slot.
+    // Compare the actual audio to an independently warmed destination filter.
+    for(int sign:{-1,1}){
+        humtune::ResonanceFormantShift changing,destination;
+        changing.prepare(rate);destination.prepare(rate);
+        changing.setSemitones(12.f*sign);destination.setSemitones(-12.f*sign);
+        const int reversal=int(rate*.501),window=rate/200;int lastUnsettled=0;
+        double error=0.,power=0.;
+        for(int i=0;i<reversal+rate/10;++i){
+            if(i==reversal)changing.setSemitones(-12.f*sign);
+            const float x=vocal(double(i)/rate,110.);
+            const auto a=changing.process(x,-.5f*x),b=destination.process(x,-.5f*x);
+            need(std::isfinite(a[0])&&std::abs(a[0]+2*a[1])<2.e-5f&&std::abs(a[0])<=.970002f,"reversal safety");
+            if(i>=reversal){const double d=double(a[0])-b[0];error+=d*d;power+=double(b[0])*b[0];
+                if((i-reversal+1)%window==0){if(error>power*.01)lastUnsettled=i-reversal+1;error=power=0.;}}
+        }
+        const double ms=1000.*lastUnsettled/rate;
+        std::cout<<"Formant sign reversal "<<sign<<" settled "<<ms<<" ms\n";
+        need(ms<=30.1,"sign reversal must not wait for periodic design slot");
+    }
     // Host automation, silence, silence exit, stereo differences. Measure DSP-only callbacks.
     humtune::ResonanceFormantShift f;f.prepare(rate);double peak=0,maxMs=0;std::vector<double> elapsed;std::array<float,128> x{};
     for(int i=0;i<rate*3;i+=128){for(int j=0;j<128;++j)x[j]=(i+j>rate&&i+j<rate*3/2)?0.f:vocal(double(i+j)/rate,110.);

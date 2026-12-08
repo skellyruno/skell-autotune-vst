@@ -63,7 +63,12 @@ public:
     }
     void setSemitones(float st) noexcept {
         target=std::isfinite(st)?std::clamp(st,-12.f,12.f):0.f;
-        if(!running&&std::abs(target)>1.e-5f){reset();running=true;}
+        if(std::abs(target)>1.e-5f){
+            const int sign=target>0.f?1:-1;
+            if(lastSign!=0&&sign!=lastSign)urgentDesign=true;
+            lastSign=sign;
+        }else urgentDesign=false;
+        if(!running&&std::abs(target)>1.e-5f){reset();running=true;lastSign=target>0.f?1:-1;}
     }
     std::array<float,2> process(float l,float r) noexcept {
         if(!running)return {l,r};
@@ -78,7 +83,11 @@ public:
             // Do not publish a design from the opposite side of an automated
             // zero crossing. The existing bank remains until a valid replacement.
             if(job!=Job::idle&&(std::abs(target)<1.e-5f||target*designTarget<0.f)){job=Job::idle;cachedTarget=99.f;}
-            if(++tick>=interval){tick=0;if(filled==size&&!transition&&job==Job::idle&&std::abs(target)>1.e-5f)beginAnalysis();}
+            const bool scheduled=++tick>=interval;
+            if(scheduled)tick=0;
+            if((scheduled||urgentDesign)&&filled==size&&!transition&&job==Job::idle&&std::abs(target)>1.e-5f){
+                urgentDesign=false;tick=0;beginAnalysis();
+            }
             if(job!=Job::idle){
                 // At ordinary sample rates, spread the FFT and envelope work
                 // over at most two small units per analysis tick. High rates
@@ -171,7 +180,7 @@ private:
         for(auto& h:history)h.fill(0.f);
         antiAlias.fill({});prev.fill(0.);equalRun=taps;peakGain=1.f;
         consonantState={};consonantHigh=consonantFull=consonantMix=0.f;
-        write=filled=tick=decTick=position=active=fadePosition=0;transition=false;running=false;identity={true,true};job=Job::idle;cachedTarget=99.f;
+        lastSign=0;urgentDesign=false;write=filled=tick=decTick=position=active=fadePosition=0;transition=false;running=false;identity={true,true};job=Job::idle;cachedTarget=99.f;
     }
     void startIdentity() noexcept {if(!transition&&!identity[active]){identity[1-active]=true;fadePosition=0;transition=true;}}
     // High-rate coefficient design is scheduled in small units on the existing
@@ -180,9 +189,9 @@ private:
     enum class Job {idle,autocorrelation,solve,measurePower,bins,compensation,fft,cepstrum,exponent,finish};
     void beginAnalysis() noexcept {
         double meanL=0.,meanR=0.;
-        for(int i=0;i<size;++i){const int p=(write+i)%size;meanL+=window[0][p];meanR+=window[1][p];}
+        for(int i=0,p=write;i<size;++i){meanL+=window[0][p];meanR+=window[1][p];if(++p==size)p=0;}
         meanL/=size;meanR/=size;
-        for(int i=0;i<size;++i){const int p=(write+i)%size;analysisX[i]=(window[0][p]-meanL)*taper[i];analysisY[i]=(window[1][p]-meanR)*taper[i];}
+        for(int i=0,p=write;i<size;++i){analysisX[i]=(window[0][p]-meanL)*taper[i];analysisY[i]=(window[1][p]-meanR)*taper[i];if(++p==size)p=0;}
         designTarget=target;
         // Shape only intermediate upward shifts, preserving both endpoints.
         designDepth=1.45-.35*std::sin(3.141592653589793*std::clamp(double(designTarget)/12.,0.,1.));
@@ -320,6 +329,6 @@ private:
     std::array<std::array<State,2>,2> antiAlias{};std::array<double,2> prev{};
     double rate=48000.,analysisRate=12000.,lpB=0,lpA1=0,lpA2=0;
     int size=420,interval=288,decimation=4,write=0,filled=0,tick=0,decTick=0,position=0,taps=168,fftSize=1024;
-    int active=0,fadeFrames=1,fadePosition=0,equalRun=0;float target=0;bool running=false,transition=false;
+    int active=0,fadeFrames=1,fadePosition=0,equalRun=0,lastSign=0;float target=0;bool running=false,transition=false,urgentDesign=false;
 };
 } // namespace humtune
