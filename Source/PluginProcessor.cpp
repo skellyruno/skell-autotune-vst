@@ -379,7 +379,8 @@ void HumHouseVocalTuneProcessor::processBlock (juce::AudioBuffer<float>& buffer,
     const int channels=buffer.getNumChannels(), frames=buffer.getNumSamples();
     if(channels>=1&&channels<=2)for(int offset=0;offset<frames;){
         const double stamp=editClock<0?-1.:editClock+offset*1000./graphSampleRate;
-        engine.setManualTargetMidi(audioGraphEdits.targetAt(stamp));
+        const auto edit=audioGraphEdits.editAt(stamp);
+        engine.setManualCorrection(edit.targetMidi,edit.speedMs,edit.strength);
         const int count=audioGraphEdits.framesUntilBoundary(editClock,offset,frames-offset,graphSampleRate);
         float* segment[]={buffer.getWritePointer(0,offset),channels==2?buffer.getWritePointer(1,offset):nullptr};
         engine.process(segment,channels,count,playing&&hostMs>=0?&graphCapture:nullptr,stamp);offset+=count;
@@ -532,13 +533,14 @@ void HumHouseVocalTuneProcessor::getStateInformation (juce::MemoryBlock& destDat
     state.setProperty("selectionFlags",int(getSelectionFlags()),nullptr);
     if(auto previous=state.getChildWithName("GRAPH_EDITS");previous.isValid())
         state.removeChild(previous,nullptr);
-    juce::ValueTree edits("GRAPH_EDITS");
+    juce::ValueTree edits("GRAPH_EDITS");edits.setProperty("version",2,nullptr);
     {const juce::ScopedLock lock(editWriter);
     const auto snapshot=pitchEdits.writerSnapshot();
     for(int i=0;i<snapshot.count;++i){
         auto e=snapshot.records[size_t(i)];if(!e.valid())continue;
         juce::ValueTree item("NOTE");item.setProperty("start",juce::var(juce::int64(e.startMs)),nullptr);
         item.setProperty("end",juce::var(juce::int64(e.endMs)),nullptr);item.setProperty("midi",e.targetMidi,nullptr);
+        item.setProperty("speedMs",e.speedMs,nullptr);item.setProperty("strength",e.strength,nullptr);
         edits.appendChild(item,nullptr);
     }
     }
@@ -580,8 +582,9 @@ void HumHouseVocalTuneProcessor::setStateInformation (const void* data, int size
             const auto edits=restored.getChildWithName("GRAPH_EDITS");
             for(int i=0;i<std::min(edits.getNumChildren(),skelly::PitchEditTimeline::kCapacity);++i){
                 const auto item=edits.getChild(i);
-                skelly::PitchEditRecord record{static_cast<juce::int64>(item.getProperty("start",-1)),
-                    static_cast<juce::int64>(item.getProperty("end",-1)),static_cast<int>(item.getProperty("midi",-1))};
+                humtune::GraphEditStore::Record record{static_cast<juce::int64>(item.getProperty("start",-1)),
+                    static_cast<juce::int64>(item.getProperty("end",-1)),static_cast<int>(item.getProperty("midi",-1)),
+                    static_cast<int>(item.getProperty("speedMs",-1)),static_cast<int>(item.getProperty("strength",100))};
                 if(humtune::GraphEditStore::acceptable(record))snapshot.records[size_t(snapshot.count++)]=record;
             }
             pitchEdits.restore(snapshot);
@@ -617,8 +620,8 @@ void HumHouseVocalTuneProcessor::setStateInformation (const void* data, int size
 // ---------------------------------------------------------------------------
 // Editor factory
 // ---------------------------------------------------------------------------
-bool HumHouseVocalTuneProcessor::addGraphEdit(skelly::PitchEditRecord edit) {
-    if(edit.targetMidi<24||edit.targetMidi>107||!skelly::PitchEditTimeline::acceptable(edit))return false;
+bool HumHouseVocalTuneProcessor::addGraphEdit(humtune::GraphEditStore::Record edit) {
+    if(!humtune::GraphEditStore::acceptable(edit))return false;
     {const juce::ScopedLock lock(editWriter);if(!pitchEdits.add(edit))return false;}
     updateHostDisplay(juce::AudioProcessor::ChangeDetails{}.withNonParameterStateChanged(true));return true;
 }

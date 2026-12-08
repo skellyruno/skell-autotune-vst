@@ -25,6 +25,17 @@ int main(){
     need(store.eraseAt(300)&&store.read(audio,rev)&&audio.targetAt(300)==-1,"erase without old hidden edit");
     need(store.undo()&&store.read(audio,rev)&&audio.targetAt(300)==59,"undo erase");
     need(store.add({600,700,60})&&!store.redo(),"new edit invalidates redo");
+    Store controls;need(controls.add({100,500,57,35,50}),"note settings insert");
+    need(controls.add({200,400,59,5,75}),"note settings overlap");
+    auto settings=controls.writerSnapshot();
+    need(settings.editAt(150).speedMs==35&&settings.editAt(450).strength==50&&settings.editAt(300).speedMs==5,"overlap settings retained");
+    need(controls.splitAt(300)&&controls.joinAt(250),"split and join equal settings");
+    need(controls.add({400,500,59,10,75})&&!controls.joinAt(250),"join rejects different speed");
+    need(controls.undo()&&controls.writerSnapshot().editAt(450).strength==50,"undo restores note settings");
+    need(controls.redo()&&controls.writerSnapshot().editAt(450).speedMs==10,"redo restores note settings");
+    need(!controls.add({600,700,60,101,50})&&!controls.add({600,700,60,10,-1}),"invalid note settings rejected");
+    Store::Snapshot readback;uint64_t readRev=~uint64_t{0};
+    need(controls.read(readback,readRev)&&readback.editAt(450).speedMs==10&&readback.editAt(450).strength==75,"coherent published controls");
     Store full;for(int i=0;i<Store::capacity;++i)need(full.add({i*100,i*100+50,60}),"fill graph");
     need(!full.add({10000,10050,61})&&full.writerSnapshot().count==Store::capacity,"no eviction");
     need(full.add({0,50,62})&&full.writerSnapshot().count==Store::capacity,"replace at capacity");
@@ -32,9 +43,9 @@ int main(){
     Store::Snapshot old;old.count=2;old.records[0]={100,500,57};old.records[1]={200,400,59};store.restore(old);
     need(!store.undo()&&store.read(audio,rev)&&audio.targetAt(300)==59,"legacy restore");
     // Hammer whole-state publication: an audio reader must never see a torn transaction.
-    Store concurrent;Store::Snapshot a,b;a.count=b.count=2;a.records[0]={100,200,57};a.records[1]={200,300,57};b.records[0]={100,200,59};b.records[1]={200,300,59};
+    Store concurrent;Store::Snapshot a,b;a.count=b.count=2;a.records[0]={100,200,57,5,25};a.records[1]={200,300,57,5,25};b.records[0]={100,200,59,75,100};b.records[1]={200,300,59,75,100};
     concurrent.restore(a);std::atomic<bool> done=false;std::thread writer([&]{for(int i=0;i<10000;++i)concurrent.restore(i%2?a:b);done=true;});
-    Store::Snapshot stable;uint64_t seen=~uint64_t{0};int reads=0;do{if(concurrent.read(stable,seen)){need(stable.count==2&&stable.targetAt(150)==stable.targetAt(250),"torn graph transaction");++reads;}}while(!done.load());writer.join();need(reads>0||concurrent.read(stable,seen),"snapshot unavailable");
+    Store::Snapshot stable;uint64_t seen=~uint64_t{0};int reads=0;do{if(concurrent.read(stable,seen)){need(stable.count==2&&stable.targetAt(150)==stable.targetAt(250)&&stable.editAt(150).speedMs==stable.editAt(250).speedMs&&stable.editAt(150).strength==stable.editAt(250).strength&&((stable.targetAt(150)==57&&stable.editAt(150).speedMs==5&&stable.editAt(150).strength==25)||(stable.targetAt(150)==59&&stable.editAt(150).speedMs==75&&stable.editAt(150).strength==100)),"torn graph transaction");++reads;}}while(!done.load());writer.join();need(reads>0||concurrent.read(stable,seen),"snapshot unavailable");
     struct Frame{double time;float pitch;};
     std::vector<Frame> frames{{.02,60},{.04,60.2f},{.06,61.1f},{.08,60.1f},{.10,-1},{.12,60.2f},{.14,62},{.16,62.1f},{.18,62},{.20,62.1f},{.24,-1},{.28,-1},{.32,64},{.34,64}};
     auto seg=humtune::graph::segment<32>(frames.size(),[&](size_t i){return frames[i];});

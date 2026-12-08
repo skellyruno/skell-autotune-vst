@@ -66,8 +66,8 @@ public:
     bool isGraphTransportPlaying() const noexcept { return graphPlaying.load(std::memory_order_relaxed); }
     const humtune::graph::Capture& getGraphCapture() const noexcept {return graphCapture;}
     void clearGraphCapture() noexcept {graphCapture.clear();}
-    skelly::PitchEditRecord graphEdit(int slot) const noexcept {return pitchEdits.get(slot);}
-    bool addGraphEdit(skelly::PitchEditRecord edit);
+    humtune::GraphEditStore::Record graphEdit(int slot) const noexcept {return pitchEdits.get(slot);}
+    bool addGraphEdit(humtune::GraphEditStore::Record edit);
     bool undoGraphEdit();
     bool redoGraphEdit();
     bool splitGraphEdit(int64_t at);

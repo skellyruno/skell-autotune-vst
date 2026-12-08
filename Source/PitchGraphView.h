@@ -1,7 +1,7 @@
 #pragma once
 #include <JuceHeader.h>
 #include "GraphViewport.hpp"
-#include "PitchEditTimeline.hpp"
+#include "GraphEditStore.h"
 #include "GraphSegmentation.h"
 #include "GraphPaintCache.h"
 #include "GraphInteraction.h"
@@ -14,7 +14,7 @@
 // Real detector history, absolute host-time edits, no audio recording/ARA.
 class PitchGraphView final : public juce::Component {
 public:
-    using Record=skelly::PitchEditRecord;
+    using Record=humtune::GraphEditStore::Record;
     std::function<bool(Record)> onEdit;
     std::function<bool()> onUndo,onRedo;
     std::function<void()> onClearCapture;
@@ -133,25 +133,41 @@ public:
             const int pitch=noteAt(e.position.y,plot);
             const int saved=hostClock&&getEdit?humtune::graph::savedHit(skelly::PitchEditTimeline::kCapacity,getEdit,stamp,pitch):-1;
             const auto& segs=makeSegments();const int raw=humtune::graph::noteHit(segs,at,pitch);
-            Segment target;
-            if(saved>=0){const auto r=getEdit(saved);target={r.startMs*.001,r.endMs*.001,r.targetMidi,2};}
-            else if(raw>=0)target=segs.first[size_t(raw)];
+            Segment target;Record correction;
+            if(saved>=0){correction=getEdit(saved);target={correction.startMs*.001,correction.endMs*.001,correction.targetMidi,2};}
+            else if(raw>=0){target=segs.first[size_t(raw)];correction={int64_t(std::llround(target.start*1000.)),int64_t(std::llround(target.end*1000.)),target.note};}
             juce::PopupMenu menu;
-            if(saved>=0){menu.addItem(1,"Split here");menu.addItem(2,"Join with next (same pitch)");menu.addItem(3,"Erase edit");menu.addSeparator();}
+            if(saved>=0){menu.addItem(1,"Split here");menu.addItem(2,"Join with next (same settings)");menu.addItem(3,"Erase edit");menu.addSeparator();}
             else if(raw>=0&&hostClock){menu.addItem(7,"Pin detected note to semitone",bool(onEdit)&&target.note>=24&&target.note<=107);menu.addSeparator();}
+            if(hostClock&&onEdit&&humtune::GraphEditStore::acceptable(correction)){
+                juce::PopupMenu speed,strength;
+                speed.addItem(100,"Global retune",true,correction.speedMs<0);
+                for(int ms:{0,5,10,20,35,50,75,100})speed.addItem(101+ms,juce::String(ms)+" ms",true,correction.speedMs==ms);
+                for(int percent:{0,25,50,75,100})strength.addItem(300+percent,juce::String(percent)+"%",true,correction.strength==percent);
+                menu.addSubMenu("Note retune",speed);menu.addSubMenu("Note strength",strength);menu.addSeparator();
+            }
             if(saved>=0||raw>=0)menu.addItem(6,"Focus note");
             menu.addItem(5,"Fit recent capture",count>0);
             menu.addItem(4,"Clear captured pitch history",bool(onClearCapture));
             auto safe=juce::Component::SafePointer<PitchGraphView>(this);
-            menu.showMenuAsync(juce::PopupMenu::Options().withTargetComponent(this).withTargetScreenArea({e.getScreenX(),e.getScreenY(),1,1}),[safe,stamp,target](int action){
+            menu.showMenuAsync(juce::PopupMenu::Options().withTargetComponent(this).withTargetScreenArea({e.getScreenX(),e.getScreenY(),1,1}),[safe,stamp,target,correction](int action) mutable {
                 if(!safe)return;
                 if(action==1)safe->showResult(safe->onSplit&&safe->onSplit(stamp),"Split saved edit","Cannot split: minimum 30 ms per part or edit limit reached");
-                if(action==2)safe->showResult(safe->onJoin&&safe->onJoin(stamp),"Joined adjacent edits","Join requires adjacent edits at the same pitch");
+                if(action==2)safe->showResult(safe->onJoin&&safe->onJoin(stamp),"Joined adjacent edits","Join requires adjacent edits with identical settings");
                 if(action==3)safe->showResult(safe->onErase&&safe->onErase(stamp),"Edit erased","No edit to erase");
                 if(action==4&&safe->onClearCapture){safe->onClearCapture();safe->clear();safe->showResult(true,"Capture cleared; saved edits retained","");}
                 if(action==5&&safe->count)safe->focusInterval(safe->sampleAt(0).time,safe->sampleAt(safe->count-1).time,-1);
                 if(action==6)safe->focusInterval(target.start,target.end,target.note);
-                if(action==7&&safe->onEdit&&safe->hostClock)safe->showResult(safe->onEdit({int64_t(std::llround(target.start*1000.)),int64_t(std::llround(target.end*1000.)),target.note}),"Note target pinned","Edit rejected: range or 48-edit capacity");
+                if(action==7||(action>=100&&action<=201)||(action>=300&&action<=400)){
+                    if(action==100)correction.speedMs=-1;
+                    else if(action>=101&&action<=201)correction.speedMs=action-101;
+                    else if(action>=300&&action<=400)correction.strength=action-300;
+                    if(safe->onEdit&&safe->hostClock){
+                        const bool ok=safe->onEdit(correction);
+                        if(ok){safe->dragSegment=target;safe->dragCorrection=correction;safe->selectedSaved=true;safe->selected=-1;safe->status.clear();safe->repaint();}
+                        else safe->showResult(false,"","Unchanged or edit limit reached");
+                    }
+                }
             });return;
         }
         if(at<0.){repaint();return;}
@@ -160,12 +176,12 @@ public:
         if(hostClock&&getEdit){
             const int i=humtune::graph::savedHit(skelly::PitchEditTimeline::kCapacity,getEdit,int64_t(std::floor(at*1000.)),note);
             if(i>=0){const auto saved=getEdit(i);
-                dragSegment={saved.startMs*.001,saved.endMs*.001,saved.targetMidi,2};
+                dragSegment={saved.startMs*.001,saved.endMs*.001,saved.targetMidi,2};dragCorrection=saved;
                 dragTarget=saved.targetMidi;dragStartY=e.position.y;dragging=true;selectedSaved=true;repaint();return;}
         }
         const auto& segs=makeSegments();
         selected=humtune::graph::noteHit(segs,at,note);
-        if(selected>=0){dragSegment=segs.first[size_t(selected)];dragTarget=dragSegment.note;dragStartY=e.position.y;dragging=hostClock;}
+        if(selected>=0){dragSegment=segs.first[size_t(selected)];dragCorrection={};dragTarget=dragSegment.note;dragStartY=e.position.y;dragging=hostClock;}
         repaint();
     }
     void mouseDrag(const juce::MouseEvent& e)override{
@@ -182,8 +198,8 @@ public:
         if(dragTarget!=dragSegment.note&&onEdit){
             const auto start=int64_t(std::llround(dragSegment.start*1000.));
             const auto end=int64_t(std::llround(dragSegment.end*1000.));
-            const bool ok=onEdit({start,end,dragTarget});
-            if(ok){dragSegment.note=dragTarget;selected=-1;selectedSaved=true;}
+            const bool ok=onEdit({start,end,dragTarget,dragCorrection.speedMs,dragCorrection.strength});
+            if(ok){dragSegment.note=dragTarget;dragCorrection={start,end,dragTarget,dragCorrection.speedMs,dragCorrection.strength};selected=-1;selectedSaved=true;}
             showResult(ok,"Pitch edit saved","Edit rejected: range or 48-edit capacity");
         }
         repaint();
@@ -205,6 +221,7 @@ public:
             const int target=dragging?dragTarget:n.note;
             const auto stats=humtune::graph::noteStats(count,[this](size_t i){return sampleAt(i);},n.start,n.end);
             info=juce::MidiMessage::getMidiNoteName(target,!flatLabels,true,4)+"  |  "+juce::String(juce::roundToInt((n.end-n.start)*1000))+" ms";
+            if(selectedSaved)info+="  |  Speed "+(dragCorrection.speedMs<0?juce::String("Global"):juce::String(dragCorrection.speedMs)+"ms")+"  |  "+juce::String(dragCorrection.strength)+"%";
             if(stats.frames){const int cents=juce::roundToInt(100.*(stats.center-target));
                 info+="  |  Input "+juce::String(cents>=0?"+":"")+juce::String(cents)+"c  |  Spread "+juce::String(juce::roundToInt(stats.spreadCents))+"c";}
         }
@@ -348,7 +365,7 @@ private:
     int lowNote=48,selected=-1,dragTarget=-1;float dragStartY=0;
     bool anchored=false,held=false,hostClock=false,dragging=false,selectedSaved=false;
     humtune::graph::FollowAxes axes;
-    Segment dragSegment;
+    Segment dragSegment;Record dragCorrection;
     struct GraphButton : juce::TextButton {
         using juce::TextButton::TextButton;
         juce::Colour accent{0xff39ff1a},panel{0xff19221c},edge{0xff4e5d51},text{0xffdce6dd};

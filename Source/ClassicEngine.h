@@ -23,7 +23,12 @@ public:
     void setScaleType(int v) noexcept { scale_=ScaleQuantizer::clampType(v); }
     void setRetuneSpeed(float v) noexcept { speed_=100.f*unit(v); }
     void setHumanize(float v) noexcept { human_=unit(v); }
-    void setManualTargetMidi(int note) noexcept { manualMidi_=note>=24&&note<=107?note:-1; }
+    void setManualTargetMidi(int note) noexcept {setManualCorrection(note,-1,100);}
+    void setManualCorrection(int note,int speedMs,int strength) noexcept {
+        manualMidi_=note>=24&&note<=107?note:-1;
+        manualSpeed_=manualMidi_>=0?std::clamp(speedMs,-1,100):-1;
+        manualStrength_=manualMidi_>=0?std::clamp(strength,0,100):100;
+    }
     static float humanizeCents(float amount,float age) noexcept {
         const float x=std::clamp((age-.10f)/.40f,0.f,1.f);
         return 18.f*unit(amount)*x*x*(3.f-2.f*x);
@@ -149,12 +154,13 @@ private:
         const float sustain=humanizeCents(human_,noteAge_);
         p.humanize=manualMidi_>=0?0.:sustain;
         p.retuneMs=std::max(stabilize_?8.f:0.f,speed_)*(manualMidi_>=0?1.f:1.f+.65f*sustain/18.f)+glide_;
+        if(manualMidi_>=0&&manualSpeed_>=0)p.retuneMs=manualSpeed_;
         p.minHz=protectRange_?80.:kRangeMinHz[size_t(range_)];
         const float hz=getDetectedHz(),targetHz=getTargetHz();
         const float error=hz>0.f&&targetHz>0.f?std::abs(float(1200.*std::log2(double(hz)/targetHz))):0.f;
         const float radius=6.f+42.f*(1.f-flex_),width=12.f+18.f*(1.f-flex_);
         const float x=std::clamp((error-radius)/width,0.f,1.f);
-        p.amount=manualMidi_>=0?1.f:activeMask_==0?0.f:1.f-flex_*x*x*(3.f-2.f*x);
+        p.amount=manualMidi_>=0?float(manualStrength_)*.01f:activeMask_==0?0.f:1.f-flex_*x*x*(3.f-2.f*x);
         core_.setParams(p);
         referenceReadback_.store(reference_,std::memory_order_relaxed);
         colour_.setSemitones(formant_);
@@ -166,7 +172,7 @@ private:
         keyMargin_.store(e.scoreMargin);keyDistinct_.store(e.distinctPitchClasses);keyValid_.store(e.valid);
     }
     snap::Engine core_;
-    int manualMidi_=-1,previousNote_=-1;
+    int manualMidi_=-1,manualSpeed_=-1,manualStrength_=100,previousNote_=-1;
     float noteAge_=0.f;
     skell::research::CausalFormantShift colour_;
     ResonanceFormantShift wideColour_;

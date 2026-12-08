@@ -76,6 +76,15 @@ int main(){
         for(int i=0;i<n;i+=127){float* a[]={rendered.data()+i};const auto start=std::chrono::steady_clock::now();manual.process(a,1,std::min(127,n-i));times.push_back(std::chrono::duration<double,std::milli>(std::chrono::steady_clock::now()-start).count());}
         need(manual.getTargetMidiNote()==59,"manual absolute note target failed");
         const double pitch=peakFrequency(rendered,fs);need(std::abs(pitch-246.94)<5.,"manual pitch audio failed");
+        auto partial=[&](int speed,int strength,int checkpoint){
+            auto tuned=std::make_unique<Engine>();tuned->setCustomScale(mask);tuned->setManualCorrection(59,speed,strength);tuned->prepare(fs,127);
+            std::vector<float> signal(n);for(int i=0;i<n;++i)signal[i]=tone(tau*220*i/fs);
+            float early=0.f;for(int i=0;i<n;i+=127){float* a[]={signal.data()+i};tuned->process(a,1,std::min(127,n-i));if(i<checkpoint)early=tuned->getCorrectionCents();}
+            need(tuned->getLatencySamples()==delay,"note controls latency");return std::pair{peakFrequency(signal,fs),early};};
+        const auto zero=partial(0,0,fs/10),half=partial(0,50,fs/10),slow=partial(100,100,fs/10),fast=partial(0,100,fs/10);
+        std::cout<<"Note strength Hz "<<zero.first<<" / "<<half.first<<" / "<<fast.first<<"; early cents "<<slow.second<<" / "<<fast.second<<'\n';
+        need(std::abs(zero.first-220.)<4.&&std::abs(half.first-std::sqrt(220.*246.94))<4.&&std::abs(fast.first-246.94)<5.,"note strength audio response");
+        need(std::abs(slow.second)+20.f<std::abs(fast.second),"note retune speed response");
         std::sort(times.begin(),times.end());
         std::cout<<fs<<" Hz native delay "<<delay<<" samples / "<<1000.*delay/fs<<" ms; Classic max parity error "<<maxError<<"; edited pitch "<<pitch<<" Hz; callback p99 "<<times[size_t((times.size()-1)*.99)]<<" ms\n";
         // Same pitch correction with the established wide formant stage active.
