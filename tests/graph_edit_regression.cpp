@@ -124,6 +124,27 @@ int main(){
     need(capture.read(history,cursor)&&history.size()==1&&history[0].pitch==57,"backward seek inside same bucket replaces old observation");
     capture.push(15,440,std::numeric_limits<float>::max(),0,.95f,440,.2f);
     need(capture.read(history,cursor)&&history.size()==2&&history[1].target==-1,"out-of-range target cannot enter graph");
+    capture.clear();capture.push(0,0,0,0,0,440,.4f);capture.push(2,0,0,0,0,440,.8f);
+    need(capture.read(history,cursor)&&history.size()==1&&history[0].pitch<0&&history[0].level==.8f,"unvoiced peak retained");
+    capture.push(3,440,440,0,.95f,440,.2f);capture.push(4,220,220,0,.95f,440,.95f);
+    need(capture.read(history,cursor)&&history[0].pitch==69&&history[0].level==.95f,"voiced peak update preserves pitch");
+    capture.push(5,220,220,0,.95f,440,.1f);need(!capture.read(history,cursor),"lower peak no publication");
+    capture.push(1,220,220,0,.95f,440,.1f);
+    need(capture.read(history,cursor)&&history[0].pitch==57&&history[0].level==.1f,"rewind resets bucket peak");
+    capture.push(15,0,0,0,0,440,std::numeric_limits<float>::infinity());
+    need(capture.read(history,cursor)&&history.back().level==0.f,"nonfinite peak sanitized");
+    {
+        using namespace humtune::graph;
+        const auto range=overviewRange(10.,19.985);
+        need(range.valid()&&std::abs(range.end-20.)<1.e-9,"overview time range");
+        need(range.centeredEnd(0.,3.)==13.&&range.centeredEnd(.5,3.)==16.5&&range.centeredEnd(1.,3.)==20.,"overview navigation bounds");
+        need(range.fraction(5.)==0.&&range.fraction(21.)==1.,"overview viewport clipped");
+        struct LevelFrame{double time;float level;};
+        std::array<LevelFrame,5> levels{{{10.,.1f},{10.2,.9f},{15.,.3f},{19.9,.5f},{21.,1.f}}};
+        OverviewBins<10> bins;bins.rebuild(levels.size(),[&](size_t i){return levels[i];},range,10);
+        need(bins.columns==10&&bins.peaks[0]==.9f&&bins.peaks[1]==0.f&&bins.peaks[5]==.3f&&bins.peaks[9]==.5f,"overview max pooling and gaps");
+        bins.rebuild(0,[&](size_t i){return levels[i];},range,100);need(bins.columns==10&&bins.peaks[0]==0.f,"bounded overview cache resets");
+    }
     // Full sequential, single-wrap and sparse multi-wrap snapshots must
     // always stay strictly chronological and preserve every stored bucket.
     for(int mode=0;mode<3;++mode){

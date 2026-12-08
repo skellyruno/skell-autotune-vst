@@ -1161,6 +1161,22 @@ static int runSmoke(int argc, char** argv)
         juce::FileOutputStream stream(file);juce::PNGImageFormat png;
         if(!stream.openedOk()||!png.writeImageToStream(captured,stream))return 117;
     }
+    // Verify real captured level overview navigation and cache reuse, without
+    // changing the processor's transport or edit state.
+    editor->setSize(700,640);
+    if(!pitchGraph->navigateOverview(0.)||!pitchGraph->isHeld())return 207;
+    const auto earlyOverview=pitchGraph->overviewPosition();
+    const auto overviewImage=pitchGraph->createComponentSnapshot(pitchGraph->getLocalBounds(),true);
+    if(!overviewImage.isValid())return 208;
+    const auto overviewBuilds=pitchGraph->overviewBuilds();
+    if(!pitchGraph->navigateOverview(1.)||pitchGraph->overviewPosition()<=earlyOverview)return 209;
+    if(!pitchGraph->createComponentSnapshot(pitchGraph->getLocalBounds(),true).isValid()||pitchGraph->overviewBuilds()!=overviewBuilds)return 210;
+    {
+        juce::FileOutputStream stream(outputDir.getChildFile("skellytune-graph-overview-held.png"));juce::PNGImageFormat png;
+        if(!stream.openedOk()||!png.writeImageToStream(overviewImage,stream))return 211;
+    }
+    pitchGraph->setHeld(false);
+    std::cout<<"PASS native level overview navigation and cache reuse\n";
     // Theme-cycle through the real graph and key-picker components, capturing
     // all material families at the same size and identical captured history.
     editor->setSize(700,640);

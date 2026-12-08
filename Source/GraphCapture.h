@@ -1,4 +1,5 @@
 #pragma once
+#include "GraphOverview.h"
 #include <algorithm>
 #include <atomic>
 #include <cmath>
@@ -14,7 +15,7 @@ class Capture {
 public:
     static constexpr int64_t bucketMs=15;
     static constexpr size_t capacity=8192;
-    struct Frame {int64_t ms=-1;float pitch=-1,target=-1,cents=0;};
+    struct Frame {int64_t ms=-1;float pitch=-1,target=-1,cents=0,level=0;};
     Capture():slots(std::make_unique<Slot[]>(capacity)){}
     void clear() noexcept {epoch.fetch_add(1);revision.fetch_add(1);}
     void push(int64_t ms,float hz,float goal,float cents,float confidence,float reference,float level) noexcept {
@@ -24,7 +25,16 @@ public:
         // A backward seek must invalidate deduplication even in the same bucket.
         const bool same=lastEpoch==generation&&lastBucket==bucket&&ms>=lastMs;
         lastMs=ms;
-        if(same&&lastValid)return;
+        const float peak=capturePeak(level);
+        const bool raised=same&&peak>lastPeak;
+        lastPeak=same?std::max(lastPeak,peak):peak;
+        const auto updatePeak=[&]{
+            if(!raised)return;
+            auto& slot=slots[size_t(bucket)%capacity];
+            slot.seq.fetch_add(1);slot.level.store(lastPeak);slot.seq.fetch_add(1);
+            revision.fetch_add(1);
+        };
+        if(same&&lastValid){updatePeak();return;}
         const auto midi=[reference](float f){
             if(!std::isfinite(f)||!std::isfinite(reference)||f<=0||reference<=0)return -1.f;
             const float n=69.f+12.f*std::log2(f/reference);
@@ -33,12 +43,12 @@ public:
         const bool eligible=std::isfinite(level)&&std::isfinite(confidence)&&level>.002f&&confidence>.35f;
         const float note=eligible?midi(hz):-1.f;
         const bool valid=note>=0;
-        if(same&&!valid)return;
+        if(same&&!valid){updatePeak();return;}
         lastEpoch=generation;lastBucket=bucket;lastValid=valid;
         auto& slot=slots[size_t(bucket)%capacity];
         slot.seq.fetch_add(1);slot.ms.store(ms);slot.generation.store(generation);
         slot.pitch.store(valid?note:-1.f);slot.target.store(valid?midi(goal):-1.f);
-        slot.cents.store(valid&&std::isfinite(cents)?cents:0.f);slot.seq.fetch_add(1);
+        slot.cents.store(valid&&std::isfinite(cents)?cents:0.f);slot.level.store(lastPeak);slot.seq.fetch_add(1);
         revision.fetch_add(1);
     }
     // Message thread only. Each returned frame is coherent; a frame being
@@ -48,7 +58,7 @@ public:
         const auto generation=epoch.load();dest.clear();dest.reserve(capacity);
         for(size_t i=0;i<capacity;++i){const auto& s=slots[i];const auto seq=s.seq.load();
             if(seq&1u||s.generation.load()!=generation)continue;
-            Frame f{s.ms.load(),s.pitch.load(),s.target.load(),s.cents.load()};
+            Frame f{s.ms.load(),s.pitch.load(),s.target.load(),s.cents.load(),s.level.load()};
             if(s.seq.load()==seq&&f.ms>=0)dest.push_back(f);
         }
         if(epoch.load()!=generation){dest.clear();return false;}
@@ -64,9 +74,9 @@ public:
         seen=rev;return true;
     }
 private:
-    struct Slot{std::atomic<uint64_t> seq{0},generation{0};std::atomic<int64_t> ms{-1};std::atomic<float> pitch{-1},target{-1},cents{0};};
+    struct Slot{std::atomic<uint64_t> seq{0},generation{0};std::atomic<int64_t> ms{-1};std::atomic<float> pitch{-1},target{-1},cents{0},level{0};};
     std::unique_ptr<Slot[]> slots;
     std::atomic<uint64_t> epoch{1},revision{0};
-    int64_t lastBucket=-1,lastMs=-1;uint64_t lastEpoch=0;bool lastValid=false;
+    int64_t lastBucket=-1,lastMs=-1;uint64_t lastEpoch=0;bool lastValid=false;float lastPeak=0.f;
 };
 } // namespace humtune::graph
