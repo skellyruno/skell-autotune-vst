@@ -283,6 +283,7 @@ void HumHouseVocalTuneProcessor::prepareToPlay (double sampleRate, int samplesPe
     graphSampleRate=sampleRate;
     graphHostMs.store(-1,std::memory_order_relaxed);
     graphPlaying.store(false,std::memory_order_relaxed);
+    graphCapture.beginBlock(-1.,0,sampleRate,false);
     engine.prepare(sampleRate, samplesPerBlock);
     inputGainRamp.prepare(sampleRate,juce::Decibels::decibelsToGain(parameterRefs.inputGain->load(std::memory_order_relaxed)));
     outputGainRamp.prepare(sampleRate,juce::Decibels::decibelsToGain(parameterRefs.outputGain->load(std::memory_order_relaxed)));
@@ -379,6 +380,7 @@ void HumHouseVocalTuneProcessor::processBlock (juce::AudioBuffer<float>& buffer,
     const double editClock=playing?hostMs:-1.;
     pitchEdits.read(audioGraphEdits,audioGraphRevision);
     const int channels=buffer.getNumChannels(), frames=buffer.getNumSamples();
+    graphCapture.beginBlock(hostMs,frames,graphSampleRate,on&&playing&&channels>=1&&channels<=2);
     if(channels>=1&&channels<=2)for(int offset=0;offset<frames;){
         const double stamp=editClock<0?-1.:editClock+offset*1000./graphSampleRate;
         const auto edit=audioGraphEdits.editAt(stamp);

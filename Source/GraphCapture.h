@@ -18,6 +18,20 @@ public:
     struct Frame {int64_t ms=-1;float pitch=-1,target=-1,cents=0,level=0;};
     Capture():slots(std::make_unique<Slot[]>(capacity)){}
     void clear() noexcept {epoch.fetch_add(1);revision.fetch_add(1);}
+    // Audio producer only: distinguish a new pass from a contiguous block.
+    // Retain unrelated buckets, but never carry a previous pass's first pitch
+    // or peak into the first bucket after a stop, seek or capture disable.
+    void beginBlock(double startMs,int frames,double rate,bool capturing) noexcept {
+        if(!capturing||!std::isfinite(startMs)||startMs<0.||startMs>2147483647.||
+           !std::isfinite(rate)||rate<=0.||frames<0){
+            nextBlockMs=-1.;blockRate=0.;lastBucket=-1;return;
+        }
+        if(frames==0)return;
+        const double tolerance=std::max(.05,1500./rate);
+        if(nextBlockMs<0.||rate!=blockRate||std::abs(startMs-nextBlockMs)>tolerance)
+            lastBucket=-1;
+        nextBlockMs=startMs+double(frames)*1000./rate;blockRate=rate;
+    }
     void push(int64_t ms,float hz,float goal,float cents,float confidence,float reference,float level) noexcept {
         if(ms<0||ms>2147483647LL)return;
         const auto generation=epoch.load();const int64_t bucket=ms/bucketMs;
@@ -77,6 +91,7 @@ private:
     struct Slot{std::atomic<uint64_t> seq{0},generation{0};std::atomic<int64_t> ms{-1};std::atomic<float> pitch{-1},target{-1},cents{0},level{0};};
     std::unique_ptr<Slot[]> slots;
     std::atomic<uint64_t> epoch{1},revision{0};
+    double nextBlockMs=-1.,blockRate=0.;
     int64_t lastBucket=-1,lastMs=-1;uint64_t lastEpoch=0;bool lastValid=false;float lastPeak=0.f;
 };
 } // namespace humtune::graph
