@@ -36,6 +36,17 @@ int main(){
     need(!controls.add({600,700,60,101,50})&&!controls.add({600,700,60,10,-1}),"invalid note settings rejected");
     Store::Snapshot readback;uint64_t readRev=~uint64_t{0};
     need(controls.read(readback,readRev)&&readback.editAt(450).speedMs==10&&readback.editAt(450).strength==75,"coherent published controls");
+    Store advanced;need(advanced.add({100,500,57,35,50,25,-6}),"fine/formant insert");
+    need(advanced.add({200,400,59,5,75,-25,6}),"fine/formant overlap");
+    auto advancedState=advanced.writerSnapshot();
+    need(advancedState.editAt(150).cents==25&&advancedState.editAt(450).formant==-6&&advancedState.editAt(300).cents==-25,"fine/formant tails");
+    need(advanced.splitAt(300)&&advanced.joinAt(250),"advanced split/join");
+    need(advanced.add({400,500,59,5,75,-25,9})&&!advanced.joinAt(250),"different formant blocks join");
+    need(advanced.undo()&&advanced.writerSnapshot().editAt(450).cents==25,"advanced undo");
+    need(advanced.redo()&&advanced.writerSnapshot().editAt(450).formant==9,"advanced redo");
+    need(!advanced.add({600,700,60,10,50,51,0})&&!advanced.add({600,700,60,10,50,0,13}),"advanced bounds");
+    Store::Snapshot advancedRead;uint64_t advancedRevision=~uint64_t{0};
+    need(advanced.read(advancedRead,advancedRevision)&&advancedRead.editAt(450).cents==-25&&advancedRead.editAt(450).formant==9,"advanced publication");
     Store full;for(int i=0;i<Store::capacity;++i)need(full.add({i*100,i*100+50,60}),"fill graph");
     need(!full.add({10000,10050,61})&&full.writerSnapshot().count==Store::capacity,"no eviction");
     need(full.add({0,50,62})&&full.writerSnapshot().count==Store::capacity,"replace at capacity");
@@ -131,6 +142,10 @@ int main(){
     const auto stats=noteStats(inspector.size(),[&](size_t i){return inspector[i];},.02,.10);
     need(stats.frames==3&&std::abs(stats.center-60.5)<1.e-9&&std::abs(stats.spreadCents-std::sqrt(1./6.)*100.)<1.e-9,"note inspector interval and measured spread");
     need(noteStats(inspector.size(),[&](size_t i){return inspector[i];},.05,.07).frames==0,"unvoiced inspector interval");
+    std::vector<Frame> linear;for(int i=0;i<=20;++i)linear.push_back({.02*i,60.f+.025f*i});
+    const auto trend=noteStats(linear.size(),[&](size_t i){return linear[i];},0.,.401);
+    need(trend.trendValid&&std::abs(trend.driftCents-50.)<.001&&trend.residualCents<.001,"linear drift versus residual");
+    need(!stats.trendValid,"short note cannot estimate trend");
     const auto focus=focusWindow(10.,10.2,0.,30.);
     need(focus.seconds==.5&&std::abs(focus.end-10.35)<1.e-9,"focus short note with context");
     const auto fit=focusWindow(0.,122.88,0.,122.88);

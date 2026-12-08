@@ -76,8 +76,8 @@ int main(){
         for(int i=0;i<n;i+=127){float* a[]={rendered.data()+i};const auto start=std::chrono::steady_clock::now();manual.process(a,1,std::min(127,n-i));times.push_back(std::chrono::duration<double,std::milli>(std::chrono::steady_clock::now()-start).count());}
         need(manual.getTargetMidiNote()==59,"manual absolute note target failed");
         const double pitch=peakFrequency(rendered,fs);need(std::abs(pitch-246.94)<5.,"manual pitch audio failed");
-        auto partial=[&](int speed,int strength,int checkpoint){
-            auto tuned=std::make_unique<Engine>();tuned->setCustomScale(mask);tuned->setManualCorrection(59,speed,strength);tuned->prepare(fs,127);
+        auto partial=[&](int speed,int strength,int checkpoint,int cents=0){
+            auto tuned=std::make_unique<Engine>();tuned->setCustomScale(mask);tuned->setManualCorrection(59,speed,strength,cents);tuned->prepare(fs,127);
             std::vector<float> signal(n);for(int i=0;i<n;++i)signal[i]=tone(tau*220*i/fs);
             float early=0.f;for(int i=0;i<n;i+=127){float* a[]={signal.data()+i};tuned->process(a,1,std::min(127,n-i));if(i<checkpoint)early=tuned->getCorrectionCents();}
             need(tuned->getLatencySamples()==delay,"note controls latency");return std::pair{peakFrequency(signal,fs),early};};
@@ -85,15 +85,21 @@ int main(){
         std::cout<<"Note strength Hz "<<zero.first<<" / "<<half.first<<" / "<<fast.first<<"; early cents "<<slow.second<<" / "<<fast.second<<'\n';
         need(std::abs(zero.first-220.)<4.&&std::abs(half.first-std::sqrt(220.*246.94))<4.&&std::abs(fast.first-246.94)<5.,"note strength audio response");
         need(std::abs(slow.second)+20.f<std::abs(fast.second),"note retune speed response");
+        const auto fineDown=partial(0,100,fs/10,-50),fineUp=partial(0,100,fs/10,50);
+        need(std::abs(fineDown.first-246.94165*std::exp2(-50./1200.))<4.&&std::abs(fineUp.first-246.94165*std::exp2(50./1200.))<4.&&fineUp.first-fineDown.first>10.,"fractional correction audio");
+        std::cout<<"Fine pitch Hz "<<fineDown.first<<" / "<<fineUp.first<<'\n';
         std::sort(times.begin(),times.end());
         std::cout<<fs<<" Hz native delay "<<delay<<" samples / "<<1000.*delay/fs<<" ms; Classic max parity error "<<maxError<<"; edited pitch "<<pitch<<" Hz; callback p99 "<<times[size_t((times.size()-1)*.99)]<<" ms\n";
         // Same pitch correction with the established wide formant stage active.
-        auto centroid=[&](float shift){Engine f;f.setCustomScale(mask);f.setWideFormantSemitones(shift);f.prepare(fs,127);std::vector<float> a(n);
+        auto centroid=[&](float shift,bool note=false){Engine f;f.setCustomScale(mask);f.setWideFormantSemitones(note?0.f:shift);if(note)f.setManualCorrection(57,0,100,0,int(shift));f.prepare(fs,127);std::vector<float> a(n);
             for(int i=0;i<n;++i){double v=0;for(int k=1;k<=12;++k){const double hz=220.*k;v+=(.065*std::exp(-.5*std::pow((hz-1100.)/350.,2))+.012/k)*std::sin(tau*hz*i/fs);}a[i]=float(v);}
             for(int i=0;i<n;i+=127){float* ptr[]={a.data()+i};f.process(ptr,1,std::min(127,n-i));}
             double mass=0,weighted=0;for(int k=1;k<=12;++k){double re=0,im=0;for(int i=fs;i<n;++i){need(std::isfinite(a[i])&&std::abs(a[i])<1.f,"formant unsafe");re+=a[i]*std::cos(tau*220*k*i/fs);im+=a[i]*std::sin(tau*220*k*i/fs);}const double m=std::hypot(re,im);mass+=m;weighted+=m*220*k;}
             need(f.getLatencySamples()==delay,"formant extra latency");return weighted/mass;};
         const double down=centroid(-12),base=centroid(0),up=centroid(12);
         std::cout<<"formant centroid "<<down<<" / "<<base<<" / "<<up<<'\n';need(down<base-20&&up>base+20,"formant direction");
+        const double noteDown=centroid(-12,true),noteUp=centroid(12,true);
+        need(noteDown<base-20&&noteUp>base+20,"note formant audio direction");
+        std::cout<<"Note formant centroid "<<noteDown<<" / "<<noteUp<<'\n';
     }
 }

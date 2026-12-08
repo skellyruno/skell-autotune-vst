@@ -49,17 +49,25 @@ template<class RecordAt> int savedHit(int capacity,RecordAt recordAt,int64_t sta
     return -1;
 }
 // Measured detector statistics, not resynthesized audio or a vibrato model.
-struct NoteStats {size_t frames=0;double center=0.,spreadCents=0.;};
+struct NoteStats {size_t frames=0;double center=0.,spreadCents=0.,driftCents=0.,residualCents=0.;bool trendValid=false;};
 template<class SampleAt> NoteStats noteStats(size_t count,SampleAt at,double start,double end) noexcept {
-    NoteStats result;double m2=0.;
+    NoteStats result;double m2=0.,meanTime=0.,timeM2=0.,cov=0.,first=-1.,last=-1.;
     if(!std::isfinite(start)||!std::isfinite(end)||end<=start)return result;
     for(size_t i=firstVisible(count,at,end,end-start);i<count;++i){
         const auto p=at(i);if(p.time>=end)break;
         if(p.time<start||!std::isfinite(p.pitch)||p.pitch<0.f||p.pitch>127.f)continue;
         ++result.frames;const double delta=p.pitch-result.center;result.center+=delta/result.frames;
         m2+=delta*(p.pitch-result.center);
+        const double time=p.time-start,dt=time-meanTime;meanTime+=dt/result.frames;
+        timeM2+=dt*(time-meanTime);cov+=dt*(p.pitch-result.center);
+        if(first<0.)first=time;
+        last=time;
     }
     if(result.frames>1)result.spreadCents=100.*std::sqrt(std::max(0.,m2/result.frames));
+    if(result.frames>=5&&last-first>=.12&&timeM2>1.e-10){
+        result.trendValid=true;result.driftCents=100.*cov/timeM2*(last-first);
+        result.residualCents=100.*std::sqrt(std::max(0.,(m2-cov*cov/timeM2)/result.frames));
+    }
     return result;
 }
 struct FocusWindow {double end=0.,seconds=3.;};

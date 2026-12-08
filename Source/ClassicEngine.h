@@ -24,10 +24,12 @@ public:
     void setRetuneSpeed(float v) noexcept { speed_=100.f*unit(v); }
     void setHumanize(float v) noexcept { human_=unit(v); }
     void setManualTargetMidi(int note) noexcept {setManualCorrection(note,-1,100);}
-    void setManualCorrection(int note,int speedMs,int strength) noexcept {
+    void setManualCorrection(int note,int speedMs,int strength,int cents=0,int formant=-13) noexcept {
         manualMidi_=note>=24&&note<=107?note:-1;
         manualSpeed_=manualMidi_>=0?std::clamp(speedMs,-1,100):-1;
         manualStrength_=manualMidi_>=0?std::clamp(strength,0,100):100;
+        manualCents_=manualMidi_>=0?std::clamp(cents,-50,50):0;
+        manualFormant_=manualMidi_>=0?std::clamp(formant,-13,12):-13;
     }
     static float humanizeCents(float amount,float age) noexcept {
         const float x=std::clamp((age-.10f)/.40f,0.f,1.f);
@@ -54,7 +56,7 @@ public:
         for(auto& lane:dry_)lane.assign(size_t(std::ceil(.050*rate_))+2,0.f);
         pos_=0; fade_=0.f; pitchBlend_=1.f; fadeStep_=1.f/float(std::max(1,int(std::lround(.006*rate_))));
         latency_=0;
-        detected_.store(0.f);target_.store(-1);confidence_.store(0.f);cents_.store(0.f);referenceReadback_.store(reference_);
+        detected_.store(0.f);target_.store(-1);fineTargetHz_.store(0.f);confidence_.store(0.f);cents_.store(0.f);referenceReadback_.store(reference_);
         key_.reset();keySamples_=0;publishKey();
         prepared_=true;
         configure();
@@ -66,12 +68,16 @@ public:
     float getConfidence() const noexcept { return confidence_.load(std::memory_order_relaxed); }
     float getCorrectionCents() const noexcept { return cents_.load(std::memory_order_relaxed); }
     int getTargetMidiNote() const noexcept { return target_.load(std::memory_order_relaxed); }
-    float getTargetMidiFloat() const noexcept { return float(getTargetMidiNote()); }
+    float getTargetMidiFloat() const noexcept {
+        const float hz=fineTargetHz_.load(std::memory_order_relaxed);
+        return hz>0.f?69.f+12.f*std::log2(hz/referenceReadback_.load(std::memory_order_relaxed)):float(getTargetMidiNote());
+    }
     int getDetectedMidiNote() const noexcept {
         const float hz=getDetectedHz(),ref=referenceReadback_.load(std::memory_order_relaxed);
         return hz>0.f?int(std::lround(69.+12.*std::log2(double(hz)/ref))):-1;
     }
     float getTargetHz() const noexcept {
+        const float fine=fineTargetHz_.load(std::memory_order_relaxed);if(fine>0.f)return fine;
         const int note=getTargetMidiNote();
         return note>=0?referenceReadback_.load(std::memory_order_relaxed)*std::exp2(float(note-69)/12.f):0.f;
     }
@@ -85,7 +91,7 @@ public:
         if(!prepared_||!io||channels<1||channels>2||frames<=0||!io[0]||(channels==2&&!io[1]))return;
         configure();
         const bool pitchActive=activeMask_!=0||manualMidi_>=0;
-        const bool formantActive=std::abs(formant_)>1.e-5f||std::abs(wideFormant_)>1.e-5f;
+        const bool formantActive=std::abs(formant_)>1.e-5f||std::abs(effectiveFormant())>1.e-5f;
         const bool wet=enabled_&&(pitchActive||formantActive);
         for(int offset=0;offset<frames;){
             const int count=std::min(128,frames-offset);
@@ -125,6 +131,7 @@ public:
             detected_.store(enabled_?hz:0.f,std::memory_order_relaxed);
             confidence_.store(enabled_?conf:0.f,std::memory_order_relaxed);
             target_.store(enabled_&&pitchActive&&t.voiced?t.targetNote:-1,std::memory_order_relaxed);
+            fineTargetHz_.store(enabled_&&pitchActive&&t.voiced&&manualCents_!=0?t.targetHz:0.f,std::memory_order_relaxed);
             cents_.store(enabled_&&pitchActive&&t.voiced?float(1200.*std::log2(std::max(1.e-6,core_.currentRatio())))*fade_:0.f,std::memory_order_relaxed);
             const double seconds=double(count)/rate_;
             const int tracked=t.voiced?t.targetNote:-1;
@@ -145,12 +152,13 @@ public:
     }
 private:
     static float unit(float v) noexcept {return std::clamp(std::isfinite(v)?v:0.f,0.f,1.f);}
+    float effectiveFormant() const noexcept{return manualFormant_==-13?wideFormant_:float(manualFormant_);}
     void configure() {
         const auto notes=custom_?mask_:ScaleQuantizer::approximateMask(scale_,root_);
         activeMask_=0;for(int i=0;i<12;++i)if(notes[size_t(i)])activeMask_|=uint16_t(1u<<i);
         snap::Params p;
         p.mode=0;p.latencyMs=0.;p.mask=activeMask_;p.refHz=reference_;
-        p.manualMidi=manualMidi_;
+        p.manualMidi=manualMidi_;p.manualCents=manualCents_;
         const float sustain=humanizeCents(human_,noteAge_);
         p.humanize=manualMidi_>=0?0.:sustain;
         p.retuneMs=std::max(stabilize_?8.f:0.f,speed_)*(manualMidi_>=0?1.f:1.f+.65f*sustain/18.f)+glide_;
@@ -164,7 +172,7 @@ private:
         core_.setParams(p);
         referenceReadback_.store(reference_,std::memory_order_relaxed);
         colour_.setSemitones(formant_);
-        wideColour_.setSemitones(wideFormant_);
+        wideColour_.setSemitones(effectiveFormant());
     }
     void publishKey() noexcept {
         const auto e=key_.estimate();keyRoot_.store(e.root);keyMinor_.store(e.minor);
@@ -172,7 +180,7 @@ private:
         keyMargin_.store(e.scoreMargin);keyDistinct_.store(e.distinctPitchClasses);keyValid_.store(e.valid);
     }
     snap::Engine core_;
-    int manualMidi_=-1,manualSpeed_=-1,manualStrength_=100,previousNote_=-1;
+    int manualMidi_=-1,manualSpeed_=-1,manualStrength_=100,manualCents_=0,manualFormant_=-13,previousNote_=-1;
     float noteAge_=0.f;
     skell::research::CausalFormantShift colour_;
     ResonanceFormantShift wideColour_;
@@ -186,7 +194,7 @@ private:
     bool protectRange_=true,enabled_=true,stabilize_=false,custom_=false,prepared_=false;
     uint16_t activeMask_=0;
     std::array<bool,12> mask_{};
-    std::atomic<float> detected_{0.f},confidence_{0.f},cents_{0.f},referenceReadback_{440.f};
+    std::atomic<float> detected_{0.f},confidence_{0.f},cents_{0.f},referenceReadback_{440.f},fineTargetHz_{0.f};
     std::atomic<int> target_{-1},keyRoot_{0},keyDistinct_{0};
     std::atomic<bool> keyMinor_{false},keyValid_{false};
     std::atomic<float> keyConfidence_{0.f},keyEvidence_{0.f},keyScore_{0.f},keyMargin_{0.f};

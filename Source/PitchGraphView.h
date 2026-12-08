@@ -140,11 +140,15 @@ public:
             if(saved>=0){menu.addItem(1,"Split here");menu.addItem(2,"Join with next (same settings)");menu.addItem(3,"Erase edit");menu.addSeparator();}
             else if(raw>=0&&hostClock){menu.addItem(7,"Pin detected note to semitone",bool(onEdit)&&target.note>=24&&target.note<=107);menu.addSeparator();}
             if(hostClock&&onEdit&&humtune::GraphEditStore::acceptable(correction)){
-                juce::PopupMenu speed,strength;
+                juce::PopupMenu speed,strength,fine,formant;
                 speed.addItem(100,"Global retune",true,correction.speedMs<0);
                 for(int ms:{0,5,10,20,35,50,75,100})speed.addItem(101+ms,juce::String(ms)+" ms",true,correction.speedMs==ms);
                 for(int percent:{0,25,50,75,100})strength.addItem(300+percent,juce::String(percent)+"%",true,correction.strength==percent);
-                menu.addSubMenu("Note retune",speed);menu.addSubMenu("Note strength",strength);menu.addSeparator();
+                for(int cents:{-50,-25,-10,0,10,25,50})fine.addItem(550+cents,juce::String(cents)+" cents",true,correction.cents==cents);
+                formant.addItem(700,"Global formant",true,correction.formant==-13);
+                for(int st=-12;st<=12;st+=3)formant.addItem(730+st,juce::String(st)+" st",true,correction.formant==st);
+                menu.addSubMenu("Note retune",speed);menu.addSubMenu("Note strength",strength);
+                menu.addSubMenu("Fine pitch",fine);menu.addSubMenu("Note formant",formant);menu.addSeparator();
             }
             if(saved>=0||raw>=0)menu.addItem(6,"Focus note");
             menu.addItem(5,"Fit recent capture",count>0);
@@ -158,10 +162,13 @@ public:
                 if(action==4&&safe->onClearCapture){safe->onClearCapture();safe->clear();safe->showResult(true,"Capture cleared; saved edits retained","");}
                 if(action==5&&safe->count)safe->focusInterval(safe->sampleAt(0).time,safe->sampleAt(safe->count-1).time,-1);
                 if(action==6)safe->focusInterval(target.start,target.end,target.note);
-                if(action==7||(action>=100&&action<=201)||(action>=300&&action<=400)){
+                if(action==7||(action>=100&&action<=201)||(action>=300&&action<=400)||(action>=500&&action<=600)||action==700||(action>=718&&action<=742)){
                     if(action==100)correction.speedMs=-1;
                     else if(action>=101&&action<=201)correction.speedMs=action-101;
                     else if(action>=300&&action<=400)correction.strength=action-300;
+                    else if(action>=500&&action<=600)correction.cents=action-550;
+                    else if(action==700)correction.formant=-13;
+                    else if(action>=718&&action<=742)correction.formant=action-730;
                     if(safe->onEdit&&safe->hostClock){
                         const bool ok=safe->onEdit(correction);
                         if(ok){safe->dragSegment=target;safe->dragCorrection=correction;safe->selectedSaved=true;safe->selected=-1;safe->status.clear();safe->repaint();}
@@ -198,8 +205,8 @@ public:
         if(dragTarget!=dragSegment.note&&onEdit){
             const auto start=int64_t(std::llround(dragSegment.start*1000.));
             const auto end=int64_t(std::llround(dragSegment.end*1000.));
-            const bool ok=onEdit({start,end,dragTarget,dragCorrection.speedMs,dragCorrection.strength});
-            if(ok){dragSegment.note=dragTarget;dragCorrection={start,end,dragTarget,dragCorrection.speedMs,dragCorrection.strength};selected=-1;selectedSaved=true;}
+            const bool ok=onEdit({start,end,dragTarget,dragCorrection.speedMs,dragCorrection.strength,dragCorrection.cents,dragCorrection.formant});
+            if(ok){dragSegment.note=dragTarget;dragCorrection={start,end,dragTarget,dragCorrection.speedMs,dragCorrection.strength,dragCorrection.cents,dragCorrection.formant};selected=-1;selectedSaved=true;}
             showResult(ok,"Pitch edit saved","Edit rejected: range or 48-edit capacity");
         }
         repaint();
@@ -222,8 +229,11 @@ public:
             const auto stats=humtune::graph::noteStats(count,[this](size_t i){return sampleAt(i);},n.start,n.end);
             info=juce::MidiMessage::getMidiNoteName(target,!flatLabels,true,4)+"  |  "+juce::String(juce::roundToInt((n.end-n.start)*1000))+" ms";
             if(selectedSaved)info+="  |  Speed "+(dragCorrection.speedMs<0?juce::String("Global"):juce::String(dragCorrection.speedMs)+"ms")+"  |  "+juce::String(dragCorrection.strength)+"%";
-            if(stats.frames){const int cents=juce::roundToInt(100.*(stats.center-target));
-                info+="  |  Input "+juce::String(cents>=0?"+":"")+juce::String(cents)+"c  |  Spread "+juce::String(juce::roundToInt(stats.spreadCents))+"c";}
+            if(selectedSaved&&dragCorrection.cents!=0)info+="  |  Fine "+juce::String(dragCorrection.cents)+"c";
+            if(selectedSaved&&dragCorrection.formant!=-13)info+="  |  Formant "+juce::String(dragCorrection.formant)+"st";
+            if(stats.frames){const int cents=juce::roundToInt(100.*(stats.center-target)-(selectedSaved?dragCorrection.cents:0));
+                info+="  |  Input "+juce::String(cents>=0?"+":"")+juce::String(cents)+"c  |  Spread "+juce::String(juce::roundToInt(stats.spreadCents))+"c";
+                if(stats.trendValid)info+="  |  Drift "+juce::String(juce::roundToInt(stats.driftCents))+"c  |  Residual "+juce::String(juce::roundToInt(stats.residualCents))+"c";}
         }
         if(getWidth()<480&&status.isEmpty()&&!dragging&&!selectedSaved&&selected<0)
             info=hostClock?"Drag: pitch  |  Right-click: edit  |  Ctrl-wheel: zoom":"Play a vocal in the DAW to capture notes";
@@ -246,7 +256,7 @@ public:
         const auto x=[&](double t){return plot.getRight()-float((viewEnd-t)/windowSeconds())*plot.getWidth();};
         paintGrid(g,lanes,plot,s);
         juce::Graphics::ScopedSaveState clip(g);g.reduceClipRegion(plot.toNearestInt());
-        auto drawBlock=[&](double start,double end,int note,bool chosen,bool edited){
+        auto drawBlock=[&](double start,double end,float note,bool chosen,bool edited){
             if(end<viewEnd-windowSeconds()||start>viewEnd)return;
             if(note<lowNote||note>=lowNote+24)return;
             const float l=x(std::max(start,viewEnd-windowSeconds())),rr=x(std::min(end,viewEnd));
@@ -256,8 +266,8 @@ public:
             g.setColour(colour.withAlpha(chosen?.92f:edited?.80f:.48f));g.drawRoundedRectangle(block,2.5f*s,.8f);
         };
         for(size_t i=humtune::graph::firstIntersecting(segs,viewEnd-windowSeconds());i<segs.second;++i){const auto& n=segs.first[i];if(n.start>viewEnd)break;drawBlock(n.start,n.end,n.note,int(i)==selected,false);}
-        if(hostClock&&getEdit)for(int i=0;i<skelly::PitchEditTimeline::kCapacity;++i){const auto e=getEdit(i);if(e.valid())drawBlock(e.startMs*.001,e.endMs*.001,e.targetMidi,selectedSaved&&e.targetMidi==dragSegment.note&&std::abs(e.startMs*.001-dragSegment.start)<.0005&&std::abs(e.endMs*.001-dragSegment.end)<.0005,true);}
-        if(dragging&&dragTarget!=dragSegment.note)drawBlock(dragSegment.start,dragSegment.end,dragTarget,true,true);
+        if(hostClock&&getEdit)for(int i=0;i<skelly::PitchEditTimeline::kCapacity;++i){const auto e=getEdit(i);if(e.valid())drawBlock(e.startMs*.001,e.endMs*.001,float(e.targetMidi)+e.cents*.01f,selectedSaved&&e.targetMidi==dragSegment.note&&std::abs(e.startMs*.001-dragSegment.start)<.0005&&std::abs(e.endMs*.001-dragSegment.end)<.0005,true);}
+        if(dragging&&dragTarget!=dragSegment.note)drawBlock(dragSegment.start,dragSegment.end,float(dragTarget)+dragCorrection.cents*.01f,true,true);
         prepareTracePaths(plot,x,y);
         g.setColour(accent.withAlpha(.23f));g.strokePath(traceGoal,juce::PathStrokeType(2.5f*s));
         g.setColour(juce::Colour(0xffd9e2db));g.strokePath(traceRaw,juce::PathStrokeType(1.25f*s));

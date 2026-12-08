@@ -147,9 +147,9 @@ def recover(root: Path, target: Path):
     # and its limit untouched when no graph edit is active.
     source = updated.decode("utf-8")
     patches = [
-        ('    int      mode      = 0;', '    int      manualMidi = -1;\n    int      mode      = 0;'),
+        ('    int      mode      = 0;', '    int      manualMidi = -1;\n    int      manualCents = 0;\n    int      mode      = 0;'),
         ('            const int idx = table_.nearest(lg, prevIdx_, 0.015);\n            prevIdx_ = idx;\n            double e = table_.lgPeriod[idx] - lg;',
-         '            const int idx = table_.nearest(lg, prevIdx_, 0.015);\n            prevIdx_ = idx;\n            const int manual = params_.manualMidi;\n            const double manualPeriod = manual>=24 && manual<=107 ? sr_/(params_.refHz*std::exp2((manual-69)/12.0)) : 0.;\n            const bool useManual = manualPeriod>0. && std::abs(std::log2(manualPeriod)-lg)<=0.5;\n            const double selectedPeriod = useManual ? manualPeriod : table_.period[idx];\n            const int selectedMidi = useManual ? manual : table_.note[idx];\n            double e = (useManual ? std::log2(manualPeriod) : table_.lgPeriod[idx]) - lg;'),
+         '            const int idx = table_.nearest(lg, prevIdx_, 0.015);\n            prevIdx_ = idx;\n            const int manual = params_.manualMidi;\n            const double manualPeriod = manual>=24 && manual<=107 ? sr_/(params_.refHz*std::exp2((manual-69)/12.0+std::clamp(params_.manualCents,-50,50)/1200.0)) : 0.;\n            const bool useManual = manualPeriod>0. && std::abs(std::log2(manualPeriod)-lg)<=0.5;\n            const double selectedPeriod = useManual ? manualPeriod : table_.period[idx];\n            const int selectedMidi = useManual ? manual : table_.note[idx];\n            double e = (useManual ? std::log2(manualPeriod) : table_.lgPeriod[idx]) - lg;'),
         ('tTgtHz_ = float(sr_ / table_.period[idx]);','tTgtHz_ = float(sr_ / selectedPeriod);'),
         ('tNote_ = table_.note[idx];','tNote_ = selectedMidi;'),
     ]
