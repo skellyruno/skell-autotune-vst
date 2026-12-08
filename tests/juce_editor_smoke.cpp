@@ -1259,6 +1259,11 @@ static int runSmoke(int argc, char** argv)
     {const auto image=pitchGraph->createComponentSnapshot(pitchGraph->getLocalBounds(),true);juce::FileOutputStream stream(outputDir.getChildFile("skellytune-graph-pitch-zoom.png"));juce::PNGImageFormat png;if(!image.isValid()||!stream.openedOk()||!png.writeImageToStream(image,stream))return 242;}
     if(processor.graphEdit(skelly::PitchEditTimeline::kCapacity-1)!=curveSaved||!pitchGraph->zoomPitchTo(24,.5))return 243;
     auto controls=pitchGraph->createNoteInspector();if(!controls)return 245;
+    // Exercise real relative-mode widgets, including switching back to absolute
+    // mode (which deliberately clears staged changes).
+    controls->setRelative(true);controls->setField(2,5);
+    {const auto image=controls->createComponentSnapshot(controls->getLocalBounds(),true);juce::FileOutputStream stream(outputDir.getChildFile("skellytune-graph-relative-inspector.png"));juce::PNGImageFormat png;if(!image.isValid()||!stream.openedOk()||!png.writeImageToStream(image,stream))return 250;}
+    controls->setRelative(false);
     controls->setField(0,17);controls->setField(1,63);controls->setField(4,67);
     {const auto image=controls->createComponentSnapshot(controls->getLocalBounds(),true);juce::FileOutputStream stream(outputDir.getChildFile("skellytune-graph-note-inspector.png"));juce::PNGImageFormat png;if(!image.isValid()||!stream.openedOk()||!png.writeImageToStream(image,stream))return 246;}
     if(!controls->apply())return 247;

@@ -119,6 +119,15 @@ int main(){
         auto fixture=std::make_unique<Store>();fixture->restore(original);need(fixture->replaceGroup(original,next)&&fixture->undo()&&fixture->writerSnapshot().records[1]==original.records[1],"inspector one transaction undo");
         patch.values[4]=91;need(!patch.build(original,next),"invalid inspector value rejected");
         patch.values[4]=67;original.records[1].endMs=310;need(!patch.build(original,next),"short note rejects group vibrato atomically");
+        original.records[1].endMs=400;
+        patch={};patch.relative=true;patch.enabled[0]=patch.enabled[1]=patch.enabled[2]=patch.enabled[3]=true;
+        patch.values={7,-15,5,-2,0,0};
+        need(patch.build(original,next)&&next.records[0].speedMs==12&&next.records[1].speedMs==82&&next.records[0].strength==10&&next.records[1].strength==85&&next.records[0].cents==15&&next.records[1].cents==-5&&next.records[0].formant==-8&&next.records[1].formant==1,"relative mixed settings preserve differences");
+        const auto previous=next;patch.values[1]=5;need(!patch.build(original,next)&&next.records[0]==previous.records[0]&&next.records[1]==previous.records[1],"relative range conflict leaves result intact");
+        patch.values[1]=-15;original.records[1].speedMs=-1;need(!patch.build(original,next),"relative inherited retune rejected");
+        patch.values[0]=0;need(patch.build(original,next)&&next.records[1].speedMs==-1,"relative zero leaves inherited value unchanged");
+        patch={};patch.relative=true;patch.enabled[4]=patch.enabled[5]=true;patch.values[4]=10;patch.values[5]=20;
+        need(patch.build(original,next)&&next.records[0].contour.vibrato.rateTenths==65&&next.records[1].contour.vibrato.depth==20&&next.records[1].contour.vibrato.start==300,"relative vibrato from defaults with independent anchors");
     }
     auto denseStorage=std::make_unique<Store>();auto& denseStore=*denseStorage;
     need(denseStore.add({100,1100,57,0,100,0,-13,denseContour}),"dense store");
