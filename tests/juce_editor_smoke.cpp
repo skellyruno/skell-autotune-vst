@@ -1108,7 +1108,7 @@ static int runSmoke(int argc, char** argv)
     // Exercise production selection and processor callback, with an actual
     // native graph snapshot. This is component testing, not OS mouse input.
     pitchGraph->setHeld(false);pitchGraph->clear();
-    for(int i=0;i<100;++i){const float hz=i<30?220.f:246.94165f;
+    for(int i=0;i<100;++i){const float hz=i<30?220.f:i<60?246.94165f:261.62556f;
         pitchGraph->push(hz,hz,0.f,.95f,440.f,.2f,.03f,10000+i*30,true);}
     pitchGraph->setHeld(true);
     const humtune::GraphEditStore::Record groupA{10100,10600,57,35,50,25,-6,{10350,5700,40,75,25}},groupB{11000,11500,59,5,75};
@@ -1129,6 +1129,17 @@ static int runSmoke(int argc, char** argv)
     if(!processor.undoGraphEdit()||processor.graphEdit(skelly::PitchEditTimeline::kCapacity-2)!=groupA||processor.graphEdit(skelly::PitchEditTimeline::kCapacity-1)!=groupB)return 199;
     if(!processor.redoGraphEdit()||!processor.eraseGraphEdit(10300)||!processor.eraseGraphEdit(11200))return 200;
     std::cout<<"PASS native multi-note selection, atomic group callback and group history\n";
+    pitchGraph->setHeld(false);pitchGraph->setHeld(true);
+    if(!processor.addGraphEdit(groupA))return 201;
+    if(!pitchGraph->selectVisibleNotes()||pitchGraph->selectedGroupCount()!=3)return 206;
+    pitchGraph->setHeld(false);pitchGraph->setHeld(true);
+    pitchGraph->toggleSavedSelection(10.3,57);pitchGraph->toggleSavedSelection(12.3,60);
+    if(pitchGraph->selectedGroupCount()!=2)return 202;
+    if(!pitchGraph->pinSelection()||!processor.graphEdit(skelly::PitchEditTimeline::kCapacity-1).valid())return 203;
+    const auto pinned=processor.graphEdit(skelly::PitchEditTimeline::kCapacity-1);
+    if(pinned.targetMidi!=60||!processor.undoGraphEdit()||processor.graphEdit(skelly::PitchEditTimeline::kCapacity-1)!=groupA)return 204;
+    if(!processor.redoGraphEdit()||!processor.eraseGraphEdit(12300)||!processor.eraseGraphEdit(10300))return 205;
+    std::cout<<"PASS native mixed captured and saved group pin/undo/redo\n";
 
     pitchGraph->setHeld(false);pitchGraph->clear();
     // Refill with genuine processed note transitions, using deterministic

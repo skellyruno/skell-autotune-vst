@@ -72,9 +72,22 @@ int main(){
     auto invalid=updated;invalid.records[1].targetMidi=108;
     need(!groups.replaceGroup(original,invalid)&&groups.writerSnapshot().editAt(150)==first,"invalid last member rolls back first");
     need(groups.redo()&&groups.writerSnapshot().editAt(350).targetMidi==61,"one redo restores group");
+    Store mixed;need(mixed.add(first),"mixed fixture");
+    Store::Snapshot expectedNew,replaceNew;expectedNew.count=replaceNew.count=2;
+    expectedNew.records[0]=first;expectedNew.records[1]={300,400,-1};
+    replaceNew.records[0]=first;replaceNew.records[0].strength=25;replaceNew.records[1]=second;
+    need(mixed.replaceGroup(expectedNew,replaceNew),"atomic mixed saved and detected group");
+    need(mixed.writerSnapshot().editAt(150).strength==25&&mixed.writerSnapshot().editAt(350)==second,"mixed commit fields");
+    need(mixed.undo()&&mixed.writerSnapshot().count==1&&mixed.writerSnapshot().editAt(150)==first,"mixed undo removes newly pinned notes");
+    need(mixed.redo()&&mixed.writerSnapshot().count==2,"mixed redo");
+    need(!mixed.replaceGroup(expectedNew,replaceNew),"stale detected selection rejected");
+    need(mixed.undo()&&mixed.add({350,450,64}),"concurrent overlapping edit fixture");
+    need(!mixed.replaceGroup(expectedNew,replaceNew)&&mixed.writerSnapshot().editAt(150)==first&&mixed.writerSnapshot().editAt(375).targetMidi==64,"mixed overlap rollback");
     Store full;for(int i=0;i<Store::capacity;++i)need(full.add({i*100,i*100+50,60}),"fill graph");
     need(!full.add({10000,10050,61})&&full.writerSnapshot().count==Store::capacity,"no eviction");
     need(full.add({0,50,62})&&full.writerSnapshot().count==Store::capacity,"replace at capacity");
+    Store::Snapshot fullExpected,fullNext;fullExpected.count=fullNext.count=2;fullExpected.records[0]=full.writerSnapshot().editAt(25);fullExpected.records[1]={10000,10050,-1};fullNext.records[0]=fullExpected.records[0];fullNext.records[0].strength=25;fullNext.records[1]={10000,10050,60};
+    need(!full.replaceGroup(fullExpected,fullNext)&&full.writerSnapshot().editAt(25).strength==100,"mixed capacity failure rolls back existing change");
     // Legacy overlapping states retain newest-wins precedence and load without undo history.
     Store::Snapshot old;old.count=2;old.records[0]={100,500,57};old.records[1]={200,400,59};store.restore(old);
     need(!store.undo()&&store.read(audio,rev)&&audio.targetAt(300)==59,"legacy restore");

@@ -129,8 +129,43 @@ public:
     void toggleSavedSelection(double at,int pitch){
         if(!held||!hostClock||!getEdit||!std::isfinite(at)||at<0.||at>2147483.647)return;
         const int slot=humtune::graph::savedHit(Store::capacity,getEdit,int64_t(std::floor(at*1000.)),pitch);
-        if(slot>=0)toggleGroup(getEdit(slot));else showResult(false,"","Pin or edit a note before group selection");
+        if(slot>=0)toggleGroup(getEdit(slot),false);
+        else {
+            const auto& segs=makeSegments();const int index=humtune::graph::noteHit(segs,at,pitch);
+            if(index>=0){const auto& n=segs.first[size_t(index)];const auto r=recordFor(n);
+                if(rawAvailable(r))toggleGroup(r,true);
+                else showResult(false,"","Detected note overlaps a saved edit or is out of range");}
+        }
         repaint();
+    }
+    // Production group commit also exercised by native component QA.
+    bool applySelection(const Store::Snapshot& next){
+        auto expected=group;
+        for(int i=0;i<expected.count;++i)if(groupRaw[size_t(i)])expected.records[size_t(i)].targetMidi=-1;
+        if(!held||!hostClock||!onGroup||!onGroup(expected,next))return false;
+        group=next;groupRaw.fill(false);++groupRevision;status.clear();return true;
+    }
+    bool pinSelection(){return applySelection(group);}
+    // Select only the visible pitch/time range. Saved edits take precedence;
+    // never silently truncate a dense selection or include a hidden overlap.
+    bool selectVisibleNotes(){
+        if(!held||!hostClock||!getEdit)return false;
+        Store::Snapshot next;std::array<bool,Store::capacity> rawFlags{};
+        const auto visible=[this](Record r){return r.endMs*.001>viewEnd-windowSeconds()&&r.startMs*.001<viewEnd&&r.targetMidi+r.cents*.01f>=lowNote&&r.targetMidi+r.cents*.01f<lowNote+24;};
+        const auto append=[&](Record r,bool raw){
+            if(!visible(r))return true;
+            for(int i=0;i<next.count;++i){const auto old=next.records[size_t(i)];if(old.startMs<r.endMs&&old.endMs>r.startMs)return false;}
+            if(next.count>=Store::capacity)return false;
+            rawFlags[size_t(next.count)]=raw;next.records[size_t(next.count++)]=r;return true;
+        };
+        for(int i=0;i<Store::capacity;++i){const auto r=getEdit(i);if(Store::acceptable(r)&&!append(r,false)){showResult(false,"","Selection exceeds 48 notes or contains overlaps");return false;}}
+        const auto& segs=makeSegments();
+        for(size_t i=humtune::graph::firstIntersecting(segs,viewEnd-windowSeconds());i<segs.second;++i){
+            const auto& n=segs.first[i];if(n.start>=viewEnd)break;
+            const auto r=recordFor(n);if(visible(r)&&rawAvailable(r)&&!append(r,true)){showResult(false,"","Selection exceeds 48 notes or contains overlaps");return false;}
+        }
+        if(next.count==0){showResult(false,"","No editable notes visible");return false;}
+        group=next;groupRaw=rawFlags;++groupRevision;selected=-1;selectedSaved=false;dragging=false;status.clear();repaint();return true;
     }
     void mouseDown(const juce::MouseEvent& e)override{
         const auto plot=plotBounds();if(!plot.contains(e.position))return;
@@ -175,6 +210,7 @@ public:
                 menu.addSeparator();
             }
             if(saved>=0||raw>=0)menu.addItem(6,"Focus note");
+            menu.addItem(8,"Select visible notes",hostClock&&count>0);
             menu.addItem(5,"Fit recent capture",count>0);
             menu.addItem(4,"Clear captured pitch history",bool(onClearCapture));
             auto safe=juce::Component::SafePointer<PitchGraphView>(this);
@@ -186,6 +222,7 @@ public:
                 if(action==4&&safe->onClearCapture){safe->onClearCapture();safe->clear();safe->showResult(true,"Capture cleared; saved edits retained","");}
                 if(action==5&&safe->count)safe->focusInterval(safe->sampleAt(0).time,safe->sampleAt(safe->count-1).time,-1);
                 if(action==6)safe->focusInterval(target.start,target.end,target.note);
+                if(action==8)safe->selectVisibleNotes();
                 if(action==7||(action>=100&&action<=201)||(action>=300&&action<=400)||(action>=500&&action<=600)||action==700||(action>=718&&action<=742)||(action>=800&&action<=900)||(action>=1000&&action<=1100)){
                     if(action==100)correction.speedMs=-1;
                     else if(action>=101&&action<=201)correction.speedMs=action-101;
@@ -263,8 +300,8 @@ public:
                 if(stats.trendValid)info+="  |  Drift "+juce::String(juce::roundToInt(stats.driftCents))+"c  |  Residual "+juce::String(juce::roundToInt(stats.residualCents))+"c";}
         }
         if(getWidth()<480&&status.isEmpty()&&!dragging&&!selectedSaved&&selected<0)
-            info=hostClock?"Drag: pitch  |  Shift-click saved notes  |  Right-click: edit":"Play a vocal in the DAW to capture notes";
-        if(group.count>0)info=juce::String(group.count)+" saved notes selected  |  Shift-click: toggle  |  Right-click: edit group";
+            info=hostClock?"Drag: pitch  |  Shift-click notes  |  Right-click: edit":"Play a vocal in the DAW to capture notes";
+        if(group.count>0)info=juce::String(group.count)+" notes selected  |  Shift-click: toggle  |  Right-click: edit group";
         if(status.isNotEmpty())info=status;
         g.setFont(juce::Font(juce::FontOptions(juce::jmax(10.5f,11.5f*s))));g.setColour(labelColour());g.drawFittedText(info,footer.toNearestInt(),juce::Justification::centredLeft,2,.83f);
         auto timeAxis=b.removeFromTop(18*s);auto lanes=b.removeFromLeft(39*s);const auto plot=b.reduced(1);
@@ -293,7 +330,7 @@ public:
             g.setColour(colour.withAlpha(chosen?.48f:edited?.32f:.20f));g.fillRoundedRectangle(block,2.5f*s);
             g.setColour(colour.withAlpha(chosen?.92f:edited?.80f:.48f));g.drawRoundedRectangle(block,2.5f*s,.8f);
         };
-        for(size_t i=humtune::graph::firstIntersecting(segs,viewEnd-windowSeconds());i<segs.second;++i){const auto& n=segs.first[i];if(n.start>viewEnd)break;drawBlock(n.start,n.end,n.note,int(i)==selected,false);}
+        for(size_t i=humtune::graph::firstIntersecting(segs,viewEnd-windowSeconds());i<segs.second;++i){const auto& n=segs.first[i];if(n.start>viewEnd)break;drawBlock(n.start,n.end,n.note,int(i)==selected||groupContains(recordFor(n),true),false);}
         if(hostClock&&getEdit)for(int i=0;i<skelly::PitchEditTimeline::kCapacity;++i){const auto e=getEdit(i);if(e.valid())drawBlock(e.startMs*.001,e.endMs*.001,float(e.targetMidi)+e.cents*.01f,(selectedSaved&&e.targetMidi==dragSegment.note&&std::abs(e.startMs*.001-dragSegment.start)<.0005&&std::abs(e.endMs*.001-dragSegment.end)<.0005)||groupContains(e),true);}
         if(dragging&&dragTarget!=dragSegment.note)drawBlock(dragSegment.start,dragSegment.end,float(dragTarget)+dragCorrection.cents*.01f,true,true);
         prepareTracePaths(plot,x,y);
@@ -305,14 +342,22 @@ public:
     }
 private:
     Store::Snapshot group;
+    std::array<bool,Store::capacity> groupRaw{};
     uint64_t groupRevision=0;
-    void clearGroup() noexcept{group={};++groupRevision;}
-    bool groupContains(Record r) const noexcept {for(int i=0;i<group.count;++i)if(group.records[size_t(i)]==r)return true;return false;}
-    void toggleGroup(Record r){
+    void clearGroup() noexcept{group={};groupRaw.fill(false);++groupRevision;}
+    static Record recordFor(const humtune::graph::Segment& n) noexcept{return {int64_t(std::llround(n.start*1000.)),int64_t(std::llround(n.end*1000.)),n.note};}
+    bool rawAvailable(Record r) const noexcept {
+        if(!Store::acceptable(r)||!getEdit)return false;
+        for(int i=0;i<Store::capacity;++i){const auto e=getEdit(i);if(e.valid()&&e.startMs<r.endMs&&e.endMs>r.startMs)return false;}
+        return true;
+    }
+    bool groupContains(Record r,bool raw=false) const noexcept {for(int i=0;i<group.count;++i)if(groupRaw[size_t(i)]==raw&&group.records[size_t(i)]==r)return true;return false;}
+    void toggleGroup(Record r,bool raw){
         if(!Store::acceptable(r))return;
-        for(int i=0;i<group.count;++i)if(group.records[size_t(i)]==r){for(int j=i;j+1<group.count;++j)group.records[size_t(j)]=group.records[size_t(j+1)];--group.count;++groupRevision;status.clear();return;}
+        for(int i=0;i<group.count;++i)if(groupRaw[size_t(i)]==raw&&group.records[size_t(i)]==r){for(int j=i;j+1<group.count;++j){group.records[size_t(j)]=group.records[size_t(j+1)];groupRaw[size_t(j)]=groupRaw[size_t(j+1)];}--group.count;++groupRevision;status.clear();return;}
         for(int i=0;i<group.count;++i){const auto old=group.records[size_t(i)];if(old.startMs<r.endMs&&old.endMs>r.startMs){showResult(false,"","Overlapping notes cannot be grouped");return;}}
-        if(group.count<Store::capacity){group.records[size_t(group.count++)]=r;++groupRevision;status.clear();}
+        if(group.count<Store::capacity){groupRaw[size_t(group.count)]=raw;group.records[size_t(group.count++)]=r;++groupRevision;status.clear();}
+        else showResult(false,"","48-note selection limit");
     }
     void showGroupMenu(const juce::MouseEvent& e){
         juce::PopupMenu menu,pitch,speed,strength,fine,formant;
@@ -322,14 +367,17 @@ private:
         for(int c:{-50,-25,-10,0,10,25,50})fine.addItem(550+c,juce::String(c)+" cents");
         formant.addItem(700,"Global formant");for(int st=-12;st<=12;st+=3)formant.addItem(730+st,juce::String(st)+" st");
         const bool enabled=hostClock&&bool(onGroup);
+        menu.addItem(2,"Pin selection",enabled&&std::any_of(groupRaw.begin(),groupRaw.begin()+group.count,[](bool raw){return raw;}));
         menu.addSubMenu("Transpose selection",pitch,enabled);menu.addSubMenu("Retune selection",speed,enabled);
-        menu.addSubMenu("Strength selection",strength,enabled);menu.addSubMenu("Fine pitch selection",fine,enabled);menu.addSubMenu("Formant selection",formant,enabled);menu.addSeparator();menu.addItem(1,"Clear selection");
+        menu.addSubMenu("Strength selection",strength,enabled);menu.addSubMenu("Fine pitch selection",fine,enabled);menu.addSubMenu("Formant selection",formant,enabled);menu.addSeparator();menu.addItem(3,"Select visible notes",enabled);menu.addItem(1,"Clear selection");
         auto safe=juce::Component::SafePointer<PitchGraphView>(this);const auto revision=groupRevision;
         menu.showMenuAsync(juce::PopupMenu::Options().withTargetComponent(this).withTargetScreenArea({e.getScreenX(),e.getScreenY(),1,1}),[safe,revision](int action){
             if(!safe||!action||safe->groupRevision!=revision||!safe->held)return;
             if(action==1){safe->clearGroup();safe->status.clear();safe->repaint();return;}
+            if(action==3){safe->selectVisibleNotes();return;}
             auto next=safe->group;
             for(int i=0;i<next.count;++i){auto& r=next.records[size_t(i)];
+                if(action==2)continue;
                 if(action>=15&&action<=25)r.targetMidi+=action-20;
                 else if(action==100)r.speedMs=-1;
                 else if(action>=101&&action<=201)r.speedMs=action-101;
@@ -339,7 +387,7 @@ private:
                 else if(action>=718&&action<=742)r.formant=action-730;
                 else return;
             }
-            if(safe->hostClock&&safe->onGroup&&safe->onGroup(safe->group,next)){safe->group=next;++safe->groupRevision;safe->status.clear();safe->repaint();}
+            if(safe->applySelection(next))safe->repaint();
             else safe->showResult(false,"","Group unchanged, stale or out of range");
         });
     }
