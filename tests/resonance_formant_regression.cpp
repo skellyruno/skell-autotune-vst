@@ -61,6 +61,26 @@ int main(){for(int rate:{44100,48000,96000,192000}){
     // Preserve the established formant-strength gates above while requiring
     // substantially more positive-shift energy than the former FIR design.
     need(up.rms>=neutral.rms*.45,"extreme positive formant energy loss");
+    // Mid-range upward settings should retain useful energy rather than
+    // losing most of the vowel before reaching the established +12 endpoint.
+    const auto moderate=measure<humtune::ResonanceFormantShift>(rate,6.f);
+    need(moderate.rms>=neutral.rms*.38&&moderate.centroid>neutral.centroid*1.08&&moderate.fundamental<.35,
+         "moderate positive formant energy and spectral movement");
+    // A filter fitted to one vowel can amplify an unrelated hot partial at
+    // any nonzero shift, not only the large positive settings. Reproduce
+    // the previous overshoot in every unprotected region without clipping.
+    for(const auto& test:std::array<std::array<int,2>,6>{{{-12,400},{-9,400},{-6,600},{-3,1500},{3,3000},{6,3000}}}){
+        humtune::ResonanceFormantShift hot;hot.prepare(rate);hot.setSemitones(float(test[0]));
+        for(int i=0;i<rate/3;++i){const double t=double(i)/rate;
+            const float x=i<rate/5?vocal(t,110.):.92f*float(std::sin(tau*test[1]*t));
+            const auto y=hot.process(x,-.5f*x);
+            need(std::isfinite(y[0])&&std::abs(y[0])<=.970002f&&std::abs(y[0]+2*y[1])<2.e-5f,
+                 "all-shift onset peak safety and stereo linkage");
+        }
+        hot.setSemitones(0.f);
+        for(int i=0;i<rate/20;++i){const float x=.92f*float(std::sin(tau*test[1]*i/rate));const auto y=hot.process(x,-.5f*x);
+            if(i>=int(rate*.026))need(y[0]==x&&y[1]==-.5f*x,"all-shift exact neutral recovery");}
+    }
     // Reproduce an overshoot when the previously trained spectral envelope
     // encounters a hot, different vowel/harmonic onset. No lookahead; linked
     // stereo attenuation must keep sample peaks bounded and neutral exact.

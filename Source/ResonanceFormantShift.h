@@ -90,11 +90,10 @@ public:
             const auto to=!transition?from:identity[1-active]?std::array<float,2>{input[0],input[1]}:dotStereo(coeff[1-active].data(),l,r,taps);
             for(int c=0;c<2;++c){const float y=from[c]+(to[c]-from[c])*mix;output[c]=std::isfinite(y)?y:input[c];}
         }
-        // Only the extreme positive filter needs the measured peak guard.
-        // Stereo-linked zero-lookahead attenuation protects sample headroom;
-        // release is smooth and the neutral path remains exactly transparent.
-        const bool protect=(!identity[active]&&coefficientShift[active]>6.f)
-            ||(transition&&!identity[1-active]&&coefficientShift[1-active]>6.f);
+        // Any nonidentity filter can overshoot on a new vowel or transient.
+        // Keep the measured stereo-linked guard active during either bank.
+        // Identity is untouched and the existing release law remains causal.
+        const bool protect=!identity[active]||(transition&&!identity[1-active]);
         if(protect||peakGain<1.f){
             const float peak=std::max(std::abs(output[0]),std::abs(output[1]));
             const float desired=protect&&peak>.97f?.97f/peak:1.f;
@@ -134,7 +133,7 @@ private:
     void reset() noexcept {
         for(auto& w:window)w.fill(0.);
         for(auto& h:history)h.fill(0.f);
-        antiAlias.fill({});prev.fill(0.);equalRun=taps;peakGain=1.f;coefficientShift.fill(0.f);
+        antiAlias.fill({});prev.fill(0.);equalRun=taps;peakGain=1.f;
         write=filled=tick=decTick=position=active=fadePosition=0;transition=false;running=false;identity={true,true};job=Job::idle;cachedTarget=99.f;
     }
     void startIdentity() noexcept {if(!transition&&!identity[active]){identity[1-active]=true;fadePosition=0;transition=true;}}
@@ -147,7 +146,10 @@ private:
         for(int i=0;i<size;++i){const int p=(write+i)%size;meanL+=window[0][p];meanR+=window[1][p];}
         meanL/=size;meanR/=size;
         for(int i=0;i<size;++i){const int p=(write+i)%size;analysisX[i]=(window[0][p]-meanL)*taper[i];analysisY[i]=(window[1][p]-meanR)*taper[i];}
-        designTarget=target;cursor=0;job=Job::autocorrelation;
+        designTarget=target;
+        // Shape only intermediate upward shifts, preserving both endpoints.
+        designDepth=1.45-.35*std::sin(3.141592653589793*std::clamp(double(designTarget)/12.,0.,1.));
+        cursor=0;job=Job::autocorrelation;
     }
     void beginFFT(bool inverse,Job next) noexcept {
         fftInverse=inverse;fftNext=next;fftLength=0;cursor=0;job=Job::fft;
@@ -192,7 +194,7 @@ private:
             for(int k=cursor;k<end;++k){const auto& bin=bins[k];
                 if(designTarget!=cachedTarget)shiftedZ[k]=std::polar(1.,-tau*std::clamp(bin.hz/designRatio,100.,analysisRate*.46)/analysisRate);
                 const double original=logEnvelope(bin.z),wanted=logEnvelope(shiftedZ[k]);
-                const double logGain=bin.edge*std::clamp(1.45*(wanted-original),-3.20,2.05);
+                const double logGain=bin.edge*std::clamp(designDepth*(wanted-original),-3.20,2.05);
                 spectrum[k]=logGain;
                 if(bin.powerDenom>0.){const double p=std::exp(2.*original)/bin.powerDenom;powerIn+=p;powerOut+=p*std::exp(2.*logGain);}
             }
@@ -203,16 +205,17 @@ private:
         case Job::compensation: {
             const int end=std::min(cursor+128,fftSize/2+1);
             const double amount=std::clamp((double(designTarget)-6.)/6.,0.,1.);
+            const double preserve=std::clamp(double(designTarget)/12.,0.,1.);
             for(int k=cursor;k<end;++k){
                 if(k>=activeBins)spectrum[k]=0.;
                 double gain=std::clamp(spectrum[k].real()+compensation*bins[k].edge,-3.20,1.9);
-                // At large upward shifts avoid erasing the pitch-bearing lower
-                // partials. Smoothly engage above +6; preserve other settings.
+                // Progressively protect the pitch-bearing lower partials at
+                // upward shifts. Keep the established extra lift above +6.
                 const double protectedFloor=-.20+(-2.2-(-.20))*std::clamp((bins[k].hz-300.)/300.,0.,1.);
-                gain+=amount*(std::max(gain,protectedFloor)-gain+.35*bins[k].edge);
+                gain+=preserve*(std::max(gain,protectedFloor)-gain)+amount*.35*bins[k].edge;
                 // Modestly reduce the strongest upward spectral peaks so the
                 // FIR norm bound attenuates the remaining vocal less.
-                spectrum[k]=std::min(gain,1.9-amount*(1.9-1.83));
+                spectrum[k]=std::min(gain,1.9-preserve*(1.9-1.83));
                 if(k>0&&k<fftSize/2)spectrum[fftSize-k]=spectrum[k];
             }
             cursor=end;if(cursor==fftSize/2+1)beginFFT(true,Job::cepstrum);return;
@@ -233,13 +236,13 @@ private:
             job=Job::idle;
             if(!std::isfinite(norm)||norm<1.e-6){startIdentity();return;}
             if(norm>6.)for(int k=0;k<taps;++k)h[k]*=float(6./norm);
-            identity[1-active]=false;coefficientShift[1-active]=designTarget;fadePosition=0;transition=true;return;
+            identity[1-active]=false;fadePosition=0;transition=true;return;
         }
         }
     }
     Job job=Job::idle,fftNext=Job::idle;
     bool fftInverse=false;int fftLength=0,cursor=0;
-    float designTarget=0.f;double designRatio=1.,powerIn=0.,powerOut=0.,compensation=0.;
+    float designTarget=0.f;double designDepth=1.45,designRatio=1.,powerIn=0.,powerOut=0.,compensation=0.;
     std::array<double,640> analysisX{},analysisY{};
     std::array<double,order+1> correlation{},lpc{};
     struct Bin{double hz=0.,edge=0.;C z{};double powerDenom=0.;};
@@ -248,7 +251,7 @@ private:
     int activeBins=0;float cachedTarget=99.f;
     std::array<std::array<double,640>,2> window{};std::array<double,640> taper{};std::array<std::array<float,maxTaps*2>,2> history{};
     std::array<std::array<float,maxTaps>,2> coeff{};std::array<bool,2> identity{true,true};
-    std::array<float,2> coefficientShift{};float peakGain=1.f,peakRelease=0.f;
+    float peakGain=1.f,peakRelease=0.f;
     std::array<C,maxFFT> spectrum{};std::array<C,maxFFT/2> twiddle{};
     std::array<std::array<State,2>,2> antiAlias{};std::array<double,2> prev{};
     double rate=48000.,analysisRate=12000.,lpB=0,lpA1=0,lpA2=0;
