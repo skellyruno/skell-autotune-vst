@@ -28,11 +28,25 @@ public:
         interval=std::max(1,int(std::lround(.025*analysisRate)));
         fadeFrames=std::max(1,int(std::lround(.012*rate)));
         peakRelease=float(1.-std::exp(-1./(.025*rate)));
+        // A short, causal high-band energy detector distinguishes typical
+        // sibilant bursts from voiced vowels. No delay or audio buffering.
+        const double cw=tau*std::min(3500.,rate*.30)/rate,ca=std::sin(cw)*.7071067811865476;
+        consonantB=float((1.+std::cos(cw))*.5/(1.+ca));
+        consonantA1=float(-2.*std::cos(cw)/(1.+ca));consonantA2=float((1.-ca)/(1.+ca));
+        consonantEnergyAlpha=float(1.-std::exp(-1./(.0015*rate)));
+        consonantAttack=float(1.-std::exp(-1./(.001*rate)));
+        consonantRelease=float(1.-std::exp(-1./(.008*rate)));
         taps=std::clamp(int(std::lround(.0028*rate)),32,maxTaps);
         fftSize=256;while(fftSize<2*taps)fftSize*=2;
         for(int i=0;i<size;++i)taper[i]=.54-.46*std::cos(tau*i/double(size-1));
         // All twiddle tables prepared outside the callback.
         for(int i=0;i<fftSize/2;++i)twiddle[i]=std::polar(1.,-tau*i/fftSize);
+        analysisFFT=512;while(analysisFFT<size)analysisFFT*=2;
+        for(int i=0;i<analysisFFT/2;++i)analysisTwiddle[i]=std::polar(1.,-tau*i/analysisFFT);
+        for(int k=0;k<=analysisFFT/2;++k){
+            const double hz=double(k)*analysisRate/analysisFFT;
+            analysisDenom[k]=std::max(.01,std::norm(1.-.92*std::polar(1.,-tau*hz/analysisRate)));
+        }
         const double upper=std::min(rate*.47,10000.);
         for(int k=0;k<=fftSize/2;++k){
             const double hz=double(k)*rate/fftSize;
@@ -61,11 +75,16 @@ public:
         if(++decTick>=decimation){decTick=0;
             for(int c=0;c<2;++c){window[c][write]=low[c]-.92*prev[c];prev[c]=low[c];}
             write=(write+1)%size;filled=std::min(size,filled+1);
-            if(std::abs(target)<1.e-5f&&job!=Job::idle){job=Job::idle;cachedTarget=99.f;}
+            // Do not publish a design from the opposite side of an automated
+            // zero crossing. The existing bank remains until a valid replacement.
+            if(job!=Job::idle&&(std::abs(target)<1.e-5f||target*designTarget<0.f)){job=Job::idle;cachedTarget=99.f;}
             if(++tick>=interval){tick=0;if(filled==size&&!transition&&job==Job::idle&&std::abs(target)>1.e-5f)beginAnalysis();}
             if(job!=Job::idle){
-                if(rate<=48000.)while(job!=Job::idle)stepAnalysis();
-                else stepAnalysis();
+                // At ordinary sample rates, spread the FFT and envelope work
+                // over at most two small units per analysis tick. High rates
+                // retain one unit per tick. Audio runs from the last valid FIR.
+                const int steps=rate<=48000.?2:1;
+                for(int i=0;i<steps&&job!=Job::idle;++i)stepAnalysis();
             }
         }
         if(std::abs(target)<1.e-5f&&!transition&&!identity[active])startIdentity();
@@ -90,6 +109,23 @@ public:
             const auto to=!transition?from:identity[1-active]?std::array<float,2>{input[0],input[1]}:dotStereo(coeff[1-active].data(),l,r,taps);
             for(int c=0;c<2;++c){const float y=from[c]+(to[c]-from[c])*mix;output[c]=std::isfinite(y)?y:input[c];}
         }
+        // Preserve the already tuned excitation during high-band-dominant
+        // consonants. Shared detector and crossfade retain stereo balance.
+        float high=0.f,energy=0.f;
+        for(int c=0;c<2;++c){auto& state=consonantState[c];const float x=input[c];
+            const float h=consonantB*x+state[0];
+            state[0]=-2.f*consonantB*x-consonantA1*h+state[1];
+            state[1]=consonantB*x-consonantA2*h;
+            high+=h*h;energy+=x*x;
+        }
+        consonantHigh+=consonantEnergyAlpha*(high-consonantHigh);
+        consonantFull+=consonantEnergyAlpha*(energy-consonantFull);
+        float want=0.f;
+        if(consonantFull>1.e-8f&&consonantHigh>.24f*consonantFull)
+            want=consonantHigh>=.54f*consonantFull?1.f:(consonantHigh/consonantFull-.24f)/.30f;
+        consonantMix+=(want-consonantMix)*(want>consonantMix?consonantAttack:consonantRelease);
+        if(consonantMix<1.e-6f)consonantMix=0.f;
+        for(int c=0;c<2;++c)output[c]+=(input[c]-output[c])*consonantMix;
         // Any nonidentity filter can overshoot on a new vowel or transient.
         // Keep the measured stereo-linked guard active during either bank.
         // Identity is untouched and the existing release law remains causal.
@@ -134,13 +170,14 @@ private:
         for(auto& w:window)w.fill(0.);
         for(auto& h:history)h.fill(0.f);
         antiAlias.fill({});prev.fill(0.);equalRun=taps;peakGain=1.f;
+        consonantState={};consonantHigh=consonantFull=consonantMix=0.f;
         write=filled=tick=decTick=position=active=fadePosition=0;transition=false;running=false;identity={true,true};job=Job::idle;cachedTarget=99.f;
     }
     void startIdentity() noexcept {if(!transition&&!identity[active]){identity[1-active]=true;fadePosition=0;transition=true;}}
     // High-rate coefficient design is scheduled in small units on the existing
     // decimated clock. No new audio FIFO, worker, allocation or lock. The
     // existing active FIR stays valid until a complete replacement is ready.
-    enum class Job {idle,autocorrelation,solve,bins,compensation,fft,cepstrum,exponent,finish};
+    enum class Job {idle,autocorrelation,solve,measurePower,bins,compensation,fft,cepstrum,exponent,finish};
     void beginAnalysis() noexcept {
         double meanL=0.,meanR=0.;
         for(int i=0;i<size;++i){const int p=(write+i)%size;meanL+=window[0][p];meanR+=window[1][p];}
@@ -155,16 +192,19 @@ private:
         fftInverse=inverse;fftNext=next;fftLength=0;cursor=0;job=Job::fft;
     }
     void stepFFT() noexcept {
+        const bool measuring=fftNext==Job::measurePower;
+        const int length=measuring?analysisFFT:fftSize;
+        const auto& table=measuring?analysisTwiddle:twiddle;
         if(fftLength==0){
-            for(int i=1,j=0;i<fftSize;++i){int bit=fftSize>>1;for(;j&bit;bit>>=1)j^=bit;j^=bit;if(i<j)std::swap(spectrum[i],spectrum[j]);}
+            for(int i=1,j=0;i<length;++i){int bit=length>>1;for(;j&bit;bit>>=1)j^=bit;j^=bit;if(i<j)std::swap(spectrum[i],spectrum[j]);}
             fftLength=2;return;
         }
-        if(fftLength<=fftSize){
-            const int len=fftLength,step=fftSize/len;
-            for(int i=0;i<fftSize;i+=len)for(int j=0;j<len/2;++j){const C w=fftInverse?std::conj(twiddle[j*step]):twiddle[j*step];const C u=spectrum[i+j],v=spectrum[i+j+len/2]*w;spectrum[i+j]=u+v;spectrum[i+j+len/2]=u-v;}
+        if(fftLength<=length){
+            const int len=fftLength,step=length/len;
+            for(int i=0;i<length;i+=len)for(int j=0;j<len/2;++j){const C w=fftInverse?std::conj(table[j*step]):table[j*step];const C u=spectrum[i+j],v=spectrum[i+j+len/2]*w;spectrum[i+j]=u+v;spectrum[i+j+len/2]=u-v;}
             fftLength*=2;return;
         }
-        if(fftInverse)for(int i=0;i<fftSize;++i)spectrum[i]/=double(fftSize);
+        if(fftInverse)for(int i=0;i<length;++i)spectrum[i]/=double(length);
         cursor=0;job=fftNext;
     }
     double logEnvelope(C z) const noexcept {
@@ -187,7 +227,25 @@ private:
                 lpc[k]=reflection;error*=1.-reflection*reflection;
             }
             for(int k=1;k<=order;++k)lpc[k]*=radial[k];
-            designRatio=std::exp2(double(designTarget)/12.);powerIn=powerOut=0.;cursor=0;job=Job::bins;return;
+            designRatio=std::exp2(double(designTarget)/12.);powerIn=powerOut=0.;cursor=0;
+            if(designTarget<0.f){
+                // Pack the two real windows in a single complex FFT. Their
+                // summed power follows from mirrored bin magnitudes.
+                for(int i=0;i<analysisFFT;++i)spectrum[i]=i<size?C(analysisX[i],analysisY[i]):C{};
+                measuredPower.fill(0.);beginFFT(false,Job::measurePower);
+            }else job=Job::bins;
+            return;
+        }
+        case Job::measurePower: {
+            const int end=std::min(cursor+64,analysisFFT/2+1);
+            for(int k=cursor;k<end;++k){
+                const double p=(std::norm(spectrum[k])+std::norm(spectrum[(analysisFFT-k)%analysisFFT]))/analysisDenom[k];
+                const double bin=double(k)*analysisRate/analysisFFT*fftSize/rate;
+                const int lo=int(bin);const double f=bin-lo;
+                if(lo<activeBins)measuredPower[lo]+=p*(1.-f);
+                if(lo+1<activeBins)measuredPower[lo+1]+=p*f;
+            }
+            cursor=end;if(cursor==analysisFFT/2+1){cursor=0;job=Job::bins;}return;
         }
         case Job::bins: {
             const int end=std::min(cursor+16,activeBins);
@@ -196,10 +254,10 @@ private:
                 const double original=logEnvelope(bin.z),wanted=logEnvelope(shiftedZ[k]);
                 const double logGain=bin.edge*std::clamp(designDepth*(wanted-original),-3.20,2.05);
                 spectrum[k]=logGain;
-                if(bin.powerDenom>0.){const double p=std::exp(2.*original)/bin.powerDenom;powerIn+=p;powerOut+=p*std::exp(2.*logGain);}
+                if(bin.powerDenom>0.){const double p=designTarget<0.f?measuredPower[k]:std::exp(2.*original)/bin.powerDenom;powerIn+=p;powerOut+=p*std::exp(2.*logGain);}
             }
             cursor=end;
-            if(cursor==activeBins){cachedTarget=designTarget;compensation=std::clamp(.5*std::log(std::max(1.e-12,powerIn)/std::max(1.e-12,powerOut)),-.69,.69);cursor=0;job=Job::compensation;}
+            if(cursor==activeBins){cachedTarget=designTarget;compensation=std::clamp(.5*std::log(std::max(1.e-12,powerIn)/std::max(1.e-12,powerOut)),-.69,designTarget<0.f?1.15:.69);cursor=0;job=Job::compensation;}
             return;
         }
         case Job::compensation: {
@@ -248,10 +306,16 @@ private:
     struct Bin{double hz=0.,edge=0.;C z{};double powerDenom=0.;};
     std::array<Bin,maxFFT/2+1> bins{};std::array<C,maxFFT/2+1> shiftedZ{};
     std::array<double,maxTaps> tailWindow{};std::array<double,order+1> radial{};
-    int activeBins=0;float cachedTarget=99.f;
+    int activeBins=0,analysisFFT=512;float cachedTarget=99.f;
+    std::array<C,maxFFT/2> analysisTwiddle{};
+    std::array<double,maxFFT/2+1> analysisDenom{},measuredPower{};
     std::array<std::array<double,640>,2> window{};std::array<double,640> taper{};std::array<std::array<float,maxTaps*2>,2> history{};
     std::array<std::array<float,maxTaps>,2> coeff{};std::array<bool,2> identity{true,true};
     float peakGain=1.f,peakRelease=0.f;
+    std::array<std::array<float,2>,2> consonantState{};
+    float consonantB=0.f,consonantA1=0.f,consonantA2=0.f;
+    float consonantEnergyAlpha=0.f,consonantAttack=0.f,consonantRelease=0.f;
+    float consonantHigh=0.f,consonantFull=0.f,consonantMix=0.f;
     std::array<C,maxFFT> spectrum{};std::array<C,maxFFT/2> twiddle{};
     std::array<std::array<State,2>,2> antiAlias{};std::array<double,2> prev{};
     double rate=48000.,analysisRate=12000.,lpB=0,lpA1=0,lpA2=0;

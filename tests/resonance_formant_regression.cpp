@@ -97,6 +97,40 @@ int main(){for(int rate:{44100,48000,96000,192000}){
         for(int i=0;i<rate/20;++i){const float x=.92f*float(std::sin(tau*1000.*i/rate));const auto y=hot.process(x,-.5f*x);
             if(i>=int(rate*.026))need(y[0]==x&&y[1]==-.5f*x,"peak safety must return to exact neutral");}
     }
+    // Train on a voiced vowel, then inject high-band-dominant consonants.
+    // The original formant bank could suppress or exaggerate these sounds.
+    for(float shift:{-12.f,-6.f,6.f,12.f}){
+        humtune::ResonanceFormantShift f;f.prepare(rate);f.setSemitones(shift);
+        double energy=0.,difference=0.;
+        for(int i=0;i<rate/2;++i){
+            const double time=double(i)/rate;float x=vocal(time,110.);
+            if(i>=rate/3){double h=0.;for(int k=0;k<19;++k)h+=.014*std::sin(tau*(3900.+191.3*k)*time+.71*k*k);x=float(h);}
+            const auto y=f.process(x,-.5f*x);
+            need(std::isfinite(y[0])&&std::abs(y[0]+2*y[1])<2.e-5f,"consonant stereo linkage");
+            if(i>rate/3+rate/40){energy+=double(x)*x;const double d=y[0]-x;difference+=d*d;}
+        }
+        need(energy>0.&&std::sqrt(difference/energy)<.03,"high-band consonant preservation after settling");
+    }
+    // Sparse high-register harmonics must not be erased simply because the
+    // shifted envelope model places power between observed harmonics.
+    for(double f0:{440.,550.}){
+        humtune::ResonanceFormantShift f;f.prepare(rate);f.setSemitones(-12.f);
+        double inputPower=0.,outputPower=0.;std::vector<float> output(rate/2);
+        for(int i=0;i<rate;++i){const double time=double(i)/rate;double x=0.;
+            for(int k=1;k<std::min(80,int(9000/f0));++k){const double hz=k*f0;
+                const double a=.045*std::exp(-.5*std::pow((hz-350.)/160.,2))+.027*std::exp(-.5*std::pow((hz-3000.)/240.,2))+.003/k;
+                x+=a*std::sin(tau*hz*time+.17*k);}
+            const auto y=f.process(float(x),float(-.5*x));
+            need(std::isfinite(y[0])&&std::abs(y[0])<=.970002f,"high-register peak safety");
+            if(i>=rate/2){inputPower+=x*x;outputPower+=double(y[0])*y[0];output[i-rate/2]=y[0];}
+        }
+        const double ratio=std::sqrt(outputPower/inputPower);
+        std::cout<<"High register "<<f0<<" Hz negative formant RMS ratio "<<ratio<<'\n';
+        need(ratio>.30,"extreme negative formant must retain high-register energy");
+        double error=0.,power=0.;const int lag=int(std::lround(rate/f0));
+        for(size_t i=size_t(lag);i<output.size();++i){const double d=output[i]-output[i-lag];error+=d*d;power+=double(output[i])*output[i];}
+        need(std::sqrt(error/std::max(1.e-12,power))<.35,"high-register F0 periodicity");
+    }
     // Cancel coefficient work at different phases; return to bit-exact
     // neutral and prove a subsequent activation starts with a clean state.
     for(double stop:{.051,.055,.080}){
