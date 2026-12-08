@@ -27,6 +27,27 @@ int main(){
     need(Engine::humanizeCents(1.f,.55f)==18.f,"humanize maximum");
     need(Engine::humanizeCents(.5f,.55f)==9.f,"humanize amount law");
     need(Engine::humanizeCents(1.f,.3f)>0.f&&Engine::humanizeCents(1.f,.3f)<18.f,"humanize sustained ramp");
+    // Confidence dips must not restart a sustained note. A genuine note
+    // transition must release the deadband, not drop it in a single hop.
+    {
+        skellytune::classic::HumanizeEnvelope h;
+        constexpr double dt=.0027;
+        for(int i=0;i<250;++i)h.tick(57,.95,dt,1.);
+        need(std::abs(h.cents-18.)<1.e-9,"Humanize envelope maximum");
+        for(int i=0;i<10;++i)h.tick(57,.45,dt,1.);
+        need(std::abs(h.cents-18.)<1.e-9,"brief confidence loss retains sustain");
+        h.tick(57,.95,dt,1.);
+        need(std::abs(h.cents-18.)<1.e-9,"same-note return retains sustain");
+        double previous=h.cents;
+        for(int i=0;i<10;++i){h.tick(59,.95,dt,1.);
+            need(std::abs(h.cents-previous)<=720.*dt+1.e-9,"bounded Humanize transition");previous=h.cents;}
+        need(h.cents<1.e-9,"new-note onset recovers full correction");
+        for(int i=0;i<250;++i)h.tick(59,.95,dt,1.);
+        h.tick(59,.95,dt,0.);
+        need(h.cents>16.&&h.cents<18.,"Humanize automation release");
+        for(int i=0;i<15;++i)h.tick(59,.95,dt,0.);
+        need(h.cents==0.,"Humanize zero after release");
+    }
     skellytune::feedback::Signal signal;
     for(int i=0;i<30;++i)signal.update(220,246.94f,195,.95f,.15f,57,59,.03f,true);
     need(signal.direction>.8f&&signal.correction>.9f&&signal.locked>.6f,"orb pitch feedback");
@@ -53,6 +74,27 @@ int main(){
             std::array<float,127> b{};for(int i=0;i<n;i+=127){int k=std::min(127,n-i);for(int j=0;j<k;++j)b[j]=tone(tau*225*(i+j)/fs);float* a[]={b.data()};h.process(a,1,k);}return std::abs(h.getCorrectionCents());};
         const float hard=sustained(0.f),natural=sustained(1.f);
         std::cout<<"Humanize applied cents "<<hard<<" -> "<<natural<<"\n";need(hard-natural>10.f&&hard-natural<25.f,"humanize sustained correction not reduced");
+        // Same captured input, arbitrary host blocks: the sustained envelope
+        // must follow detector hops rather than callback partitioning.
+        auto humanRender=[&](int block,float speed){
+            auto h=std::make_unique<Engine>();h->setRootNote(9);h->setScaleType(0);h->setRetuneSpeed(speed);h->setHumanize(1.f);h->prepare(fs,block);
+            std::vector<float> result(size_t(fs)*3);double phase=0.;
+            for(size_t i=0;i<result.size();++i){const double t=double(i)/fs;
+                phase+=tau*220.*std::exp2((40.+10.*std::sin(tau*5.*t)+(t>=2.2?200.:0.))/1200.)/fs;
+                result[i]=t>=1.1&&t<1.17?0.f:tone(phase);}
+            double previous=0.;
+            for(size_t i=0;i<result.size();i+=size_t(block)){float* a[]={result.data()+i};const int count=int(std::min<size_t>(block,result.size()-i));h->process(a,1,count);
+                const auto now=h->effectiveHumanizeCents();need(now>=0.&&now<=18.000001,"Humanize envelope bounds");
+                if(block==32)need(std::abs(now-previous)<3.,"Humanize no instantaneous deadband collapse");
+                previous=now;}
+            need(h->getLatencySamples()==delay,"Humanize latency unchanged");
+            return result;
+        };
+        for(float speed:{0.f,.2f,1.f}){
+            const auto a=humanRender(32,speed),b=humanRender(127,speed),c=humanRender(512,speed);
+            need(a==b&&b==c,"Humanize output must be block-size independent");
+            for(float x:a)need(std::isfinite(x)&&std::abs(x)<1.f,"Humanize output safety");
+        }
         // An explicitly empty keyboard gives exact delayed dry audio, not
         // the Snap core's internal chromatic fallback. Formant-only remains usable.
         auto neutralEngine=std::make_unique<Engine>();neutralEngine->setCustomScale({});neutralEngine->prepare(fs,127);

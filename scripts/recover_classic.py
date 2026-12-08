@@ -171,6 +171,23 @@ def recover(root: Path, target: Path):
         if source.count(before) != 1:
             raise ValueError("Unexpected contour anchor")
         source = source.replace(before, after, 1)
+    # Fixed-hop sustained Humanize, preserving the raw core parameter and the zero path.
+    humanize_patches = [
+        ("#include <vector>", "#include <vector>\n#include \"HumanizeEnvelope.h\""),
+        ("    double   humanize  = 0.0;", "    double   sustainHumanize = 0.0, sustainRetuneBaseMs = 0.0;\n    double   humanize  = 0.0;"),
+        ("        r_ = rTarget_ = 1.0; eSm_ = 0.0;", "        humanizeEnvelope_.reset();\n        r_ = rTarget_ = 1.0; eSm_ = 0.0;"),
+        ("    double currentRatio() const noexcept { return r_; }", "    double currentRatio() const noexcept { return r_; }\n    double effectiveHumanizeCents() const noexcept {return humanizeEnvelope_.cents;}"),
+        ("        const double dt = hop_ / sr_;\n        if (v && table_.count > 0) {", "        const double dt = hop_ / sr_;\n        if(params_.manualMidi>=0)humanizeEnvelope_.reset();\n        const double priorRetune=params_.retuneMs+params_.sustainRetuneBaseMs*.65*humanizeEnvelope_.cents/18.;\n        if (v && table_.count > 0) {"),
+        ("std::min(params_.retuneMs, 10.0)", "std::min(priorRetune, 10.0)"),
+        ("            const double tol = params_.humanize / 1200.0, a = std::fabs(e);", "            if(params_.manualMidi<0)humanizeEnvelope_.tick(selectedMidi,conf,dt,params_.sustainHumanize);\n            const double tol = std::max(params_.humanize,humanizeEnvelope_.cents) / 1200.0, a = std::fabs(e);"),
+        ("            } else\n            eSm_ += alpha_ * (e - eSm_);", "            } else {\n                const double extra=params_.sustainRetuneBaseMs*.65*humanizeEnvelope_.cents/18.;\n                const double ms=params_.retuneMs+extra;\n                const double a=extra>0.&&ms>=.5?1.-std::exp(-dt/(ms*1e-3)):alpha_;\n                eSm_ += a * (e - eSm_);\n            }"),
+        ("        } else {\n            voiced_ = false;\n            ++heldHops_;", "        } else {\n            if(params_.manualMidi<0)humanizeEnvelope_.tick(-1,0.,dt,params_.sustainHumanize);\n            voiced_ = false;\n            ++heldHops_;"),
+        ("    double r_ = 1.0, rTarget_", "    skellytune::classic::HumanizeEnvelope humanizeEnvelope_{};\n    double r_ = 1.0, rTarget_"),
+    ]
+    for before, after in humanize_patches:
+        if source.count(before) != 1:
+            raise ValueError("Unexpected Humanize envelope anchor")
+        source = source.replace(before, after, 1)
     source = optimize_refinement(source)
     source = optimize_coarse_search(source)
     source = optimize_wide_refinement(source)

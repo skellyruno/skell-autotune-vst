@@ -51,7 +51,6 @@ public:
     void prepare(double rate,int) {
         rate_=std::clamp(std::isfinite(rate)?rate:48000.,8000.,192000.);
         core_.prepare(rate_,2);
-        noteAge_=0.f;previousNote_=-1;
         colour_.prepare(rate_,true);
         wideColour_.prepare(rate_);
         for(auto& lane:dry_)lane.assign(size_t(std::ceil(.050*rate_))+2,0.f);
@@ -67,6 +66,7 @@ public:
     int getLatencySamples() const noexcept { return latency_; }
     float getDetectedHz() const noexcept { return detected_.load(std::memory_order_relaxed); }
     float getConfidence() const noexcept { return confidence_.load(std::memory_order_relaxed); }
+    double effectiveHumanizeCents() const noexcept {return core_.effectiveHumanizeCents();}
     float getCorrectionCents() const noexcept { return cents_.load(std::memory_order_relaxed); }
     int getTargetMidiNote() const noexcept { return target_.load(std::memory_order_relaxed); }
     float getTargetMidiFloat() const noexcept {
@@ -135,10 +135,6 @@ public:
             fineTargetHz_.store(enabled_&&pitchActive&&t.voiced&&(manualCents_!=0||manualContour_.active())?t.targetHz:0.f,std::memory_order_relaxed);
             cents_.store(enabled_&&pitchActive&&t.voiced?float(1200.*std::log2(std::max(1.e-6,core_.currentRatio())))*fade_:0.f,std::memory_order_relaxed);
             const double seconds=double(count)/rate_;
-            const int tracked=t.voiced?t.targetNote:-1;
-            if(tracked<0||tracked!=previousNote_||conf<.55f)noteAge_=0.f;
-            else noteAge_=std::min(.6f,noteAge_+float(seconds));
-            previousNote_=tracked;
             key_.advanceTime(seconds);
             if(midi>0)key_.observePitch(midi,conf,seconds);
             keySamples_+=count;if(keySamples_>=int(rate_*.1)){keySamples_=0;publishKey();}
@@ -160,9 +156,10 @@ private:
         snap::Params p;
         p.mode=0;p.latencyMs=0.;p.mask=activeMask_;p.refHz=reference_;
         p.manualMidi=manualMidi_;p.manualCents=manualCents_;p.contour=manualContour_;p.contourClockMs=contourClock;
-        const float sustain=humanizeCents(human_,noteAge_);
-        p.humanize=manualMidi_>=0?0.:sustain;
-        p.retuneMs=std::max(stabilize_?8.f:0.f,speed_)*(manualMidi_>=0?1.f:1.f+.65f*sustain/18.f)+glide_;
+        p.humanize=0.;
+        p.sustainHumanize=manualMidi_>=0||activeMask_==0?0.:human_;
+        p.sustainRetuneBaseMs=manualMidi_>=0?0.:std::max(stabilize_?8.f:0.f,speed_);
+        p.retuneMs=std::max(stabilize_?8.f:0.f,speed_)+glide_;
         if(manualMidi_>=0&&manualSpeed_>=0)p.retuneMs=manualSpeed_;
         p.minHz=protectRange_?80.:kRangeMinHz[size_t(range_)];
         const float hz=getDetectedHz(),targetHz=getTargetHz();
@@ -181,9 +178,8 @@ private:
         keyMargin_.store(e.scoreMargin);keyDistinct_.store(e.distinctPitchClasses);keyValid_.store(e.valid);
     }
     snap::Engine core_;
-    int manualMidi_=-1,manualSpeed_=-1,manualStrength_=100,manualCents_=0,manualFormant_=-13,previousNote_=-1;
+    int manualMidi_=-1,manualSpeed_=-1,manualStrength_=100,manualCents_=0,manualFormant_=-13;
     skellytune::classic::NoteContour manualContour_{};
-    float noteAge_=0.f;
     skell::research::CausalFormantShift colour_;
     ResonanceFormantShift wideColour_;
     float wideFormant_=0.f;
