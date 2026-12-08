@@ -8,6 +8,7 @@
 #include <cstdlib>
 #include <iostream>
 #include <vector>
+#include <memory>
 #include <chrono>
 static void need(bool good,const char* message){if(!good){std::cerr<<message<<'\n';std::exit(1);}}
 static constexpr double tau=6.283185307179586;
@@ -52,6 +53,19 @@ int main(){
             std::array<float,127> b{};for(int i=0;i<n;i+=127){int k=std::min(127,n-i);for(int j=0;j<k;++j)b[j]=tone(tau*225*(i+j)/fs);float* a[]={b.data()};h.process(a,1,k);}return std::abs(h.getCorrectionCents());};
         const float hard=sustained(0.f),natural=sustained(1.f);
         std::cout<<"Humanize applied cents "<<hard<<" -> "<<natural<<"\n";need(hard-natural>10.f&&hard-natural<25.f,"humanize sustained correction not reduced");
+        // An explicitly empty keyboard gives exact delayed dry audio, not
+        // the Snap core's internal chromatic fallback. Formant-only remains usable.
+        auto neutralEngine=std::make_unique<Engine>();neutralEngine->setCustomScale({});neutralEngine->prepare(fs,127);
+        std::vector<float> input(n),neutralOut(n);
+        for(int i=0;i<n;++i)input[i]=neutralOut[i]=tone(tau*225*i/fs);
+        for(int i=0;i<n;i+=127){float* a[]={neutralOut.data()+i};neutralEngine->process(a,1,std::min(127,n-i));}
+        for(int i=0;i<n;++i)need(neutralOut[i]==(i<delay?0.f:input[i-delay]),"empty scale must be latency-aligned neutral");
+        need(neutralEngine->getTargetMidiNote()==-1&&neutralEngine->getCorrectionCents()==0.f,"empty scale must not expose a target");
+        need(neutralEngine->getDetectedHz()>0.f,"neutral scale must retain pitch analysis");
+        auto formantOnly=std::make_unique<Engine>();formantOnly->setCustomScale({});formantOnly->setWideFormantSemitones(12.f);formantOnly->prepare(fs,127);
+        auto coloured=input;for(int i=0;i<n;i+=127){float* a[]={coloured.data()+i};formantOnly->process(a,1,std::min(127,n-i));}
+        double colourDelta=0;for(int i=fs;i<n;++i){need(std::isfinite(coloured[i])&&std::abs(coloured[i])<1.f,"formant-only output safety");colourDelta+=std::abs(coloured[i]-neutralOut[i]);}
+        need(colourDelta>1.&&formantOnly->getTargetMidiNote()==-1&&formantOnly->getLatencySamples()==delay,"formant without pitch selection");
         Engine dry;dry.setEnabled(false);dry.setWideFormantSemitones(12.f);dry.prepare(fs,127);
         std::vector<float> impulse(fs/4);impulse[0]=.5f;
         for(int i=0;i<int(impulse.size());i+=127){float* a[]={impulse.data()+i};dry.process(a,1,std::min(127,int(impulse.size())-i));}

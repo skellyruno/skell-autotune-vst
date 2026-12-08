@@ -47,7 +47,7 @@ public:
         colour_.prepare(rate_,true);
         wideColour_.prepare(rate_);
         for(auto& lane:dry_)lane.assign(size_t(std::ceil(.050*rate_))+2,0.f);
-        pos_=0; fade_=0.f; fadeStep_=1.f/float(std::max(1,int(std::lround(.006*rate_))));
+        pos_=0; fade_=0.f; pitchBlend_=1.f; fadeStep_=1.f/float(std::max(1,int(std::lround(.006*rate_))));
         latency_=0;
         detected_.store(0.f);target_.store(-1);confidence_.store(0.f);cents_.store(0.f);referenceReadback_.store(reference_);
         key_.reset();keySamples_=0;publishKey();
@@ -79,7 +79,9 @@ public:
     void process(float* const* io,int channels,int frames,graph::Capture* capture=nullptr,double startMs=-1.) {
         if(!prepared_||!io||channels<1||channels>2||frames<=0||!io[0]||(channels==2&&!io[1]))return;
         configure();
-        const bool wet=enabled_&&(activeMask_!=0||manualMidi_>=0);
+        const bool pitchActive=activeMask_!=0||manualMidi_>=0;
+        const bool formantActive=std::abs(formant_)>1.e-5f||std::abs(wideFormant_)>1.e-5f;
+        const bool wet=enabled_&&(pitchActive||formantActive);
         for(int offset=0;offset<frames;){
             const int count=std::min(128,frames-offset);
             float* q[2]{io[0]+offset,channels==2?io[1]+offset:nullptr};
@@ -93,7 +95,14 @@ public:
                 const auto capacity=dry_[0].size();
                 const auto read=(pos_+capacity-size_t(latency_))%capacity;
                 for(int c=0;c<channels;++c)dry_[size_t(c)][pos_]=raw[size_t(c)][size_t(i)];
-                const auto legacy=colour_.process(q[0][i],channels==2?q[1][i]:q[0][i]);
+                // An empty piano mask is truly unpitched. Independent formant
+                // colour uses the latency-aligned dry signal, with a short
+                // blend when pitch correction is enabled or disabled.
+                const float pitchTarget=pitchActive?1.f:0.f;
+                pitchBlend_+=std::clamp(pitchTarget-pitchBlend_,-fadeStep_,fadeStep_);
+                const auto source=[&](int c){const float w=q[c][i],d=dry_[size_t(c)][read];
+                    return pitchBlend_==1.f?w:pitchBlend_==0.f?d:d+(w-d)*pitchBlend_;};
+                const auto legacy=colour_.process(source(0),channels==2?source(1):source(0));
                 const auto y=wideColour_.process(legacy[0],legacy[1]);
                 q[0][i]=y[0];if(channels==2)q[1][i]=y[1];
                 const float targetGain=wet?1.f:0.f;
@@ -108,10 +117,10 @@ public:
             const float hz=t.voiced?t.inHz:0.f;
             const float midi=hz>0?69.f+12.f*std::log2(hz/reference_):-1.f;
             const float conf=t.voiced?t.conf:0.f;
-            detected_.store(wet?hz:0.f,std::memory_order_relaxed);
-            confidence_.store(wet?conf:0.f,std::memory_order_relaxed);
-            target_.store(wet&&t.voiced?t.targetNote:-1,std::memory_order_relaxed);
-            cents_.store(wet&&t.voiced?float(1200.*std::log2(std::max(1.e-6,core_.currentRatio())))*fade_:0.f,std::memory_order_relaxed);
+            detected_.store(enabled_?hz:0.f,std::memory_order_relaxed);
+            confidence_.store(enabled_?conf:0.f,std::memory_order_relaxed);
+            target_.store(enabled_&&pitchActive&&t.voiced?t.targetNote:-1,std::memory_order_relaxed);
+            cents_.store(enabled_&&pitchActive&&t.voiced?float(1200.*std::log2(std::max(1.e-6,core_.currentRatio())))*fade_:0.f,std::memory_order_relaxed);
             const double seconds=double(count)/rate_;
             const int tracked=t.voiced?t.targetNote:-1;
             if(tracked<0||tracked!=previousNote_||conf<.55f)noteAge_=0.f;
@@ -125,7 +134,7 @@ public:
                 const double stamp=startMs+offset*1000./rate_;
                 float level=0.f;
                 for(int c=0;c<channels;++c)for(int j=0;j<count;++j)level=std::max(level,std::abs(raw[size_t(c)][size_t(j)]));
-                if(stamp<=2147483647.)capture->push(int64_t(std::llround(stamp)),wet?hz:0.f,getTargetHz(),getCorrectionCents(),wet?conf:0.f,reference_,level);
+                if(stamp<=2147483647.)capture->push(int64_t(std::llround(stamp)),enabled_?hz:0.f,getTargetHz(),getCorrectionCents(),enabled_?conf:0.f,reference_,level);
             }
         }
     }
@@ -145,7 +154,7 @@ private:
         const float error=hz>0.f&&targetHz>0.f?std::abs(float(1200.*std::log2(double(hz)/targetHz))):0.f;
         const float radius=6.f+42.f*(1.f-flex_),width=12.f+18.f*(1.f-flex_);
         const float x=std::clamp((error-radius)/width,0.f,1.f);
-        p.amount=manualMidi_>=0?1.f:1.f-flex_*x*x*(3.f-2.f*x);
+        p.amount=manualMidi_>=0?1.f:activeMask_==0?0.f:1.f-flex_*x*x*(3.f-2.f*x);
         core_.setParams(p);
         referenceReadback_.store(reference_,std::memory_order_relaxed);
         colour_.setSemitones(formant_);
@@ -166,7 +175,7 @@ private:
     std::array<std::vector<float>,2> dry_;
     size_t pos_=0;
     double rate_=48000.;
-    float speed_=0.f,human_=0.f,flex_=0.f,glide_=0.f,reference_=440.f,formant_=0.f,fade_=0.f,fadeStep_=1.f;
+    float speed_=0.f,human_=0.f,flex_=0.f,glide_=0.f,reference_=440.f,formant_=0.f,fade_=0.f,pitchBlend_=1.f,fadeStep_=1.f;
     int root_=0,scale_=0,range_=kDefaultRange,latency_=0,keySamples_=0;
     bool protectRange_=true,enabled_=true,stabilize_=false,custom_=false,prepared_=false;
     uint16_t activeMask_=0;

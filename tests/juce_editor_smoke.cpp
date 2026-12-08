@@ -190,6 +190,26 @@ static int runSmoke(int argc, char** argv)
             std::cerr << "FAIL: missing one of the 12 piano notes\n";
             return 15;
         }
+    auto* keyCombo=dynamic_cast<juce::ComboBox*>(root);
+    auto* scaleCombo=dynamic_cast<juce::ComboBox*>(scaleSelector);
+    auto* voiceCombo=dynamic_cast<juce::ComboBox*>(range);
+    if(!keyCombo||!scaleCombo||!voiceCombo||keyCombo->getSelectedId()!=0||scaleCombo->getSelectedId()!=0||voiceCombo->getSelectedId()!=0||
+       processor.getSelectionFlags()!=0||processor.getCurrentProgram()!=-1||processor.getUiTheme()!=1)return 151;
+    for(auto* note:piano)if(note->getToggleState())return 152;
+    if(!near(humanize->getValue(),0.)||!near(formant->getValue(),0.)||!near(a4Value->getValue(),440.)||speedNumber->getText()!="0")return 153;
+    // No selections survive state round-trip. Old sessions without the
+    // metadata retain their historical named key/scale/voice semantics.
+    {
+        juce::MemoryBlock state;processor.getStateInformation(state);
+        auto restored=std::make_unique<HumHouseVocalTuneProcessor>();
+        restored->setStateInformation(state.getData(),int(state.getSize()));
+        if(restored->getSelectionFlags()!=0)return 154;
+        auto legacy=processor.getAPVTS().copyState();legacy.removeProperty("selectionFlags",nullptr);
+        juce::MemoryBlock old;juce::AudioProcessor::copyXmlToBinary(*legacy.createXml(),old);
+        restored->setStateInformation(old.getData(),int(old.getSize()));
+        if(restored->getSelectionFlags()!=7)return 155;
+    }
+    std::cout<<"PASS fresh neutral controls and legacy selection migration\n";
     speed->setValue(1.0, juce::sendNotificationSync);
     if (speedNumber->getText() != "0")
     {
@@ -263,13 +283,14 @@ static int runSmoke(int argc, char** argv)
     }
 
     struct Scene { int width; int height; int theme; const char* name; };
-    constexpr std::array<Scene, 4> scenes{{
+    constexpr std::array<Scene, 5> scenes{{
         {420, 384, 0, "small-theme0"},
         {476, 435, 1, "default-theme1"},
         {700, 640, 2, "design-theme2"},
-        {1050, 960, 3, "large-theme3"}
+        {1050, 960, 3, "large-theme3"},
+        {700, 640, 4, "red-theme4"}
     }};
-    std::array<juce::Colour, 4> sampledPanelMaterials{};
+    std::array<juce::Colour, 5> sampledPanelMaterials{};
 #if defined(SKELLYTUNE_WITH_QUICK4)
     auto nativeQuality=quick4::object();
     const auto sourceCommit=juce::SystemStats::getEnvironmentVariable("SKELLYTUNE_SOURCE_COMMIT","local-unrecorded");
@@ -290,7 +311,7 @@ static int runSmoke(int argc, char** argv)
         // filenames showing the SAME visual theme. Call the actual button
         // callback, which synchronously applies LookAndFeel + repaints.
         for (int attempts = 0;
-             attempts < 4 && processor.getUiTheme() != scene.theme;
+             attempts < 5 && processor.getUiTheme() != scene.theme;
              ++attempts)
             cycleTheme->onClick();
         if (processor.getUiTheme() != scene.theme)
@@ -527,21 +548,20 @@ static int runSmoke(int argc, char** argv)
         // Compare real component snapshots for allowed and blocked states
         // at every supported size. Restore original state without touching
         // APVTS or the scale selection.
-        // Check the actual initial C Major mask and LEDs for all twelve notes;
-        // excluded sharps must not inherit the allowed-note green indicator.
+        // Fresh instances must leave all twelve piano keys unlit.
         for(int key=0;key<12;++key){
             auto* button=piano[static_cast<size_t>(key)];
-            const bool expected=key==0||key==2||key==4||key==5||key==7||key==9||key==11;
-            if(button->getToggleState()!=expected){std::cerr<<"FAIL C Major note mask "<<key<<"\n";return 95;}
+            const bool expected=false;
+            if(button->getToggleState()!=expected){std::cerr<<"FAIL neutral note mask "<<key<<"\n";return 95;}
             const auto im=button->createComponentSnapshot(button->getLocalBounds(),true);
             const int ledX=im.getWidth()/2,ledY=im.getHeight()-juce::roundToInt(29.f*layoutScale);
             bool lit=false;
             for(int y=juce::jmax(0,ledY-3);y<juce::jmin(im.getHeight(),ledY+4);++y)
                 for(int x=juce::jmax(0,ledX-3);x<juce::jmin(im.getWidth(),ledX+4);++x){
                     auto c=im.getPixelAt(x,y);lit|=c.getGreen()>130&&c.getGreen()>c.getRed()+45&&c.getGreen()>c.getBlue()+45;}
-            if(lit!=expected){std::cerr<<"FAIL C Major actual LED "<<key<<"\n";return 96;}
+            if(lit!=expected){std::cerr<<"FAIL neutral actual LED "<<key<<"\n";return 96;}
         }
-        std::cout<<"PASS all 12 C Major LEDs: 7 on, 5 off ("<<scene.name<<")\n";
+        std::cout<<"PASS all 12 neutral piano LEDs off ("<<scene.name<<")\n";
         // Exercise the actual header components without notifying the APVTS.
         auto* powerButton=dynamic_cast<juce::Button*>(power);
         if(!powerButton)return 97;
@@ -628,9 +648,9 @@ static int runSmoke(int argc, char** argv)
     }
     // Same-size actual component captures make material differences auditable.
     editor->setSize(700,640);
-    std::array<juce::Colour,4> dialMaterial{}, keyMaterial{}, orbMaterial{};
-    for(int theme=0;theme<4;++theme){
-        for(int attempt=0;attempt<4&&processor.getUiTheme()!=theme;++attempt)cycleTheme->onClick();
+    std::array<juce::Colour,5> dialMaterial{}, keyMaterial{}, orbMaterial{};
+    for(int theme=0;theme<5;++theme){
+        for(int attempt=0;attempt<5&&processor.getUiTheme()!=theme;++attempt)cycleTheme->onClick();
         const auto snapshot=editor->createComponentSnapshot(editor->getLocalBounds(),true);
         auto* look=dynamic_cast<humtune::HumHouseLookAndFeel*>(&editor->getLookAndFeel());
         if(!look||!look->ceramicDial().isValid())return 139;
@@ -645,11 +665,36 @@ static int runSmoke(int argc, char** argv)
         juce::PNGImageFormat format;
         if(!file.openedOk()||!format.writeImageToStream(snapshot,file))return 141;
     }
-    std::cout<<"PASS four distinct dial, key and orb material themes\n";
+    std::cout<<"PASS five distinct dial, key and orb material themes\n";
+    // Exercise actual selector callbacks, including same-valued C/Major
+    // selections, partial selection, clearing, and red state persistence.
+    {
+        if(processor.getUiTheme()!=4)return 156;
+        juce::MemoryBlock state;processor.getStateInformation(state);
+        auto restored=std::make_unique<HumHouseVocalTuneProcessor>();restored->setStateInformation(state.getData(),int(state.getSize()));
+        if(restored->getUiTheme()!=4||restored->getSelectionFlags()!=0)return 157;
+    }
+    keyCombo->setSelectedId(1,juce::sendNotificationSync);
+    if(!processor.hasSelection(HumHouseVocalTuneProcessor::KeySelected)||processor.hasSelection(HumHouseVocalTuneProcessor::ScaleSelected))return 158;
+    for(auto* note:piano)if(note->getToggleState())return 159;
+    scaleCombo->setSelectedId(1,juce::sendNotificationSync);
+    for(int key=0;key<12;++key){
+        const bool expected=key==0||key==2||key==4||key==5||key==7||key==9||key==11;
+        if(piano[size_t(key)]->getToggleState()!=expected)return 160;
+    }
+    scaleCombo->setSelectedId(1000,juce::sendNotificationSync);
+    if(scaleCombo->getSelectedId()!=0||processor.hasSelection(HumHouseVocalTuneProcessor::ScaleSelected))return 161;
+    for(auto* note:piano)if(note->getToggleState())return 162;
+    voiceCombo->setSelectedId(2,juce::sendNotificationSync);
+    if(!processor.hasSelection(HumHouseVocalTuneProcessor::VoiceSelected))return 163;
+    voiceCombo->setSelectedId(1000,juce::sendNotificationSync);
+    if(voiceCombo->getSelectedId()!=0||processor.hasSelection(HumHouseVocalTuneProcessor::VoiceSelected))return 164;
+    scaleCombo->setSelectedId(1,juce::sendNotificationSync);
+    std::cout<<"PASS explicit key/scale selection, clear, voice selection and red recall\n";
     // A genuine native-JUCE snapshot with injected target/activity state.
     // Used solely to inspect the persistent skull without a note badge,
     // not as evidence of actual audio processing.
-    for (int attempt = 0; attempt < 4 && processor.getUiTheme() != 2; ++attempt)
+    for (int attempt = 0; attempt < 5 && processor.getUiTheme() != 2; ++attempt)
         cycleTheme->onClick();
     if (processor.getUiTheme() != 2)
     {
@@ -909,6 +954,7 @@ static int runSmoke(int argc, char** argv)
             juce::Optional<PositionInfo> getPosition() const override {return position;}
         } head;
         auto editedStorage=std::make_unique<HumHouseVocalTuneProcessor>();auto& edited=*editedStorage;
+        edited.applyScaleToKeys(0,0);
         edited.setPlayHead(&head);edited.prepareToPlay(48000.,127);
         if(!edited.addGraphEdit({500,1500,59}))return 130;
         head.position.setIsPlaying(true);
@@ -1042,6 +1088,7 @@ static int runSmoke(int argc, char** argv)
         for(int j=0;j<rate*2;++j){const double t=double(j)/rate;source[size_t(j)]=float(.18*std::sin(juce::MathConstants<double>::twoPi*220.*t)+.035*std::sin(juce::MathConstants<double>::twoPi*440.*t));}
         for(size_t j=0;j<instances.size();++j){
             instances[j]=std::make_unique<HumHouseVocalTuneProcessor>();
+            instances[j]->applyScaleToKeys(0,0);
             auto* formant=instances[j]->getAPVTS().getParameter("formantShiftWide");if(!formant)return 146;
             formant->setValueNotifyingHost(formant->convertTo0to1(12.f));
             instances[j]->prepareToPlay(rate,block);buffers[j].setSize(2,block);

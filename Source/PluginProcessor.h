@@ -44,7 +44,7 @@ public:
     int getUiTheme() const { return uiTheme.load(std::memory_order_relaxed); }
     void setUiTheme(int value)
     {
-        uiTheme.store(juce::jlimit(0, 3, value), std::memory_order_relaxed);
+        uiTheme.store(juce::jlimit(0, 4, value), std::memory_order_relaxed);
     }
     bool getReducedMotion() const { return reducedMotion.load(std::memory_order_relaxed); }
     void setReducedMotion(bool value)
@@ -79,6 +79,13 @@ public:
 
     // Refresh the piano's 12-semitone projection of the chosen named scale + key.
     void applyScaleToKeys (int scaleType, int root);
+    // Non-parameter selection metadata preserves every historical normalized
+    // host mapping. Fresh instances start with no named selection.
+    enum Selection : unsigned { KeySelected=1u, ScaleSelected=2u, VoiceSelected=4u };
+    unsigned getSelectionFlags() const noexcept {return selectionFlags.load(std::memory_order_acquire);}
+    bool hasSelection(Selection flag) const noexcept {return (getSelectionFlags() & flag)!=0;}
+    void chooseSelection(Selection flag,bool selected);
+    void refreshNamedScaleKeys();
 
     // Readbacks for editor
     float getDetectedHz()       const { return engine.getDetectedHz(); }
@@ -151,6 +158,7 @@ private:
     // Ownership of the piano mask is independent of whether an editor exists.
     // Parameter listeners only write atomics; named-scale key synchronization
     // remains on the message thread. Persist ownership as optional state metadata.
+    std::atomic<unsigned> selectionFlags {0};
     std::atomic<bool> customScaleRequested { false };
     std::atomic<bool> syncingNamedScaleKeys { false };
 
@@ -165,8 +173,7 @@ private:
     std::atomic<float> outputLevel { 0.0f };
 
     // Default program index points at the verified quality-first program appended last.
-    static constexpr int kStudioMaxProgramIndex = 12;
-    std::atomic<int> currentPreset { kStudioMaxProgramIndex };
+    std::atomic<int> currentPreset {-1};
 
     struct Preset
     {

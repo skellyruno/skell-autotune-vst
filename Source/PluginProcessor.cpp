@@ -113,15 +113,14 @@ HumHouseVocalTuneProcessor::createParameterLayout()
         juce::ParameterID{"outputGain", 1}, "Output Gain",
         juce::NormalisableRange<float>(-24.0f, 12.0f, 0.1f), 0.0f));
 
-    // Piano keys: which notes the tuner may snap to. They start as C major, which matches
-    // the default Scale (Major) and Key (C). The Scale and Key controls re-light them.
+    // No note is enabled in a fresh instance. Root/scale parameter ranges
+    // remain exactly as before for old projects and host automation.
     for (int i = 0; i < 12; ++i)
     {
         auto id = "note" + juce::String(i);
         auto name = kNoteNames[i] + " On";
-        const bool inCMajor = isNoteInScale(0, 0, i);
         params.push_back(std::make_unique<juce::AudioParameterBool>(
-            juce::ParameterID{id, 1}, name, inCMajor));
+            juce::ParameterID{id, 1}, name, false));
     }
 
     // Append rather than renumber the old parameter inventory. The legacy ±4 st
@@ -177,9 +176,10 @@ void HumHouseVocalTuneProcessor::timerCallback()
         int(parameterRefs.scaleType->load(std::memory_order_relaxed));
     const auto expected = humtune::ScaleQuantizer::approximateMask(oldScale, oldRoot);
     bool manualPiano = false;
-    for (int i=0; i<12; ++i)
-        manualPiano |= (parameterRefs.notes[size_t(i)]->load(std::memory_order_relaxed) > 0.5f)
-                     != expected[size_t(i)];
+    if(customScaleRequested.load(std::memory_order_acquire))
+        for (int i=0; i<12; ++i)
+            manualPiano |= (parameterRefs.notes[size_t(i)]->load(std::memory_order_relaxed) > 0.5f)
+                         != expected[size_t(i)];
 
     const auto setIfChanged = [this](const char* id, float value, float epsilon) {
         auto* p = apvts.getParameter(id);
@@ -197,6 +197,10 @@ void HumHouseVocalTuneProcessor::timerCallback()
                  float(std::round(tuning.a4Hz()*10.0)/10.0), 0.051f);
     if (!manualPiano)
         applyScaleToKeys(tuning.mode, tuning.root);
+    else {
+        selectionFlags.fetch_or(KeySelected|ScaleSelected,std::memory_order_release);
+        customScaleRequested.store(true,std::memory_order_release);
+    }
     lastAppliedSkellKey_ = contents;
 }
 
@@ -206,7 +210,12 @@ void HumHouseVocalTuneProcessor::parameterChanged(const juce::String& id, float)
     // An atomic write is safe and does not allocate or block the audio callback.
     currentPreset.store(-1, std::memory_order_relaxed);
     if (id == "rootNote" || id == "scaleType" || id == "scaleExtension")
+    {
+        selectionFlags.fetch_or(id=="rootNote"?KeySelected:ScaleSelected,std::memory_order_release);
         customScaleRequested.store(false, std::memory_order_release);
+    }
+    else if(id=="range")
+        selectionFlags.fetch_or(VoiceSelected,std::memory_order_release);
     else if (id.length() >= 5 && id[0] == 'n' && id[1] == 'o'
              && id[2] == 't' && id[3] == 'e' && id[4] >= '0' && id[4] <= '9'
              && !syncingNamedScaleKeys.load(std::memory_order_acquire))
@@ -307,12 +316,10 @@ void HumHouseVocalTuneProcessor::processBlock (juce::AudioBuffer<float>& buffer,
 
     // The piano keys are the scale
     std::array<bool, 12> keyMask;
-    bool anyKeyOn = false;
     for (int i = 0; i < 12; ++i)
     {
         keyMask[static_cast<size_t>(i)] =
             parameterRefs.notes[static_cast<size_t>(i)]->load(std::memory_order_relaxed) > 0.5f;
-        anyKeyOn = anyKeyOn || keyMask[static_cast<size_t>(i)];
     }
 
     engine.setRootNote(root);
@@ -332,11 +339,13 @@ void HumHouseVocalTuneProcessor::processBlock (juce::AudioBuffer<float>& buffer,
     // Host key/scale automation must work even while the editor is closed. Only
     // an explicit piano-key edit owns the custom mask. A stale keyboard projection
     // from the previous named key cannot silently override the new target scale.
-    const auto expectedMask = humtune::ScaleQuantizer::approximateMask(scale, root);
-    if (customScaleRequested.load(std::memory_order_acquire) && anyKeyOn && keyMask != expectedMask)
+    const unsigned selected=getSelectionFlags();
+    if (customScaleRequested.load(std::memory_order_acquire))
         engine.setCustomScale(keyMask);
-    else
+    else if ((selected & (KeySelected|ScaleSelected))==(KeySelected|ScaleSelected))
         engine.clearCustomScale();
+    else
+        engine.setCustomScale({});
 
     // Input gain
     float inGain = juce::Decibels::decibelsToGain(inGainDb);
@@ -424,8 +433,10 @@ void HumHouseVocalTuneProcessor::setCurrentProgram (int index)
     applyScaleToKeys(p.scaleType, static_cast<int>(*apvts.getRawParameterValue("rootNote")));
     set("noteStabilizer",  p.stabilizer ? 1.0f : 0.0f);
     set("formantPreserve", p.formantPreserve ? 1.0f : 0.0f);
-    if (p.range >= 0)
+    if (p.range >= 0) {
+        selectionFlags.fetch_or(VoiceSelected,std::memory_order_release);
         set("range",       static_cast<float>(p.range));
+    }
     // These controls were added after the original factory profiles. A preset
     // must not unexpectedly inherit a prior preset's Glide or Flex-Tune state.
     set("flexTune", 0.0f);
@@ -456,15 +467,45 @@ humtune::KeyEstimator::Estimate HumHouseVocalTuneProcessor::applyAutoKeyEstimate
     return estimate;
 }
 
+void HumHouseVocalTuneProcessor::chooseSelection(Selection flag,bool selected)
+{
+    if(selected)selectionFlags.fetch_or(flag,std::memory_order_release);
+    else selectionFlags.fetch_and(~unsigned(flag),std::memory_order_release);
+    if(flag!=VoiceSelected){
+        customScaleRequested.store(false,std::memory_order_release);
+        refreshNamedScaleKeys();
+    }
+    currentPreset.store(-1,std::memory_order_relaxed);
+    updateHostDisplay(juce::AudioProcessor::ChangeDetails{}.withNonParameterStateChanged(true));
+}
+
 void HumHouseVocalTuneProcessor::applyScaleToKeys (int scaleType, int root)
 {
-    syncingNamedScaleKeys.store(true, std::memory_order_release);
-    customScaleRequested.store(false, std::memory_order_release);
-    const auto mask = humtune::ScaleQuantizer::approximateMask(scaleType, root);
+    selectionFlags.fetch_or(KeySelected|ScaleSelected,std::memory_order_release);
+    customScaleRequested.store(false,std::memory_order_release);
+    syncingNamedScaleKeys.store(true,std::memory_order_release);
+    const auto mask=humtune::ScaleQuantizer::approximateMask(scaleType,root);
     for (int i = 0; i < 12; ++i)
         if (auto* param = apvts.getParameter("note" + juce::String(i)))
             param->setValueNotifyingHost(mask[static_cast<size_t>(i)] ? 1.0f : 0.0f);
     syncingNamedScaleKeys.store(false, std::memory_order_release);
+}
+
+void HumHouseVocalTuneProcessor::refreshNamedScaleKeys()
+{
+    if(customScaleRequested.load(std::memory_order_acquire))return;
+    const auto selected=getSelectionFlags();
+    const int extension=int(parameterRefs.scaleExtension->load(std::memory_order_relaxed));
+    const int scale=extension>0?extension+2:int(parameterRefs.scaleType->load(std::memory_order_relaxed));
+    const int root=int(parameterRefs.rootNote->load(std::memory_order_relaxed));
+    const auto mask=(selected&(KeySelected|ScaleSelected))==(KeySelected|ScaleSelected)
+        ?humtune::ScaleQuantizer::approximateMask(scale,root):std::array<bool,12>{};
+    syncingNamedScaleKeys.store(true,std::memory_order_release);
+    for(size_t i=0;i<mask.size();++i)
+        if((parameterRefs.notes[i]->load(std::memory_order_relaxed)>.5f)!=mask[i])
+            if(auto* parameter=apvts.getParameter("note"+juce::String(int(i))))
+                parameter->setValueNotifyingHost(mask[i]?1.f:0.f);
+    syncingNamedScaleKeys.store(false,std::memory_order_release);
 }
 
 const juce::String HumHouseVocalTuneProcessor::getProgramName (int index)
@@ -487,6 +528,7 @@ void HumHouseVocalTuneProcessor::getStateInformation (juce::MemoryBlock& destDat
     // Store it outside the parameter list to preserve existing automation IDs.
     state.setProperty("factoryProgramIndex", currentPreset.load(std::memory_order_relaxed), nullptr);
     state.setProperty("customScaleEnabled", customScaleRequested.load(std::memory_order_acquire), nullptr);
+    state.setProperty("selectionFlags",int(getSelectionFlags()),nullptr);
     if(auto previous=state.getChildWithName("GRAPH_EDITS");previous.isValid())
         state.removeChild(previous,nullptr);
     juce::ValueTree edits("GRAPH_EDITS");
@@ -556,8 +598,13 @@ void HumHouseVocalTuneProcessor::setStateInformation (const void* data, int size
         for (size_t i = 0; i < mask.size(); ++i)
             mask[i] = parameterRefs.notes[i]->load() > 0.5f;
         const bool legacyCustom = mask != humtune::ScaleQuantizer::approximateMask(scale, root);
-        customScaleRequested.store(static_cast<bool>(restored.getProperty("customScaleEnabled", legacyCustom)),
-                                   std::memory_order_release);
+        const bool hasSelectionState=restored.hasProperty("selectionFlags");
+        selectionFlags.store(unsigned(int(restored.getProperty("selectionFlags",7)))&7u,std::memory_order_release);
+        bool custom=static_cast<bool>(restored.getProperty("customScaleEnabled",legacyCustom));
+        // Pre-neutral builds treated an all-off custom piano as the named
+        // scale, not silence. Preserve that legacy behavior on migration.
+        if(!hasSelectionState&&!std::any_of(mask.begin(),mask.end(),[](bool v){return v;}))custom=false;
+        customScaleRequested.store(custom,std::memory_order_release);
         // Restore identity last: parameter listeners may mark the replacement
         // custom while the host applies its saved values.
         currentPreset.store(index >= 0 && index < getNumPrograms() ? index : -1,
@@ -596,13 +643,7 @@ bool HumHouseVocalTuneProcessor::eraseGraphEdit(int64_t at){
 
 juce::AudioProcessorEditor* HumHouseVocalTuneProcessor::createEditor()
 {
-    if (!customScaleRequested.load(std::memory_order_acquire))
-    {
-        const int extension = static_cast<int>(parameterRefs.scaleExtension->load());
-        applyScaleToKeys(extension > 0 ? extension + 2
-            : static_cast<int>(parameterRefs.scaleType->load()),
-            static_cast<int>(parameterRefs.rootNote->load()));
-    }
+    refreshNamedScaleKeys();
     return new HumHouseVocalTuneEditor(*this);
 }
 

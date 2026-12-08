@@ -54,7 +54,7 @@ public:
   unsigned dialCacheBuilds() const noexcept { return dialBuildCount; }
   void setTheme(int theme) {
     palette = Palette{};
-    currentTheme=juce::jlimit(0,3,theme);
+    currentTheme=juce::jlimit(0,4,theme);
     dialSurface=dialSurfaces[size_t(currentTheme)];
     if (theme == 1) {
       palette.body = juce::Colour(0xff060807);
@@ -109,6 +109,13 @@ public:
       palette.edge=juce::Colour(0xff806043);palette.metalHigh=juce::Colour(0xffe7c895);palette.metalLow=juce::Colour(0xff78563a);
       palette.dialTint=juce::Colour(0xff795b42);palette.keyTint=juce::Colour(0xffb9a38a);palette.orbTint=juce::Colour(0xfff6bd6e);
       palette.chamberTint=juce::Colour(0xff57371d);palette.graphBackground=juce::Colour(0xff241910);palette.materialMix=.38f;
+    }else if(theme==4){
+      // Crimson/blackened steel, with the shared functional green LEDs
+      // and owner emblem unchanged across all material families.
+      palette.surface=juce::Colour(0xff35151b);palette.bgPanel=juce::Colour(0xff260c12);palette.bgSection=juce::Colour(0xff48202a);
+      palette.edge=juce::Colour(0xff84414d);palette.metalHigh=juce::Colour(0xffefbec4);palette.metalLow=juce::Colour(0xff69343b);
+      palette.dialTint=juce::Colour(0xff82343f);palette.keyTint=juce::Colour(0xffb78f96);palette.orbTint=juce::Colour(0xffff485d);
+      palette.chamberTint=juce::Colour(0xff651b28);palette.graphBackground=juce::Colour(0xff23090e);palette.materialMix=.42f;
     }
     palette.bodyText = palette.textBright;
     setColour(juce::Label::textColourId, palette.textBright);
@@ -575,7 +582,7 @@ private:
   // Filled presentation is cached once per editor; original image remains intact.
   juce::Image emblem;
   juce::Image dialSurface;
-  std::array<juce::Image,4> dialSurfaces{};
+  std::array<juce::Image,5> dialSurfaces{};
   int currentTheme=0;
   unsigned dialBuildCount=0;
   float scale = 1;

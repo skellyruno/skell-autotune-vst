@@ -191,13 +191,20 @@ HumHouseVocalTuneEditor::HumHouseVocalTuneEditor(HumHouseVocalTuneProcessor &p)
   // ---
   for (int i = 0; i < humtune::ScaleQuantizer::kNumScales; ++i)
     scaleBox.addItem(humtune::ScaleQuantizer::name(i), i + 1);
-  scaleBox.setSelectedId(currentScaleType() + 1, juce::dontSendNotification);
+  scaleBox.addSeparator();
+  scaleBox.addItem("None",1000);
+  scaleBox.setTextWhenNothingSelected("-");
+  scaleBox.setSelectedId(proc.hasSelection(HumHouseVocalTuneProcessor::ScaleSelected)?currentScaleType()+1:0,juce::dontSendNotification);
   scaleBox.setTooltip("Choose the target-note scale. 24-TET and several Maqam "
                       "modes use quarter-tone targets.\n"
                       "The piano keys show the nearest semitone classes; "
                       "manual key edits switch to a custom 12-TET "
                       "scale.");
   scaleBox.onChange = [this]() {
+    if(scaleBox.getSelectedId()==1000){
+      proc.chooseSelection(HumHouseVocalTuneProcessor::ScaleSelected,false);
+      applyScaleFromControls();return;
+    }
     const int scaleIndex = scaleBox.getSelectedId() - 1;
     if (scaleIndex < 0 || scaleIndex >= humtune::ScaleQuantizer::kNumScales)
       return;
@@ -215,10 +222,8 @@ HumHouseVocalTuneEditor::HumHouseVocalTuneEditor(HumHouseVocalTuneProcessor &p)
         extensionParam->setValueNotifyingHost(
             extensionParam->convertTo0to1(static_cast<float>(scaleIndex - 2)));
     }
-    proc.applyScaleToKeys(scaleIndex, currentRoot());
-    lastAppliedScale = scaleIndex;
-    lastAppliedRoot = currentRoot();
-    repaint();
+    proc.chooseSelection(HumHouseVocalTuneProcessor::ScaleSelected,true);
+    applyScaleFromControls();
   };
   scaleBox.setName("Scale selector");
   addAndMakeVisible(scaleBox);
@@ -233,6 +238,8 @@ HumHouseVocalTuneEditor::HumHouseVocalTuneEditor(HumHouseVocalTuneProcessor &p)
   rangeBox.addItem("Soprano", 5);
   rangeBox.addItem("Alto / Tenor", 3);
   rangeBox.addItem("Low Male", 2);
+  rangeBox.addSeparator();rangeBox.addItem("None",1000);
+  rangeBox.setTextWhenNothingSelected("-");
   rangeBox.setTooltip(
       "Soprano: 180 Hz floor; Alto/Tenor: 100 Hz; Low Male: 80 Hz. A new "
       "selection uses "
@@ -240,8 +247,15 @@ HumHouseVocalTuneEditor::HumHouseVocalTuneEditor(HumHouseVocalTuneProcessor &p)
   rangeBox.setName("Voice range");
   addAndMakeVisible(rangeBox);
   refreshVoiceType(
-      static_cast<int>(proc.getAPVTS().getRawParameterValue("range")->load()));
+      proc.hasSelection(HumHouseVocalTuneProcessor::VoiceSelected)?
+      static_cast<int>(proc.getAPVTS().getRawParameterValue("range")->load()):-1);
   rangeBox.onChange = [this] {
+    if(rangeBox.getSelectedId()==1000){
+      proc.chooseSelection(HumHouseVocalTuneProcessor::VoiceSelected,false);
+      // Restore conservative low-note protection when no voice is chosen.
+      if(auto* protection=proc.getAPVTS().getParameter("rangeProtection"))protection->setValueNotifyingHost(1.f);
+      refreshVoiceType(-1);return;
+    }
     const int choice = rangeBox.getSelectedId() - 1;
     if (choice != 1 && choice != 2 && choice != 4)
       return;
@@ -250,6 +264,8 @@ HumHouseVocalTuneEditor::HumHouseVocalTuneEditor(HumHouseVocalTuneProcessor &p)
     parameter->setValueNotifyingHost(
         parameter->convertTo0to1(static_cast<float>(choice)));
     parameter->endChangeGesture();
+    proc.chooseSelection(HumHouseVocalTuneProcessor::VoiceSelected,true);
+    refreshVoiceType(choice);
     // An explicit new voice selection must use that voice's actual floor.
     // Existing sessions retain their stored low-note protection until edited.
     if (auto *protection = proc.getAPVTS().getParameter("rangeProtection")) {
@@ -262,7 +278,9 @@ HumHouseVocalTuneEditor::HumHouseVocalTuneEditor(HumHouseVocalTuneProcessor &p)
   // --- Key (root note) ---
   rootNoteBox.addItemList(kNoteNames, 1);
   rootNoteBox.getProperties().set("keyReadout", true);
-  rootNoteBox.setSelectedItemIndex(0, juce::dontSendNotification);
+  rootNoteBox.addSeparator();rootNoteBox.addItem("None",1000);
+  rootNoteBox.setTextWhenNothingSelected("-");
+  rootNoteBox.setSelectedId(proc.hasSelection(HumHouseVocalTuneProcessor::KeySelected)?currentRoot()+1:0,juce::dontSendNotification);
   rootNoteBox.setTooltip("The key of your song.\nChanging it re-lights the "
                          "piano keys for the chosen scale.");
   rootNoteBox.setName("Root note");
@@ -271,12 +289,23 @@ HumHouseVocalTuneEditor::HumHouseVocalTuneEditor(HumHouseVocalTuneProcessor &p)
   rootNoteLabel.setJustificationType(juce::Justification::centredRight);
   rootNoteLabel.setColour(juce::Label::textColourId, lnf.palette.textDim);
   addAndMakeVisible(rootNoteLabel);
-  rootNoteAtt = std::make_unique<ComboAttach>(apvts, "rootNote", rootNoteBox);
+  rootNoteBox.onChange=[this]{
+    const int id=rootNoteBox.getSelectedId();
+    if(id==1000){proc.chooseSelection(HumHouseVocalTuneProcessor::KeySelected,false);applyScaleFromControls();return;}
+    if(id<1||id>12)return;
+    if(auto* parameter=proc.getAPVTS().getParameter("rootNote")){
+      parameter->beginChangeGesture();
+      parameter->setValueNotifyingHost(parameter->convertTo0to1(float(id-1)));
+      parameter->endChangeGesture();
+    }
+    proc.chooseSelection(HumHouseVocalTuneProcessor::KeySelected,true);
+    applyScaleFromControls();
+  };
 
   // Host automation and GUI edits keep the piano projection in sync with the
   // scale/key.
-  lastAppliedScale = currentScaleType();
-  lastAppliedRoot = currentRoot();
+  lastAppliedScale = proc.hasSelection(HumHouseVocalTuneProcessor::ScaleSelected)?currentScaleType():-1;
+  lastAppliedRoot = proc.hasSelection(HumHouseVocalTuneProcessor::KeySelected)?currentRoot():-1;
 
   // --- Piano keys: lit = the tuner may snap to this note ---
   for (int i = 0; i < 12; ++i) {
@@ -284,7 +313,7 @@ HumHouseVocalTuneEditor::HumHouseVocalTuneEditor(HumHouseVocalTuneProcessor &p)
     btn.setButtonText(kNoteNames[i]);
     btn.setName("Piano key " + kNoteNames[i]);
     btn.setClickingTogglesState(true);
-    btn.setToggleState(true, juce::dontSendNotification);
+    btn.setToggleState(false, juce::dontSendNotification);
     btn.setTooltip("Click to allow or block this note.\nDimmed keys are excluded; "
                    "green indicators mark allowed notes.");
     // Tell the look-and-feel to draw this as a piano key (1 = white, 2 = black)
@@ -310,7 +339,7 @@ HumHouseVocalTuneEditor::HumHouseVocalTuneEditor(HumHouseVocalTuneProcessor &p)
   appearanceButton.setMouseClickGrabsKeyboardFocus(false);
   addAndMakeVisible(appearanceButton);
   appearanceButton.onClick = [this] {
-    proc.setUiTheme((proc.getUiTheme() + 1) % 4);
+    proc.setUiTheme((proc.getUiTheme() + 1) % 5);
     themeNotificationPending = true;
     themeChangedAt = juce::Time::getMillisecondCounterHiRes();
     applyAppearance();
@@ -368,7 +397,8 @@ void HumHouseVocalTuneEditor::setupKnob(juce::Slider &knob,
 
 void HumHouseVocalTuneEditor::refreshVoiceType(int voice) {
   lastDisplayedVoice = voice;
-  if (voice == 1 || voice == 2 || voice == 4)
+  if(voice<0)rangeBox.setSelectedId(0,juce::dontSendNotification);
+  else if (voice == 1 || voice == 2 || voice == 4)
     rangeBox.setSelectedId(voice + 1, juce::dontSendNotification);
   else
     rangeBox.setText("Legacy range " + juce::String(voice + 1),
@@ -388,13 +418,12 @@ int HumHouseVocalTuneEditor::currentRoot() const {
 }
 
 void HumHouseVocalTuneEditor::applyScaleFromControls() {
-  const int scale = currentScaleType();
-  const int root = currentRoot();
-  proc.applyScaleToKeys(scale, root);
-  lastAppliedScale = scale;
-  lastAppliedRoot = root;
-  if (scaleBox.getSelectedId() != scale + 1)
-    scaleBox.setSelectedId(scale + 1, juce::dontSendNotification);
+  const int scale=proc.hasSelection(HumHouseVocalTuneProcessor::ScaleSelected)?currentScaleType():-1;
+  const int root=proc.hasSelection(HumHouseVocalTuneProcessor::KeySelected)?currentRoot():-1;
+  proc.refreshNamedScaleKeys();
+  lastAppliedScale=scale;lastAppliedRoot=root;
+  scaleBox.setSelectedId(scale+1,juce::dontSendNotification);
+  rootNoteBox.setSelectedId(root+1,juce::dontSendNotification);
   repaint();
 }
 
@@ -421,7 +450,7 @@ void HumHouseVocalTuneEditor::applyAppearance() {
   referenceFreqKnob.setColour(juce::Slider::textBoxOutlineColourId,
                               lnf.palette.edge);
   backdrop = {};
-  appearanceButton.setTooltip("Cycle theme: " + juce::StringArray{"Graphite","Steel","Forest","Bronze"}[appearanceTheme]);
+  appearanceButton.setTooltip("Cycle theme: " + juce::StringArray{"Graphite","Steel","Forest","Bronze","Red"}[appearanceTheme]);
   sendLookAndFeelChange();
   orb.repaint();
   graph.setAccent(lnf.palette.accentBright);
@@ -514,8 +543,8 @@ void HumHouseVocalTuneEditor::timerCallback() {
     if(std::abs(legacyFormant)>.05f)tooltip+=" Existing legacy shift: "+juce::String(legacyFormant,1)+" st (preserved).";
     formantKnob.setTooltip(tooltip);
   }
-  const int voice =
-      static_cast<int>(proc.getAPVTS().getRawParameterValue("range")->load());
+  const int voice=proc.hasSelection(HumHouseVocalTuneProcessor::VoiceSelected)?
+      static_cast<int>(proc.getAPVTS().getRawParameterValue("range")->load()):-1;
   // A ComboBox change callback is asynchronous. Refresh only on a real
   // parameter change, so a timer tick cannot replace a pending user selection.
   if (voice != lastDisplayedVoice)
@@ -523,15 +552,9 @@ void HumHouseVocalTuneEditor::timerCallback() {
   // Reflect host automation and presets. Only rewrite the keyboard when the
   // named scale or root actually changes, so a user's manual key mask is not
   // overwritten.
-  const int scaleVal = currentScaleType();
-  const int root = currentRoot();
-  if (scaleVal != lastAppliedScale || root != lastAppliedRoot) {
-    if (scaleVal != lastAppliedScale)
-      scaleBox.setSelectedId(scaleVal + 1, juce::dontSendNotification);
-    proc.applyScaleToKeys(scaleVal, root);
-    lastAppliedScale = scaleVal;
-    lastAppliedRoot = root;
-  }
+  const int scaleVal=proc.hasSelection(HumHouseVocalTuneProcessor::ScaleSelected)?currentScaleType():-1;
+  const int root=proc.hasSelection(HumHouseVocalTuneProcessor::KeySelected)?currentRoot():-1;
+  if(scaleVal!=lastAppliedScale||root!=lastAppliedRoot)applyScaleFromControls();
 
   if (appearanceTheme != proc.getUiTheme())
     applyAppearance();

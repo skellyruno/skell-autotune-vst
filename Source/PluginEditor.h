@@ -105,12 +105,10 @@ class HumHouseVocalTuneEditor : public juce::AudioProcessorEditor, private juce:
     // APVTS attachments
     using SliderAttach = juce::AudioProcessorValueTreeState::SliderAttachment;
     using ButtonAttach = juce::AudioProcessorValueTreeState::ButtonAttachment;
-    using ComboAttach = juce::AudioProcessorValueTreeState::ComboBoxAttachment;
 
     std::unique_ptr<SliderAttach> speedAtt;
     std::unique_ptr<SliderAttach> humanizeAtt, formantAtt, referenceFreqAtt;
     std::unique_ptr<ButtonAttach> enableAtt;
-    std::unique_ptr<ComboAttach> rootNoteAtt;
     int lastDisplayedVoice = -1;
     void refreshVoiceType(int voice);
     int lastAppliedScale = -1;
