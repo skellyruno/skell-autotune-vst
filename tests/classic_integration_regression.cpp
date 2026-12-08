@@ -88,6 +88,35 @@ int main(){
         const auto fineDown=partial(0,100,fs/10,-50),fineUp=partial(0,100,fs/10,50);
         need(std::abs(fineDown.first-246.94165*std::exp2(-50./1200.))<4.&&std::abs(fineUp.first-246.94165*std::exp2(50./1200.))<4.&&fineUp.first-fineDown.first>10.,"fractional correction audio");
         std::cout<<"Fine pitch Hz "<<fineDown.first<<" / "<<fineUp.first<<'\n';
+        // Independently measure output zero-crossing pitch, rather than the
+        // correction engine's own telemetry. The test singer has a 40 c/s
+        // drift and 30-cent, 5 Hz modulation around A3.
+        auto contourRender=[&](int drift,int variation,int block){
+            auto engine=std::make_unique<Engine>();engine->setCustomScale({});
+            engine->setManualCorrection(57,0,100,0,-13,{1000,5700,40,drift,variation});engine->prepare(fs,block);
+            std::vector<float> signal(n);double phase=0.;
+            for(int i=0;i<n;++i){const double time=double(i)/fs;
+                phase+=tau*220.*std::exp2((40.*(time-1.)+30.*std::sin(tau*5.*time))/1200.)/fs;signal[i]=tone(phase);}
+            for(int i=0;i<n;i+=block){float* a[]={signal.data()+i};engine->process(a,1,std::min(block,n-i),nullptr,1000.*i/fs);}
+            need(engine->getLatencySamples()==delay,"contour latency");return signal;
+        };
+        auto contourMeasure=[&](const std::vector<float>& a){
+            double old=-1.,sx=0.,sy=0.,sxx=0.,sxy=0.,si=0.,co=0.;std::vector<std::pair<double,double>> points;
+            for(int i=1;i<n;++i){need(std::isfinite(a[i])&&std::abs(a[i])<1.f,"contour output safety");
+                if(a[i-1]<=0&&a[i]>0){const double now=(i-1-double(a[i-1])/(a[i]-a[i-1]))/fs;
+                    if(old>=0&&now-old>.003&&now-old<.006&&now>.3&&now<1.8){const double t=(now+old)*.5,c=1200.*std::log2(1./(now-old)/220.);points.push_back({t,c});sx+=t;sy+=c;sxx+=t*t;sxy+=t*c;}old=now;}}
+            const double samples=double(points.size());need(samples>250,"insufficient contour output pitch");
+            const double slope=(sxy-sx*sy/samples)/(sxx-sx*sx/samples);
+            for(auto [t,c]:points){const double r=c-sy/samples-slope*(t-sx/samples);si+=r*std::sin(tau*5.*t);co+=r*std::cos(tau*5.*t);}
+            return std::pair{slope,2.*std::hypot(si,co)/samples};
+        };
+        for(int mode=0;mode<4;++mode){const int drift=(mode&1)?100:0,variation=(mode&2)?100:0;
+            const auto audio=contourRender(drift,variation,127);const auto measured=contourMeasure(audio);
+            need(std::abs(measured.first-(drift?40.:0.))<5.&&std::abs(measured.second-(variation?30.:0.))<6.,"independent contour audio response");
+            if(mode==3){const auto other=contourRender(drift,variation,512);const auto m=contourMeasure(other);
+                need(std::abs(m.first-measured.first)<.5&&std::abs(m.second-measured.second)<.5,"contour block-size pitch stability");}
+            std::cout<<"Contour mode "<<mode<<" slope "<<measured.first<<" cents/s, modulation "<<measured.second<<" cents\n";
+        }
         std::sort(times.begin(),times.end());
         std::cout<<fs<<" Hz native delay "<<delay<<" samples / "<<1000.*delay/fs<<" ms; Classic max parity error "<<maxError<<"; edited pitch "<<pitch<<" Hz; callback p99 "<<times[size_t((times.size()-1)*.99)]<<" ms\n";
         // Same pitch correction with the established wide formant stage active.

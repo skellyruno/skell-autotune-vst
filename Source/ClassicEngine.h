@@ -24,12 +24,13 @@ public:
     void setRetuneSpeed(float v) noexcept { speed_=100.f*unit(v); }
     void setHumanize(float v) noexcept { human_=unit(v); }
     void setManualTargetMidi(int note) noexcept {setManualCorrection(note,-1,100);}
-    void setManualCorrection(int note,int speedMs,int strength,int cents=0,int formant=-13) noexcept {
+    void setManualCorrection(int note,int speedMs,int strength,int cents=0,int formant=-13,skellytune::classic::NoteContour contour={}) noexcept {
         manualMidi_=note>=24&&note<=107?note:-1;
         manualSpeed_=manualMidi_>=0?std::clamp(speedMs,-1,100):-1;
         manualStrength_=manualMidi_>=0?std::clamp(strength,0,100):100;
         manualCents_=manualMidi_>=0?std::clamp(cents,-50,50):0;
         manualFormant_=manualMidi_>=0?std::clamp(formant,-13,12):-13;
+        manualContour_=manualMidi_>=0&&contour.valid()?contour:skellytune::classic::NoteContour{};
     }
     static float humanizeCents(float amount,float age) noexcept {
         const float x=std::clamp((age-.10f)/.40f,0.f,1.f);
@@ -100,7 +101,7 @@ public:
             for(int c=0;c<channels;++c)for(int i=0;i<count;++i){
                 const float x=q[c][i];q[c][i]=raw[size_t(c)][size_t(i)]=std::isfinite(x)?std::clamp(x,-32.f,32.f):0.f;
             }
-            configure();
+            configure(startMs>=0.?startMs+offset*1000./rate_:-1.);
             core_.process(q,channels,count);
             for(int i=0;i<count;++i){
                 const auto capacity=dry_[0].size();
@@ -131,7 +132,7 @@ public:
             detected_.store(enabled_?hz:0.f,std::memory_order_relaxed);
             confidence_.store(enabled_?conf:0.f,std::memory_order_relaxed);
             target_.store(enabled_&&pitchActive&&t.voiced?t.targetNote:-1,std::memory_order_relaxed);
-            fineTargetHz_.store(enabled_&&pitchActive&&t.voiced&&manualCents_!=0?t.targetHz:0.f,std::memory_order_relaxed);
+            fineTargetHz_.store(enabled_&&pitchActive&&t.voiced&&(manualCents_!=0||manualContour_.active())?t.targetHz:0.f,std::memory_order_relaxed);
             cents_.store(enabled_&&pitchActive&&t.voiced?float(1200.*std::log2(std::max(1.e-6,core_.currentRatio())))*fade_:0.f,std::memory_order_relaxed);
             const double seconds=double(count)/rate_;
             const int tracked=t.voiced?t.targetNote:-1;
@@ -153,12 +154,12 @@ public:
 private:
     static float unit(float v) noexcept {return std::clamp(std::isfinite(v)?v:0.f,0.f,1.f);}
     float effectiveFormant() const noexcept{return manualFormant_==-13?wideFormant_:float(manualFormant_);}
-    void configure() {
+    void configure(double contourClock=-1.) {
         const auto notes=custom_?mask_:ScaleQuantizer::approximateMask(scale_,root_);
         activeMask_=0;for(int i=0;i<12;++i)if(notes[size_t(i)])activeMask_|=uint16_t(1u<<i);
         snap::Params p;
         p.mode=0;p.latencyMs=0.;p.mask=activeMask_;p.refHz=reference_;
-        p.manualMidi=manualMidi_;p.manualCents=manualCents_;
+        p.manualMidi=manualMidi_;p.manualCents=manualCents_;p.contour=manualContour_;p.contourClockMs=contourClock;
         const float sustain=humanizeCents(human_,noteAge_);
         p.humanize=manualMidi_>=0?0.:sustain;
         p.retuneMs=std::max(stabilize_?8.f:0.f,speed_)*(manualMidi_>=0?1.f:1.f+.65f*sustain/18.f)+glide_;
@@ -181,6 +182,7 @@ private:
     }
     snap::Engine core_;
     int manualMidi_=-1,manualSpeed_=-1,manualStrength_=100,manualCents_=0,manualFormant_=-13,previousNote_=-1;
+    skellytune::classic::NoteContour manualContour_{};
     float noteAge_=0.f;
     skell::research::CausalFormantShift colour_;
     ResonanceFormantShift wideColour_;

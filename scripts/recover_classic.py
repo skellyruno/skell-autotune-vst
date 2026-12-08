@@ -158,6 +158,19 @@ def recover(root: Path, target: Path):
             raise ValueError("Unexpected Classic manual-target patch anchor")
         source = source.replace(before, after, 1)
     target.with_name("SnapCore.manual-reference.h").write_bytes(source.encode("utf-8"))
+    # Optional live contour controls; untouched legacy reference above.
+    contour_patches = [
+        ('#include <vector>', '#include <vector>\n#include "NoteContour.h"'),
+        ('    int      manualCents = 0;', '    int      manualCents = 0;\n    skellytune::classic::NoteContour contour{};\n    double contourClockMs = -1.;'),
+        ('        params_ = p;', '        params_ = p;\n        contourOrigin_ = n_;'),
+        ('            const double manualPeriod = manual>=24', '            double contourOffset=0.;\n            if(manual>=24&&manual<=107&&params_.contour.active()&&params_.contourClockMs>=0.){\n                const double time=params_.contourClockMs+double(n-contourOrigin_)*1000./sr_;\n                const double measured=6900.+1200.*(std::log2(sr_/params_.refHz)-lg);\n                contourOffset=params_.contour.offset(time,measured);\n            }\n            const double manualPeriod = manual>=24'),
+        ('std::clamp(params_.manualCents,-50,50)/1200.0', '(std::clamp(params_.manualCents,-50,50)+contourOffset)/1200.0'),
+        ('    int64_t n_ = 0;', '    int64_t contourOrigin_ = 0;\n    int64_t n_ = 0;'),
+    ]
+    for before, after in contour_patches:
+        if source.count(before) != 1:
+            raise ValueError("Unexpected contour anchor")
+        source = source.replace(before, after, 1)
     source = optimize_refinement(source)
     source = optimize_coarse_search(source)
     source = optimize_wide_refinement(source)

@@ -1084,21 +1084,21 @@ static int runSmoke(int argc, char** argv)
     const auto frozen=pitchGraph->voicedSamples();pitchGraph->setHeld(true);
     pitchGraph->push(220,220,0,1,440,.2f,.03f,20000,true);
     if(pitchGraph->voicedSamples()!=frozen)return 124;
-    if(!processor.addGraphEdit({10100,10600,59,35,50,25,-6}))return 125;
+    if(!processor.addGraphEdit({10100,10600,59,35,50,25,-6,{10350,5900,40,75,25}}))return 125;
     juce::MemoryBlock saved;processor.getStateInformation(saved);
     auto restoredStorage=std::make_unique<HumHouseVocalTuneProcessor>();auto& restored=*restoredStorage;restored.setStateInformation(saved.getData(),int(saved.getSize()));
     const auto recalled=restored.graphEdit(skelly::PitchEditTimeline::kCapacity-1);
-    if(recalled.targetMidi!=59||recalled.speedMs!=35||recalled.strength!=50||recalled.cents!=25||recalled.formant!=-6)return 126;
+    if(recalled.targetMidi!=59||recalled.speedMs!=35||recalled.strength!=50||recalled.cents!=25||recalled.formant!=-6||recalled.contour!=skellytune::classic::NoteContour{10350,5900,40,75,25})return 126;
     auto legacyTree=juce::AudioProcessor::getXmlFromBinary(saved.getData(),int(saved.getSize()));
     if(!legacyTree)return 190;
     auto legacyState=juce::ValueTree::fromXml(*legacyTree);
     auto legacyNotes=legacyState.getChildWithName("GRAPH_EDITS");
     legacyNotes.removeProperty("version",nullptr);
-    for(auto note:legacyNotes){note.removeProperty("speedMs",nullptr);note.removeProperty("strength",nullptr);note.removeProperty("cents",nullptr);note.removeProperty("formant",nullptr);}
+    for(auto note:legacyNotes){note.removeProperty("speedMs",nullptr);note.removeProperty("strength",nullptr);note.removeProperty("cents",nullptr);note.removeProperty("formant",nullptr);for(const auto* property:{"contourAnchor","contourCenter","contourSlope","driftRetention","variationRetention"})note.removeProperty(property,nullptr);}
     juce::MemoryBlock legacyBytes;juce::AudioProcessor::copyXmlToBinary(*legacyState.createXml(),legacyBytes);
     restored.setStateInformation(legacyBytes.getData(),int(legacyBytes.getSize()));
     const auto legacyEdit=restored.graphEdit(skelly::PitchEditTimeline::kCapacity-1);
-    if(legacyEdit.targetMidi!=59||legacyEdit.speedMs!=-1||legacyEdit.strength!=100||legacyEdit.cents!=0||legacyEdit.formant!=-13)return 191;
+    if(legacyEdit.targetMidi!=59||legacyEdit.speedMs!=-1||legacyEdit.strength!=100||legacyEdit.cents!=0||legacyEdit.formant!=-13||legacyEdit.contour.active()||legacyEdit.contour.valid())return 191;
     if(!processor.undoGraphEdit()||processor.graphEdit(skelly::PitchEditTimeline::kCapacity-1).valid())return 127;
     if(!processor.redoGraphEdit()||processor.graphEdit(skelly::PitchEditTimeline::kCapacity-1).targetMidi!=59||processor.graphEdit(skelly::PitchEditTimeline::kCapacity-1).speedMs!=35||processor.graphEdit(skelly::PitchEditTimeline::kCapacity-1).strength!=50)return 132;
     if(!processor.splitGraphEdit(10300)||!processor.joinGraphEdit(10200))return 133;

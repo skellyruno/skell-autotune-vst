@@ -1,5 +1,6 @@
 #pragma once
 #include "GraphPaintCache.h"
+#include "NoteContour.h"
 #include <limits>
 
 namespace humtune::graph {
@@ -49,7 +50,7 @@ template<class RecordAt> int savedHit(int capacity,RecordAt recordAt,int64_t sta
     return -1;
 }
 // Measured detector statistics, not resynthesized audio or a vibrato model.
-struct NoteStats {size_t frames=0;double center=0.,spreadCents=0.,driftCents=0.,residualCents=0.;bool trendValid=false;};
+struct NoteStats {size_t frames=0;double center=0.,spreadCents=0.,driftCents=0.,residualCents=0.;bool trendValid=false;skellytune::classic::NoteContour contour{};};
 template<class SampleAt> NoteStats noteStats(size_t count,SampleAt at,double start,double end) noexcept {
     NoteStats result;double m2=0.,meanTime=0.,timeM2=0.,cov=0.,first=-1.,last=-1.;
     if(!std::isfinite(start)||!std::isfinite(end)||end<=start)return result;
@@ -66,6 +67,11 @@ template<class SampleAt> NoteStats noteStats(size_t count,SampleAt at,double sta
     if(result.frames>1)result.spreadCents=100.*std::sqrt(std::max(0.,m2/result.frames));
     if(result.frames>=5&&last-first>=.12&&timeM2>1.e-10){
         result.trendValid=true;result.driftCents=100.*cov/timeM2*(last-first);
+        const double slope=100.*cov/timeM2,anchor=start+meanTime;
+        if(std::abs(slope)<=2400.&&anchor>=0.&&anchor<=2147483.647&&result.frames>=.5*(last-first)/.015){
+            const auto stamp=int64_t(std::llround(anchor*1000.));
+            result.contour={stamp,int(std::clamp(std::llround(result.center*100.+slope*(stamp*.001-anchor)),0ll,12700ll)),int(std::lround(slope)),0,0};
+        }
         result.residualCents=100.*std::sqrt(std::max(0.,(m2-cov*cov/timeM2)/result.frames));
     }
     return result;

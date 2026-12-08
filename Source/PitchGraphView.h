@@ -136,6 +136,9 @@ public:
             Segment target;Record correction;
             if(saved>=0){correction=getEdit(saved);target={correction.startMs*.001,correction.endMs*.001,correction.targetMidi,2};}
             else if(raw>=0){target=segs.first[size_t(raw)];correction={int64_t(std::llround(target.start*1000.)),int64_t(std::llround(target.end*1000.)),target.note};}
+            // Reuse the originally stored trend after moving/splitting an edit.
+            // Capture is optional once the compact model has been saved.
+            const auto model=correction.contour.valid()?correction.contour:humtune::graph::noteStats(count,[this](size_t i){return sampleAt(i);},target.start,target.end).contour;
             juce::PopupMenu menu;
             if(saved>=0){menu.addItem(1,"Split here");menu.addItem(2,"Join with next (same settings)");menu.addItem(3,"Erase edit");menu.addSeparator();}
             else if(raw>=0&&hostClock){menu.addItem(7,"Pin detected note to semitone",bool(onEdit)&&target.note>=24&&target.note<=107);menu.addSeparator();}
@@ -148,13 +151,19 @@ public:
                 formant.addItem(700,"Global formant",true,correction.formant==-13);
                 for(int st=-12;st<=12;st+=3)formant.addItem(730+st,juce::String(st)+" st",true,correction.formant==st);
                 menu.addSubMenu("Note retune",speed);menu.addSubMenu("Note strength",strength);
-                menu.addSubMenu("Fine pitch",fine);menu.addSubMenu("Note formant",formant);menu.addSeparator();
+                menu.addSubMenu("Fine pitch",fine);menu.addSubMenu("Note formant",formant);
+                if(model.valid()){
+                    juce::PopupMenu drift,variation;
+                    for(int pct:{0,25,50,75,100}){drift.addItem(800+pct,juce::String(pct)+"%",true,correction.contour.drift==pct);variation.addItem(1000+pct,juce::String(pct)+"%",true,correction.contour.variation==pct);}
+                    menu.addSubMenu("Preserve pitch drift",drift);menu.addSubMenu("Preserve pitch variation",variation);
+                }
+                menu.addSeparator();
             }
             if(saved>=0||raw>=0)menu.addItem(6,"Focus note");
             menu.addItem(5,"Fit recent capture",count>0);
             menu.addItem(4,"Clear captured pitch history",bool(onClearCapture));
             auto safe=juce::Component::SafePointer<PitchGraphView>(this);
-            menu.showMenuAsync(juce::PopupMenu::Options().withTargetComponent(this).withTargetScreenArea({e.getScreenX(),e.getScreenY(),1,1}),[safe,stamp,target,correction](int action) mutable {
+            menu.showMenuAsync(juce::PopupMenu::Options().withTargetComponent(this).withTargetScreenArea({e.getScreenX(),e.getScreenY(),1,1}),[safe,stamp,target,correction,model](int action) mutable {
                 if(!safe)return;
                 if(action==1)safe->showResult(safe->onSplit&&safe->onSplit(stamp),"Split saved edit","Cannot split: minimum 30 ms per part or edit limit reached");
                 if(action==2)safe->showResult(safe->onJoin&&safe->onJoin(stamp),"Joined adjacent edits","Join requires adjacent edits with identical settings");
@@ -162,13 +171,15 @@ public:
                 if(action==4&&safe->onClearCapture){safe->onClearCapture();safe->clear();safe->showResult(true,"Capture cleared; saved edits retained","");}
                 if(action==5&&safe->count)safe->focusInterval(safe->sampleAt(0).time,safe->sampleAt(safe->count-1).time,-1);
                 if(action==6)safe->focusInterval(target.start,target.end,target.note);
-                if(action==7||(action>=100&&action<=201)||(action>=300&&action<=400)||(action>=500&&action<=600)||action==700||(action>=718&&action<=742)){
+                if(action==7||(action>=100&&action<=201)||(action>=300&&action<=400)||(action>=500&&action<=600)||action==700||(action>=718&&action<=742)||(action>=800&&action<=900)||(action>=1000&&action<=1100)){
                     if(action==100)correction.speedMs=-1;
                     else if(action>=101&&action<=201)correction.speedMs=action-101;
                     else if(action>=300&&action<=400)correction.strength=action-300;
                     else if(action>=500&&action<=600)correction.cents=action-550;
                     else if(action==700)correction.formant=-13;
                     else if(action>=718&&action<=742)correction.formant=action-730;
+                    else if(action>=800&&action<=900&&model.valid()){correction.contour=model;correction.contour.drift=action-800;}
+                    else if(action>=1000&&action<=1100&&model.valid()){correction.contour=model;correction.contour.variation=action-1000;}
                     if(safe->onEdit&&safe->hostClock){
                         const bool ok=safe->onEdit(correction);
                         if(ok){safe->dragSegment=target;safe->dragCorrection=correction;safe->selectedSaved=true;safe->selected=-1;safe->status.clear();safe->repaint();}
@@ -205,8 +216,8 @@ public:
         if(dragTarget!=dragSegment.note&&onEdit){
             const auto start=int64_t(std::llround(dragSegment.start*1000.));
             const auto end=int64_t(std::llround(dragSegment.end*1000.));
-            const bool ok=onEdit({start,end,dragTarget,dragCorrection.speedMs,dragCorrection.strength,dragCorrection.cents,dragCorrection.formant});
-            if(ok){dragSegment.note=dragTarget;dragCorrection={start,end,dragTarget,dragCorrection.speedMs,dragCorrection.strength,dragCorrection.cents,dragCorrection.formant};selected=-1;selectedSaved=true;}
+            const bool ok=onEdit({start,end,dragTarget,dragCorrection.speedMs,dragCorrection.strength,dragCorrection.cents,dragCorrection.formant,dragCorrection.contour});
+            if(ok){dragSegment.note=dragTarget;dragCorrection={start,end,dragTarget,dragCorrection.speedMs,dragCorrection.strength,dragCorrection.cents,dragCorrection.formant,dragCorrection.contour};selected=-1;selectedSaved=true;}
             showResult(ok,"Pitch edit saved","Edit rejected: range or 48-edit capacity");
         }
         repaint();
@@ -231,6 +242,7 @@ public:
             if(selectedSaved)info+="  |  Speed "+(dragCorrection.speedMs<0?juce::String("Global"):juce::String(dragCorrection.speedMs)+"ms")+"  |  "+juce::String(dragCorrection.strength)+"%";
             if(selectedSaved&&dragCorrection.cents!=0)info+="  |  Fine "+juce::String(dragCorrection.cents)+"c";
             if(selectedSaved&&dragCorrection.formant!=-13)info+="  |  Formant "+juce::String(dragCorrection.formant)+"st";
+            if(selectedSaved&&dragCorrection.contour.active())info+="  |  Drift "+juce::String(dragCorrection.contour.drift)+"%  Var "+juce::String(dragCorrection.contour.variation)+"%";
             if(stats.frames){const int cents=juce::roundToInt(100.*(stats.center-target)-(selectedSaved?dragCorrection.cents:0));
                 info+="  |  Input "+juce::String(cents>=0?"+":"")+juce::String(cents)+"c  |  Spread "+juce::String(juce::roundToInt(stats.spreadCents))+"c";
                 if(stats.trendValid)info+="  |  Drift "+juce::String(juce::roundToInt(stats.driftCents))+"c  |  Residual "+juce::String(juce::roundToInt(stats.residualCents))+"c";}

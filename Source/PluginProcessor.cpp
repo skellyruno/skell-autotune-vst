@@ -380,7 +380,7 @@ void HumHouseVocalTuneProcessor::processBlock (juce::AudioBuffer<float>& buffer,
     if(channels>=1&&channels<=2)for(int offset=0;offset<frames;){
         const double stamp=editClock<0?-1.:editClock+offset*1000./graphSampleRate;
         const auto edit=audioGraphEdits.editAt(stamp);
-        engine.setManualCorrection(edit.targetMidi,edit.speedMs,edit.strength,edit.cents,edit.formant);
+        engine.setManualCorrection(edit.targetMidi,edit.speedMs,edit.strength,edit.cents,edit.formant,edit.contour);
         const int count=audioGraphEdits.framesUntilBoundary(editClock,offset,frames-offset,graphSampleRate);
         float* segment[]={buffer.getWritePointer(0,offset),channels==2?buffer.getWritePointer(1,offset):nullptr};
         engine.process(segment,channels,count,playing&&hostMs>=0?&graphCapture:nullptr,stamp);offset+=count;
@@ -533,7 +533,7 @@ void HumHouseVocalTuneProcessor::getStateInformation (juce::MemoryBlock& destDat
     state.setProperty("selectionFlags",int(getSelectionFlags()),nullptr);
     if(auto previous=state.getChildWithName("GRAPH_EDITS");previous.isValid())
         state.removeChild(previous,nullptr);
-    juce::ValueTree edits("GRAPH_EDITS");edits.setProperty("version",3,nullptr);
+    juce::ValueTree edits("GRAPH_EDITS");edits.setProperty("version",4,nullptr);
     {const juce::ScopedLock lock(editWriter);
     const auto snapshot=pitchEdits.writerSnapshot();
     for(int i=0;i<snapshot.count;++i){
@@ -542,6 +542,9 @@ void HumHouseVocalTuneProcessor::getStateInformation (juce::MemoryBlock& destDat
         item.setProperty("end",juce::var(juce::int64(e.endMs)),nullptr);item.setProperty("midi",e.targetMidi,nullptr);
         item.setProperty("speedMs",e.speedMs,nullptr);item.setProperty("strength",e.strength,nullptr);
         item.setProperty("cents",e.cents,nullptr);item.setProperty("formant",e.formant,nullptr);
+        item.setProperty("contourAnchor",juce::int64(e.contour.anchorMs),nullptr);
+        item.setProperty("contourCenter",e.contour.centerCents,nullptr);item.setProperty("contourSlope",e.contour.slopeCentsPerSec,nullptr);
+        item.setProperty("driftRetention",e.contour.drift,nullptr);item.setProperty("variationRetention",e.contour.variation,nullptr);
         edits.appendChild(item,nullptr);
     }
     }
@@ -586,7 +589,9 @@ void HumHouseVocalTuneProcessor::setStateInformation (const void* data, int size
                 humtune::GraphEditStore::Record record{static_cast<juce::int64>(item.getProperty("start",-1)),
                     static_cast<juce::int64>(item.getProperty("end",-1)),static_cast<int>(item.getProperty("midi",-1)),
                     static_cast<int>(item.getProperty("speedMs",-1)),static_cast<int>(item.getProperty("strength",100)),
-                    static_cast<int>(item.getProperty("cents",0)),static_cast<int>(item.getProperty("formant",-13))};
+                    static_cast<int>(item.getProperty("cents",0)),static_cast<int>(item.getProperty("formant",-13)),
+                    {static_cast<juce::int64>(item.getProperty("contourAnchor",-1)),static_cast<int>(item.getProperty("contourCenter",0)),
+                    static_cast<int>(item.getProperty("contourSlope",0)),static_cast<int>(item.getProperty("driftRetention",0)),static_cast<int>(item.getProperty("variationRetention",0))}};
                 if(humtune::GraphEditStore::acceptable(record))snapshot.records[size_t(snapshot.count++)]=record;
             }
             pitchEdits.restore(snapshot);

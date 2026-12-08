@@ -1,5 +1,6 @@
 #pragma once
 #include "PitchEditTimeline.hpp"
+#include "NoteContour.h"
 #include <array>
 #include <atomic>
 #include <cmath>
@@ -16,6 +17,7 @@ public:
     struct Record {
         int64_t startMs=-1,endMs=-1;
         int targetMidi=-1,speedMs=-1,strength=100,cents=0,formant=-13;
+        skellytune::classic::NoteContour contour{};
         bool valid() const noexcept {return skelly::PitchEditRecord{startMs,endMs,targetMidi}.valid();}
     };
     static constexpr int capacity=skelly::PitchEditTimeline::kCapacity;
@@ -37,7 +39,7 @@ public:
             return std::clamp(int(std::ceil((next-blockMs)*rate/1000.-offset-1.e-7)),1,remaining);
         }
     };
-    static bool acceptable(Record r) noexcept{return skelly::PitchEditTimeline::acceptable({r.startMs,r.endMs,r.targetMidi})&&r.targetMidi>=24&&r.targetMidi<=107&&r.speedMs>=-1&&r.speedMs<=100&&r.strength>=0&&r.strength<=100&&r.cents>=-50&&r.cents<=50&&r.formant>=-13&&r.formant<=12;}
+    static bool acceptable(Record r) noexcept{return skelly::PitchEditTimeline::acceptable({r.startMs,r.endMs,r.targetMidi})&&r.targetMidi>=24&&r.targetMidi<=107&&r.speedMs>=-1&&r.speedMs<=100&&r.strength>=0&&r.strength<=100&&r.cents>=-50&&r.cents<=50&&r.formant>=-13&&r.formant<=12&&r.contour.acceptable();}
     // All writer methods are called under the processor's writer lock.
     bool add(Record r) noexcept {
         if(!acceptable(r))return false;
@@ -46,8 +48,8 @@ public:
         // uncovered tails; reject if full instead of dropping old corrections.
         for(int i=0;i<current.count;++i){auto old=current.records[size_t(i)];
             if(old.endMs<=r.startMs||old.startMs>=r.endMs){if(!append(next,old))return false;continue;}
-            if(old.startMs<r.startMs&&!append(next,{old.startMs,r.startMs,old.targetMidi,old.speedMs,old.strength,old.cents,old.formant}))return false;
-            if(old.endMs>r.endMs&&!append(next,{r.endMs,old.endMs,old.targetMidi,old.speedMs,old.strength,old.cents,old.formant}))return false;
+            if(old.startMs<r.startMs&&!append(next,{old.startMs,r.startMs,old.targetMidi,old.speedMs,old.strength,old.cents,old.formant,old.contour}))return false;
+            if(old.endMs>r.endMs&&!append(next,{r.endMs,old.endMs,old.targetMidi,old.speedMs,old.strength,old.cents,old.formant,old.contour}))return false;
         }
         if(!append(next,r))return false;
         return commit(next);
@@ -61,16 +63,16 @@ public:
         const int i=find(at);if(i<0||current.count==capacity)return false;
         auto next=current;auto& r=next.records[size_t(i)];
         if(at-r.startMs<30||r.endMs-at<30)return false;
-        const Record right{at,r.endMs,r.targetMidi,r.speedMs,r.strength,r.cents,r.formant};r.endMs=at;
+        const Record right{at,r.endMs,r.targetMidi,r.speedMs,r.strength,r.cents,r.formant,r.contour};r.endMs=at;
         // Insert adjacent in the original precedence order, including old sessions.
         for(int j=next.count;j>i+1;--j)next.records[size_t(j)]=next.records[size_t(j-1)];
         next.records[size_t(i+1)]=right;++next.count;return commit(next);
     }
     bool joinAt(int64_t at) noexcept {
         const int i=find(at);if(i<0)return false;const auto a=current.records[size_t(i)];int other=-1;
-        for(int j=0;j<current.count;++j){const auto b=current.records[size_t(j)];if(j!=i&&a.targetMidi==b.targetMidi&&a.speedMs==b.speedMs&&a.strength==b.strength&&a.cents==b.cents&&a.formant==b.formant&&a.endMs==b.startMs){other=j;break;}}
+        for(int j=0;j<current.count;++j){const auto b=current.records[size_t(j)];if(j!=i&&a.targetMidi==b.targetMidi&&a.speedMs==b.speedMs&&a.strength==b.strength&&a.cents==b.cents&&a.formant==b.formant&&a.contour==b.contour&&a.endMs==b.startMs){other=j;break;}}
         if(other<0)return false;
-        const auto b=current.records[size_t(other)];const Record merged{a.startMs,b.endMs,a.targetMidi,a.speedMs,a.strength,a.cents,a.formant};
+        const auto b=current.records[size_t(other)];const Record merged{a.startMs,b.endMs,a.targetMidi,a.speedMs,a.strength,a.cents,a.formant,a.contour};
         if(!acceptable(merged))return false;
         // Do not merge across a legacy overlapping record with different priority.
         for(int j=0;j<current.count;++j){const auto r=current.records[size_t(j)];if(j!=i&&j!=other&&r.startMs<merged.endMs&&r.endMs>merged.startMs)return false;}
@@ -88,7 +90,7 @@ public:
         const auto before=revision.load();if((before&1u)||before==seen)return false;
         Snapshot fresh;fresh.count=publishedCount.load();
         if(fresh.count<0||fresh.count>capacity)return false;
-        for(int i=0;i<fresh.count;++i){const auto& slot=published[size_t(i)];fresh.records[size_t(i)]={slot.start.load(),slot.end.load(),slot.note.load(),slot.speed.load(),slot.strength.load(),slot.cents.load(),slot.formant.load()};}
+        for(int i=0;i<fresh.count;++i){const auto& slot=published[size_t(i)];fresh.records[size_t(i)]={slot.start.load(),slot.end.load(),slot.note.load(),slot.speed.load(),slot.strength.load(),slot.cents.load(),slot.formant.load(),slot.contour.load()};}
         if(revision.load()!=before)return false;
         dest=fresh;seen=before;return true;
     }
@@ -97,22 +99,27 @@ public:
         const auto before=revision.load();if(before&1u)return {};
         const int i=slot-(capacity-publishedCount.load());
         if(i<0||i>=capacity)return {};
-        const auto& p=published[size_t(i)];Record r{p.start.load(),p.end.load(),p.note.load(),p.speed.load(),p.strength.load(),p.cents.load(),p.formant.load()};
+        const auto& p=published[size_t(i)];Record r{p.start.load(),p.end.load(),p.note.load(),p.speed.load(),p.strength.load(),p.cents.load(),p.formant.load(),p.contour.load()};
         return revision.load()==before&&acceptable(r)?r:Record{};
     }
 private:
     static bool append(Snapshot& s,Record r) noexcept {if(s.count>=capacity)return false;s.records[size_t(s.count++)]=r;return true;}
-    static bool equal(Record a,Record b) noexcept{return a.startMs==b.startMs&&a.endMs==b.endMs&&a.targetMidi==b.targetMidi&&a.speedMs==b.speedMs&&a.strength==b.strength&&a.cents==b.cents&&a.formant==b.formant;}
+    static bool equal(Record a,Record b) noexcept{return a.startMs==b.startMs&&a.endMs==b.endMs&&a.targetMidi==b.targetMidi&&a.speedMs==b.speedMs&&a.strength==b.strength&&a.cents==b.cents&&a.formant==b.formant&&a.contour==b.contour;}
     int find(int64_t at) const noexcept {for(int i=current.count-1;i>=0;--i){auto r=current.records[size_t(i)];if(at>=r.startMs&&at<r.endMs)return i;}return -1;}
     static void push(std::array<Snapshot,historyCapacity>& h,int& n,const Snapshot& s) noexcept {if(n==historyCapacity){for(int i=1;i<n;++i)h[size_t(i-1)]=h[size_t(i)];--n;}h[size_t(n++)]=s;}
     bool commit(const Snapshot& next) noexcept {if(next.count==current.count&&std::equal(next.records.begin(),next.records.begin()+next.count,current.records.begin(),equal))return false;push(undoHistory,undoCount,current);redoCount=0;current=next;publish();return true;}
     void publish() noexcept {
         // Sequentially consistent atomics intentionally make the bounded
         // snapshot protocol portable. No spinning reader or realtime lock.
-        revision.fetch_add(1);for(int i=0;i<current.count;++i){auto& p=published[size_t(i)];const auto r=current.records[size_t(i)];p.start.store(r.startMs);p.end.store(r.endMs);p.note.store(r.targetMidi);p.speed.store(r.speedMs);p.strength.store(r.strength);p.cents.store(r.cents);p.formant.store(r.formant);}
+        revision.fetch_add(1);for(int i=0;i<current.count;++i){auto& p=published[size_t(i)];const auto r=current.records[size_t(i)];p.start.store(r.startMs);p.end.store(r.endMs);p.note.store(r.targetMidi);p.speed.store(r.speedMs);p.strength.store(r.strength);p.cents.store(r.cents);p.formant.store(r.formant);p.contour.store(r.contour);}
         publishedCount.store(current.count);revision.fetch_add(1);
     }
-    struct AtomicRecord{std::atomic<int64_t> start{-1},end{-1};std::atomic<int> note{-1},speed{-1},strength{100},cents{0},formant{-13};};
+    struct AtomicContour {
+        std::atomic<int64_t> anchor{-1};std::atomic<int> center{0},slope{0},drift{0},variation{0};
+        skellytune::classic::NoteContour load() const noexcept{return {anchor.load(),center.load(),slope.load(),drift.load(),variation.load()};}
+        void store(skellytune::classic::NoteContour c) noexcept{anchor.store(c.anchorMs);center.store(c.centerCents);slope.store(c.slopeCentsPerSec);drift.store(c.drift);variation.store(c.variation);}
+    };
+    struct AtomicRecord{std::atomic<int64_t> start{-1},end{-1};std::atomic<int> note{-1},speed{-1},strength{100},cents{0},formant{-13};AtomicContour contour;};
     static_assert(std::atomic<int64_t>::is_always_lock_free&&std::atomic<int>::is_always_lock_free,"Graph requires lock-free native atomics");
     Snapshot current;
     std::array<Snapshot,historyCapacity> undoHistory{},redoHistory{};

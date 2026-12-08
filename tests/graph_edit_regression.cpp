@@ -47,6 +47,19 @@ int main(){
     need(!advanced.add({600,700,60,10,50,51,0})&&!advanced.add({600,700,60,10,50,0,13}),"advanced bounds");
     Store::Snapshot advancedRead;uint64_t advancedRevision=~uint64_t{0};
     need(advanced.read(advancedRead,advancedRevision)&&advancedRead.editAt(450).cents==-25&&advancedRead.editAt(450).formant==9,"advanced publication");
+    using Contour=skellytune::classic::NoteContour;
+    const Contour model{300,5700,40,100,25};
+    Store contours;need(contours.add({100,500,57,35,50,25,-6,model}),"contour insert");
+    need(contours.add({200,400,59}),"contour overlap");
+    need(contours.writerSnapshot().editAt(150).contour==model&&contours.writerSnapshot().editAt(450).contour==model,"contour tails preserve anchor");
+    need(contours.splitAt(450)&&contours.joinAt(420),"contour split and join");
+    need(contours.add({400,500,57,35,50,25,-6,{300,5700,40,25,100}}),"contour replacement");
+    need(contours.undo()&&contours.writerSnapshot().editAt(450).contour==model,"contour undo");
+    need(contours.redo()&&contours.writerSnapshot().editAt(450).contour.variation==100,"contour redo");
+    need(!contours.add({600,700,60,-1,100,0,-13,{300,5700,40,101,25}}),"contour bounds");
+    Store::Snapshot contourRead;uint64_t contourRev=~uint64_t{0};
+    need(contours.read(contourRead,contourRev)&&contourRead.editAt(450).contour.variation==100,"contour publication");
+    need(std::abs(model.offset(800,5740)-25.)<1.e-9,"independent contour weighting");
     Store full;for(int i=0;i<Store::capacity;++i)need(full.add({i*100,i*100+50,60}),"fill graph");
     need(!full.add({10000,10050,61})&&full.writerSnapshot().count==Store::capacity,"no eviction");
     need(full.add({0,50,62})&&full.writerSnapshot().count==Store::capacity,"replace at capacity");
@@ -54,9 +67,9 @@ int main(){
     Store::Snapshot old;old.count=2;old.records[0]={100,500,57};old.records[1]={200,400,59};store.restore(old);
     need(!store.undo()&&store.read(audio,rev)&&audio.targetAt(300)==59,"legacy restore");
     // Hammer whole-state publication: an audio reader must never see a torn transaction.
-    Store concurrent;Store::Snapshot a,b;a.count=b.count=2;a.records[0]={100,200,57,5,25};a.records[1]={200,300,57,5,25};b.records[0]={100,200,59,75,100};b.records[1]={200,300,59,75,100};
+    Store concurrent;Store::Snapshot a,b;a.count=b.count=2;a.records[0]={100,200,57,5,25,0,-13,{150,5700,40,100,25}};a.records[1]={200,300,57,5,25,0,-13,{150,5700,40,100,25}};b.records[0]={100,200,59,75,100,0,-13,{250,5900,-40,0,100}};b.records[1]={200,300,59,75,100,0,-13,{250,5900,-40,0,100}};
     concurrent.restore(a);std::atomic<bool> done=false;std::thread writer([&]{for(int i=0;i<10000;++i)concurrent.restore(i%2?a:b);done=true;});
-    Store::Snapshot stable;uint64_t seen=~uint64_t{0};int reads=0;do{if(concurrent.read(stable,seen)){need(stable.count==2&&stable.targetAt(150)==stable.targetAt(250)&&stable.editAt(150).speedMs==stable.editAt(250).speedMs&&stable.editAt(150).strength==stable.editAt(250).strength&&((stable.targetAt(150)==57&&stable.editAt(150).speedMs==5&&stable.editAt(150).strength==25)||(stable.targetAt(150)==59&&stable.editAt(150).speedMs==75&&stable.editAt(150).strength==100)),"torn graph transaction");++reads;}}while(!done.load());writer.join();need(reads>0||concurrent.read(stable,seen),"snapshot unavailable");
+    Store::Snapshot stable;uint64_t seen=~uint64_t{0};int reads=0;do{if(concurrent.read(stable,seen)){need(stable.count==2&&stable.targetAt(150)==stable.targetAt(250)&&stable.editAt(150).speedMs==stable.editAt(250).speedMs&&stable.editAt(150).strength==stable.editAt(250).strength&&stable.editAt(150).contour==stable.editAt(250).contour&&stable.editAt(150).contour.centerCents==100*stable.targetAt(150)&&((stable.targetAt(150)==57&&stable.editAt(150).speedMs==5&&stable.editAt(150).strength==25)||(stable.targetAt(150)==59&&stable.editAt(150).speedMs==75&&stable.editAt(150).strength==100)),"torn graph transaction");++reads;}}while(!done.load());writer.join();need(reads>0||concurrent.read(stable,seen),"snapshot unavailable");
     struct Frame{double time;float pitch;};
     std::vector<Frame> frames{{.02,60},{.04,60.2f},{.06,61.1f},{.08,60.1f},{.10,-1},{.12,60.2f},{.14,62},{.16,62.1f},{.18,62},{.20,62.1f},{.24,-1},{.28,-1},{.32,64},{.34,64}};
     auto seg=humtune::graph::segment<32>(frames.size(),[&](size_t i){return frames[i];});
@@ -146,6 +159,9 @@ int main(){
     const auto trend=noteStats(linear.size(),[&](size_t i){return linear[i];},0.,.401);
     need(trend.trendValid&&std::abs(trend.driftCents-50.)<.001&&trend.residualCents<.001,"linear drift versus residual");
     need(!stats.trendValid,"short note cannot estimate trend");
+    need(trend.contour.valid()&&trend.contour.anchorMs==200&&trend.contour.centerCents==6025&&trend.contour.slopeCentsPerSec==125,"fitted contour model");
+    std::vector<Frame> sparseTrend{{0.,60.f},{1.,60.f},{2.,60.f},{3.,60.f},{4.,60.f}};
+    need(!noteStats(sparseTrend.size(),[&](size_t i){return sparseTrend[i];},0.,4.1).contour.valid(),"sparse capture cannot create contour");
     const auto focus=focusWindow(10.,10.2,0.,30.);
     need(focus.seconds==.5&&std::abs(focus.end-10.35)<1.e-9,"focus short note with context");
     const auto fit=focusWindow(0.,122.88,0.,122.88);
