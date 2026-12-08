@@ -1,0 +1,51 @@
+#pragma once
+#include "GraphPaintCache.h"
+#include <limits>
+
+namespace humtune::graph {
+// Horizontal and vertical follow are independent: manual pitch navigation
+// must not strand the timeline. Reset returns to both automatic axes.
+struct FollowAxes {
+    bool time=true,pitch=true;
+    void hold() noexcept {time=false;}
+    void panPitch() noexcept {pitch=false;}
+    void live() noexcept {time=pitch=true;}
+};
+inline double boundedEnd(double requested,double oldest,double newest,double window) noexcept {
+    if(!std::isfinite(requested)||!std::isfinite(oldest)||!std::isfinite(newest)||!std::isfinite(window)||window<=0.)return 0.;
+    newest=std::max(oldest,newest);
+    return std::clamp(requested,std::min(newest,oldest+window),newest);
+}
+// Use unrounded timeline time: blank space before time zero is not note zero.
+inline double pointerTime(double x,double left,double right,double end,double window) noexcept {
+    if(!std::isfinite(x)||!std::isfinite(left)||!std::isfinite(right)||!std::isfinite(end)||!std::isfinite(window)||right<=left||window<=0.)return -1.;
+    return end-std::clamp((right-x)/(right-left),0.,1.)*window;
+}
+// Prefer an actual interval hit, then the nearest pitch, then the closest
+// time edge. Never let an earlier note's tolerance steal an adjacent note.
+template<size_t Capacity> int noteHit(const std::pair<std::array<Segment,Capacity>,size_t>& notes,double at,int pitch) noexcept {
+    if(!std::isfinite(at)||at<0.)return -1;
+    int best=-1,bestOutside=2,bestPitch=2;double bestDistance=std::numeric_limits<double>::infinity();
+    for(size_t i=firstIntersecting(notes,at-.015);i<notes.second;++i){
+        const auto& n=notes.first[i];if(n.start>at+.015)break;
+        const int pitchDistance=std::abs(n.note-pitch);if(pitchDistance>1)continue;
+        const bool inside=at>=n.start&&at<n.end;
+        const double distance=inside?0.:std::min(std::abs(at-n.start),std::abs(at-n.end));
+        if(distance>.015)continue;
+        const int outside=inside?0:1;
+        if(outside<bestOutside||(outside==bestOutside&&(pitchDistance<bestPitch||(pitchDistance==bestPitch&&distance<bestDistance)))){
+            best=int(i);bestOutside=outside;bestPitch=pitchDistance;bestDistance=distance;
+        }
+    }
+    return best;
+}
+// Legacy saved edits can overlap. Audio uses the newest matching interval;
+// the mouse must not target a hidden older record at a different pitch.
+template<class RecordAt> int savedHit(int capacity,RecordAt recordAt,int64_t stamp,int pitch) noexcept {
+    if(stamp<0)return -1;
+    for(int i=capacity-1;i>=0;--i){const auto r=recordAt(i);
+        if(r.valid()&&stamp>=r.startMs&&stamp<r.endMs)return std::abs(r.targetMidi-pitch)<=1?i:-1;
+    }
+    return -1;
+}
+} // namespace humtune::graph

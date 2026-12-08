@@ -1,6 +1,7 @@
 #include "../Source/GraphEditStore.h"
 #include "../Source/GraphSegmentation.h"
 #include "../Source/GraphPaintCache.h"
+#include "../Source/GraphInteraction.h"
 #include "../Source/GraphCapture.h"
 #include <cstdlib>
 #include <iostream>
@@ -98,6 +99,24 @@ int main(){
     for(int i=0;i<5000;++i){const double start=.025*i;size_t expected=0;
         while(expected<notes.second&&notes.first[expected].end<start)++expected;
         need(expected==humtune::graph::firstIntersecting(notes,start),"visible segment lookup parity");}
+    using namespace humtune::graph;
+    FollowAxes axes;axes.panPitch();need(axes.time&&!axes.pitch,"pitch pan must preserve timeline follow");
+    axes.hold();need(!axes.time&&!axes.pitch,"hold preserves manual pitch");axes.live();need(axes.time&&axes.pitch,"live restores both axes");
+    need(pointerTime(0,0,100,1.,3.)==-2.,"negative blank timeline must not hit note zero");
+    need(pointerTime(50,0,100,10.,4.)==8.,"pointer time maps viewport");
+    need(boundedEnd(-5.,10.,20.,3.)==13.&&boundedEnd(50.,10.,20.,3.)==20.,"pan clamps to captured extent");
+    need(boundedEnd(0.,10.,11.,3.)==11.,"short history has valid pan bound");
+    std::pair<std::array<Segment,4>,size_t> boundary{};boundary.second=3;
+    boundary.first[0]={0.,.1,60,6};boundary.first[1]={.1,.2,61,6};boundary.first[2]={.22,.3,62,5};
+    need(noteHit(boundary,.105,60)==1,"actual interval outranks adjacent tolerance");
+    need(noteHit(boundary,.1,60)==1,"exclusive boundary belongs to next interval");
+    need(noteHit(boundary,.21,62)==2,"gap hit chooses closest pitch");
+    need(noteHit(boundary,.5,62)==-1&&noteHit(boundary,-.001,60)==-1,"empty space cannot select note");
+    std::array<Store::Record,2> legacyNotes{{{100,500,57},{200,400,59}}};
+    auto recordAt=[&](int i){return legacyNotes[size_t(i)];};
+    need(savedHit(2,recordAt,300,57)==-1,"hidden legacy note cannot steal edit");
+    need(savedHit(2,recordAt,300,59)==1&&savedHit(2,recordAt,400,57)==0,"visible saved note matches audio precedence");
+    std::cout<<"PASS independent navigation, exact hit priority and legacy overlap targeting\n";
     std::cout<<"PASS dense history and visible segment lookup\n";
     std::cout<<"PASS graph overlap, history, capacity, split/join, precise boundary, legacy restore, concurrent publication, robust note segmentation\n";
 }

@@ -195,7 +195,7 @@ static int runSmoke(int argc, char** argv)
     auto* scaleCombo=dynamic_cast<juce::ComboBox*>(scaleSelector);
     auto* voiceCombo=dynamic_cast<juce::ComboBox*>(range);
     if(!keyCombo||!scaleCombo||!voiceCombo||keyCombo->getSelectedId()!=0||scaleCombo->getSelectedId()!=0||voiceCombo->getSelectedId()!=0||
-       processor.getSelectionFlags()!=0||processor.getCurrentProgram()!=-1||processor.getUiTheme()!=1)return 151;
+       processor.getSelectionFlags()!=0||processor.getLegacyProgramIdentity()!=-1||processor.getCurrentProgram()!=0||processor.getUiTheme()!=1)return 151;
     for(auto* note:piano)if(note->getToggleState())return 152;
     if(!near(humanize->getValue(),0.)||!near(formant->getValue(),0.)||!near(a4Value->getValue(),440.)||speedNumber->getText()!="100")return 153;
     // No selections survive state round-trip. Old sessions without the
@@ -210,7 +210,13 @@ static int runSmoke(int argc, char** argv)
         restored->setStateInformation(old.getData(),int(old.getSize()));
         if(restored->getSelectionFlags()!=7)return 155;
     }
-    std::cout<<"PASS fresh neutral controls and legacy selection migration\n";
+    // VST3 uses getCurrentProgram()/(getNumPrograms()-1) for its default.
+    // Never return the internal custom-state sentinel to the host.
+    if(processor.getNumPrograms()>1){
+        const double normalized=double(processor.getCurrentProgram())/(processor.getNumPrograms()-1);
+        if(!std::isfinite(normalized)||normalized<0.||normalized>1.)return 176;
+    }
+    std::cout<<"PASS fresh neutral controls, normalized host program index and legacy selection migration\n";
     speed->setValue(1.0, juce::sendNotificationSync);
     if (speedNumber->getText() != "0")
     {

@@ -33,7 +33,11 @@ public:
     double getTailLengthSeconds() const override { return 0.0; }
 
     int  getNumPrograms() override;
-    int  getCurrentProgram() override { return currentPreset.load(std::memory_order_relaxed); }
+    // JUCE VST3 exposes a normalized program parameter when count > 1.
+    // -1 is valid internal metadata, but never a valid host program index.
+    // Keep legacy program count/order and normalized host mapping unchanged.
+    int getCurrentProgram() override { return std::max(0,getLegacyProgramIdentity()); }
+    int getLegacyProgramIdentity() const noexcept {return currentPreset.load(std::memory_order_relaxed);}
     void setCurrentProgram (int index) override;
     const juce::String getProgramName (int index) override;
     void changeProgramName (int, const juce::String&) override {}
@@ -172,7 +176,7 @@ private:
     std::atomic<float> inputLevel  { 0.0f };
     std::atomic<float> outputLevel { 0.0f };
 
-    // Default program index points at the verified quality-first program appended last.
+    // -1 means no legacy factory profile currently owns the parameter state.
     std::atomic<int> currentPreset {-1};
 
     struct Preset
