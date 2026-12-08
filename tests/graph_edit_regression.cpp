@@ -2,6 +2,7 @@
 #include "../Source/GraphSegmentation.h"
 #include "../Source/GraphPaintCache.h"
 #include "../Source/GraphInteraction.h"
+#include "../Source/GraphInspectorModel.h"
 #include "../Source/GraphCapture.h"
 #include <cstdlib>
 #include <iostream>
@@ -108,6 +109,17 @@ int main(){
     Contour denseContour;denseContour.curve={100,1100,{}};denseContour.curve.points=33;
     for(int i=0;i<33;++i)denseContour.curve.cents[size_t(i)]=i%2?100:-100;
     need(denseContour.acceptable()&&denseContour.curve.at(100)==-100&&denseContour.curve.at(131.25)==100&&denseContour.curve.at(115.625)==0,"dense interpolation");
+    {
+        humtune::graph::InspectorPatch patch;Store::Snapshot original,next;original.count=2;
+        original.records[0]={100,200,57,5,25,10,-6};original.records[1]={300,400,59,75,100,-10,3};
+        need(!patch.build(original,next),"empty inspector patch rejected");
+        patch.enabled[1]=true;patch.values[1]=47;patch.enabled[4]=true;patch.values[4]=67;
+        need(patch.build(original,next)&&next.records[0].strength==47&&next.records[1].strength==47&&next.records[0].speedMs==5&&next.records[1].speedMs==75,"mixed patch preserves unchecked settings");
+        need(next.records[0].contour.vibrato.rateTenths==67&&next.records[1].contour.vibrato.start==300,"individual vibrato anchors");
+        auto fixture=std::make_unique<Store>();fixture->restore(original);need(fixture->replaceGroup(original,next)&&fixture->undo()&&fixture->writerSnapshot().records[1]==original.records[1],"inspector one transaction undo");
+        patch.values[4]=91;need(!patch.build(original,next),"invalid inspector value rejected");
+        patch.values[4]=67;original.records[1].endMs=310;need(!patch.build(original,next),"short note rejects group vibrato atomically");
+    }
     auto denseStorage=std::make_unique<Store>();auto& denseStore=*denseStorage;
     need(denseStore.add({100,1100,57,0,100,0,-13,denseContour}),"dense store");
     Store::Snapshot denseRead;uint64_t denseRevision=~uint64_t{0};

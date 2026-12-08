@@ -1258,6 +1258,13 @@ static int runSmoke(int argc, char** argv)
     if(curveNote.targetMidi<zoomLow||curveNote.targetMidi>=zoomLow+6)return 241;
     {const auto image=pitchGraph->createComponentSnapshot(pitchGraph->getLocalBounds(),true);juce::FileOutputStream stream(outputDir.getChildFile("skellytune-graph-pitch-zoom.png"));juce::PNGImageFormat png;if(!image.isValid()||!stream.openedOk()||!png.writeImageToStream(image,stream))return 242;}
     if(processor.graphEdit(skelly::PitchEditTimeline::kCapacity-1)!=curveSaved||!pitchGraph->zoomPitchTo(24,.5))return 243;
+    auto controls=pitchGraph->createNoteInspector();if(!controls)return 245;
+    controls->setField(0,17);controls->setField(1,63);controls->setField(4,67);
+    {const auto image=controls->createComponentSnapshot(controls->getLocalBounds(),true);juce::FileOutputStream stream(outputDir.getChildFile("skellytune-graph-note-inspector.png"));juce::PNGImageFormat png;if(!image.isValid()||!stream.openedOk()||!png.writeImageToStream(image,stream))return 246;}
+    if(!controls->apply())return 247;
+    const auto controlled=processor.graphEdit(skelly::PitchEditTimeline::kCapacity-1);
+    if(controlled.speedMs!=17||controlled.strength!=63||controlled.contour.vibrato.rateTenths!=67||controlled.contour.curve!=curveSaved.contour.curve)return 248;
+    if(controls->apply()||!processor.undoGraphEdit()||processor.graphEdit(skelly::PitchEditTimeline::kCapacity-1)!=curveSaved)return 249;
     if(!processor.undoGraphEdit()||processor.graphEdit(skelly::PitchEditTimeline::kCapacity-1)!=curveNote)return 216;
     pitchGraph->setHeld(false);
     std::cout<<"PASS native level overview navigation, cache reuse and target curve transaction\n";

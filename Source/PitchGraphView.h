@@ -6,6 +6,7 @@
 #include "GraphPaintCache.h"
 #include "GraphInteraction.h"
 #include "GraphCapture.h"
+#include "GraphNoteInspector.h"
 #include <array>
 #include <algorithm>
 #include <cmath>
@@ -420,21 +421,37 @@ private:
         const float s=zoom();auto footer=getLocalBounds().toFloat().reduced(10*s).removeFromBottom(44*s);
         return footer.reduced(7*s,5*s).removeFromRight(56*s).reduced(1*s,3*s);
     }
+public:
+    std::unique_ptr<humtune::graph::NoteInspector> createNoteInspector(){
+        if(!held||!hostClock||!onGroup||dragging||curveDrawing||overviewDragging)return {};
+        Store::Snapshot original,expected;const bool grouped=group.count>0;
+        if(grouped){original=expected=group;for(int i=0;i<group.count;++i)if(groupRaw[size_t(i)])expected.records[size_t(i)].targetMidi=-1;}
+        else if(selectedSaved){
+            const double at=(dragCorrection.startMs+dragCorrection.endMs)*.0005;
+            const int slot=getEdit?humtune::graph::savedHit(Store::capacity,getEdit,int64_t(std::floor(at*1000.)),dragCorrection.targetMidi):-1;
+            if(slot<0||getEdit(slot)!=dragCorrection)return {};
+            original.count=expected.count=1;original.records[0]=expected.records[0]=dragCorrection;
+        }else{
+            const auto& segs=makeSegments();if(selected<0||size_t(selected)>=segs.second)return {};
+            const auto r=recordFor(segs.first[size_t(selected)]);if(!rawAvailable(r))return {};
+            original.count=expected.count=1;original.records[0]=expected.records[0]=r;expected.records[0].targetMidi=-1;
+        }
+        auto safe=juce::Component::SafePointer<PitchGraphView>(this);const auto epoch=++menuEpoch,revision=groupRevision;
+        return std::make_unique<humtune::graph::NoteInspector>(original,background,edge,labelColour(),accent,[safe,expected,epoch,revision,grouped](const Store::Snapshot& next){
+            if(!safe||!safe->held||!safe->hostClock||safe->menuEpoch!=epoch||safe->groupRevision!=revision||!safe->onGroup)return false;
+            if(!safe->onGroup(expected,next))return false;
+            if(grouped){safe->group=next;safe->groupRaw.fill(false);++safe->groupRevision;}
+            else {const auto r=next.records[0];safe->dragCorrection=r;safe->dragSegment={r.startMs*.001,r.endMs*.001,r.targetMidi,2};safe->selectedSaved=true;safe->selected=-1;}
+            ++safe->menuEpoch;safe->showResult(true,"Note settings saved","");return true;
+        });
+    }
+private:
     void openInspectorTools(){
         if(dragging||curveDrawing||overviewDragging)return;
         if(!held)setHeld(true);
         const auto area=toolsButton.getScreenBounds();
-        if(group.count>0){showGroupMenu(area);return;}
-        if(selectedSaved){
-            const double at=(dragCorrection.startMs+dragCorrection.endMs)*.0005;
-            const int slot=hostClock&&getEdit?humtune::graph::savedHit(Store::capacity,getEdit,int64_t(std::floor(at*1000.)),dragCorrection.targetMidi):-1;
-            if(slot<0||getEdit(slot)!=dragCorrection){selectedSaved=false;showResult(false,"","Note changed; select it again");return;}
-            showNoteMenu(at,dragCorrection.targetMidi,area);return;
-        }
-        const auto& segs=makeSegments();
-        if(selected>=0&&size_t(selected)<segs.second){const auto& n=segs.first[size_t(selected)];
-            if(!rawAvailable(recordFor(n))){showResult(false,"","Select a saved edit or a non-overlapping detected note");return;}
-            showNoteMenu((n.start+n.end)*.5,n.note,area);return;}
+        if(auto inspector=createNoteInspector()){auto& box=juce::CallOutBox::launchAsynchronously(std::move(inspector),area,nullptr);box.setDismissalMouseClicksAreAlwaysConsumed(true);return;}
+        if(group.count>0||selectedSaved||selected>=0){showResult(false,"","Selection changed; select notes again");return;}
         showNoteMenu(-1.,-100,area);
     }
     void showNoteMenu(double at,int pitch,juce::Rectangle<int> screenArea){
