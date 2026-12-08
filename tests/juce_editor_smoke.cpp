@@ -1084,17 +1084,18 @@ static int runSmoke(int argc, char** argv)
     const auto frozen=pitchGraph->voicedSamples();pitchGraph->setHeld(true);
     pitchGraph->push(220,220,0,1,440,.2f,.03f,20000,true);
     if(pitchGraph->voicedSamples()!=frozen)return 124;
-    if(!processor.addGraphEdit({10100,10600,59,35,50,25,-6,{10350,5900,40,75,25}}))return 125;
+    skellytune::classic::NoteContour savedContour{10350,5900,40,75,25};savedContour.curve={10100,10600,{-50,-25,0,25,50,25,0,-25,-50}};
+    if(!processor.addGraphEdit({10100,10600,59,35,50,25,-6,savedContour}))return 125;
     juce::MemoryBlock saved;processor.getStateInformation(saved);
     auto restoredStorage=std::make_unique<HumHouseVocalTuneProcessor>();auto& restored=*restoredStorage;restored.setStateInformation(saved.getData(),int(saved.getSize()));
     const auto recalled=restored.graphEdit(skelly::PitchEditTimeline::kCapacity-1);
-    if(recalled.targetMidi!=59||recalled.speedMs!=35||recalled.strength!=50||recalled.cents!=25||recalled.formant!=-6||recalled.contour!=skellytune::classic::NoteContour{10350,5900,40,75,25})return 126;
+    if(recalled.targetMidi!=59||recalled.speedMs!=35||recalled.strength!=50||recalled.cents!=25||recalled.formant!=-6||recalled.contour!=savedContour)return 126;
     auto legacyTree=juce::AudioProcessor::getXmlFromBinary(saved.getData(),int(saved.getSize()));
     if(!legacyTree)return 190;
     auto legacyState=juce::ValueTree::fromXml(*legacyTree);
     auto legacyNotes=legacyState.getChildWithName("GRAPH_EDITS");
     legacyNotes.removeProperty("version",nullptr);
-    for(auto note:legacyNotes){note.removeProperty("speedMs",nullptr);note.removeProperty("strength",nullptr);note.removeProperty("cents",nullptr);note.removeProperty("formant",nullptr);for(const auto* property:{"contourAnchor","contourCenter","contourSlope","driftRetention","variationRetention"})note.removeProperty(property,nullptr);}
+    for(auto note:legacyNotes){note.removeProperty("speedMs",nullptr);note.removeProperty("strength",nullptr);note.removeProperty("cents",nullptr);note.removeProperty("formant",nullptr);for(const auto* property:{"contourAnchor","contourCenter","contourSlope","driftRetention","variationRetention"})note.removeProperty(property,nullptr);note.removeProperty("curveStart",nullptr);note.removeProperty("curveEnd",nullptr);for(int k=0;k<skellytune::classic::TargetCurve::count;++k)note.removeProperty(juce::Identifier("curve"+juce::String(k)),nullptr);}
     juce::MemoryBlock legacyBytes;juce::AudioProcessor::copyXmlToBinary(*legacyState.createXml(),legacyBytes);
     restored.setStateInformation(legacyBytes.getData(),int(legacyBytes.getSize()));
     const auto legacyEdit=restored.graphEdit(skelly::PitchEditTimeline::kCapacity-1);
@@ -1175,8 +1176,17 @@ static int runSmoke(int argc, char** argv)
         juce::FileOutputStream stream(outputDir.getChildFile("skellytune-graph-overview-held.png"));juce::PNGImageFormat png;
         if(!stream.openedOk()||!png.writeImageToStream(overviewImage,stream))return 211;
     }
+    const auto curveNote=processor.graphEdit(skelly::PitchEditTimeline::kCapacity-1);
+    if(!pitchGraph->beginCurve(curveNote,false))return 212;
+    pitchGraph->drawCurvePoint(double(curveNote.startMs),curveNote.targetMidi-.5);
+    pitchGraph->drawCurvePoint(double(curveNote.endMs),curveNote.targetMidi+.5);
+    if(!pitchGraph->finishCurve())return 213;
+    const auto curveSaved=processor.graphEdit(skelly::PitchEditTimeline::kCapacity-1);
+    if(!curveSaved.contour.curve.valid()||curveSaved.contour.curve.cents.front()!=-50||curveSaved.contour.curve.cents.back()!=50)return 214;
+    {const auto image=pitchGraph->createComponentSnapshot(pitchGraph->getLocalBounds(),true);juce::FileOutputStream stream(outputDir.getChildFile("skellytune-graph-drawn-curve.png"));juce::PNGImageFormat png;if(!stream.openedOk()||!png.writeImageToStream(image,stream))return 215;}
+    if(!processor.undoGraphEdit()||processor.graphEdit(skelly::PitchEditTimeline::kCapacity-1)!=curveNote)return 216;
     pitchGraph->setHeld(false);
-    std::cout<<"PASS native level overview navigation and cache reuse\n";
+    std::cout<<"PASS native level overview navigation, cache reuse and target curve transaction\n";
     // Theme-cycle through the real graph and key-picker components, capturing
     // all material families at the same size and identical captured history.
     editor->setSize(700,640);

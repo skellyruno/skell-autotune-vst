@@ -159,6 +159,15 @@ int main(){
                 need(std::abs(m.first-measured.first)<.5&&std::abs(m.second-measured.second)<.5,"contour block-size pitch stability");}
             std::cout<<"Contour mode "<<mode<<" slope "<<measured.first<<" cents/s, modulation "<<measured.second<<" cents\n";
         }
+        skellytune::classic::NoteContour curve;curve.curve={0,2000,{-100,-75,-50,-25,0,25,50,75,100}};
+        auto drawRender=[&](int block){auto f=std::make_unique<Engine>();f->setCustomScale({});f->setManualCorrection(57,0,100,0,-13,curve);f->prepare(fs,block);
+            std::vector<float> a(n);for(int i=0;i<n;++i)a[i]=tone(tau*220.*i/fs);
+            for(int i=0;i<n;i+=block){float* ptr[]={a.data()+i};f->process(ptr,1,std::min(block,n-i),nullptr,1000.*i/fs);}
+            need(f->getLatencySamples()==delay,"curve latency");return a;};
+        const auto drawn=drawRender(127);const auto measuredCurve=contourMeasure(drawn),otherCurve=contourMeasure(drawRender(512));
+        need(std::abs(measuredCurve.first-100.)<5.&&measuredCurve.second<6.,"drawn curve audible ramp");
+        need(std::abs(measuredCurve.first-otherCurve.first)<.5,"drawn curve block stability");
+        std::cout<<"Drawn target slope "<<measuredCurve.first<<" cents/s\n";
         std::sort(times.begin(),times.end());
         std::cout<<fs<<" Hz native delay "<<delay<<" samples / "<<1000.*delay/fs<<" ms; Classic max parity error "<<maxError<<"; edited pitch "<<pitch<<" Hz; callback p99 "<<times[size_t((times.size()-1)*.99)]<<" ms\n";
         // Same pitch correction with the established wide formant stage active.

@@ -30,7 +30,7 @@ public:
         manualStrength_=manualMidi_>=0?std::clamp(strength,0,100):100;
         manualCents_=manualMidi_>=0?std::clamp(cents,-50,50):0;
         manualFormant_=manualMidi_>=0?std::clamp(formant,-13,12):-13;
-        manualContour_=manualMidi_>=0&&contour.valid()?contour:skellytune::classic::NoteContour{};
+        manualContour_=manualMidi_>=0&&contour.acceptable()?contour:skellytune::classic::NoteContour{};
     }
     static float humanizeCents(float amount,float age) noexcept {
         const float x=std::clamp((age-.10f)/.40f,0.f,1.f);

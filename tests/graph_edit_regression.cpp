@@ -83,6 +83,15 @@ int main(){
     need(!mixed.replaceGroup(expectedNew,replaceNew),"stale detected selection rejected");
     need(mixed.undo()&&mixed.add({350,450,64}),"concurrent overlapping edit fixture");
     need(!mixed.replaceGroup(expectedNew,replaceNew)&&mixed.writerSnapshot().editAt(150)==first&&mixed.writerSnapshot().editAt(375).targetMidi==64,"mixed overlap rollback");
+    Contour drawn;drawn.curve={100,500,{-100,-75,-50,-25,0,25,50,75,100}};
+    need(drawn.acceptable()&&drawn.active()&&!drawn.valid()&&drawn.offset(175,5700)==-62.5,"curve without capture trend");
+    Store curves;need(curves.add({100,500,57,-1,100,0,-13,drawn}),"curve store");
+    need(curves.splitAt(300)&&curves.writerSnapshot().editAt(350).contour.curve==drawn.curve,"split preserves curve anchor");
+    need(curves.joinAt(200),"join preserves identical curve");
+    Store::Snapshot curveRead;uint64_t curveRev=~uint64_t{0};
+    need(curves.read(curveRead,curveRev)&&curveRead.editAt(200).contour==drawn,"curve coherent publication");
+    auto bad=drawn;bad.curve.cents[3]=201;need(!curves.add({600,700,57,-1,100,0,-13,bad}),"curve bounds");
+    need(curves.undo()&&curves.redo(),"curve undo redo");
     Store full;for(int i=0;i<Store::capacity;++i)need(full.add({i*100,i*100+50,60}),"fill graph");
     need(!full.add({10000,10050,61})&&full.writerSnapshot().count==Store::capacity,"no eviction");
     need(full.add({0,50,62})&&full.writerSnapshot().count==Store::capacity,"replace at capacity");

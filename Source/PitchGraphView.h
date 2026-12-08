@@ -74,11 +74,11 @@ public:
     bool usesFlats() const noexcept{return flatLabels;}
     void setFlats(bool value){if(flatLabels!=value){flatLabels=value;gridCache={};repaint();}}
     void setAccent(juce::Colour c){accent=c;for(auto* button:{&holdButton,&liveButton,&undoButton,&redoButton}){button->accent=c;button->repaint();}repaint();}
-    void setHeld(bool value){clearGroup();held=value;overviewDragging=false;if(value)axes.hold();else{axes.live();anchored=false;viewEnd=clock;}dragging=false;selected=-1;selectedSaved=false;status.clear();holdButton.setButtonText(held?"HELD":"HOLD");holdButton.setToggleState(held,juce::dontSendNotification);repaint();}
+    void setHeld(bool value){clearGroup();held=value;curveDrawing=false;overviewDragging=false;if(value)axes.hold();else{axes.live();anchored=false;viewEnd=clock;}dragging=false;selected=-1;selectedSaved=false;status.clear();holdButton.setButtonText(held?"HELD":"HOLD");holdButton.setToggleState(held,juce::dontSendNotification);repaint();}
     bool isHeld() const noexcept{return held;}
     bool hasHostClock() const noexcept{return hostClock;}
     int segmentCount() const noexcept{return int(makeSegments().second);}
-    void clear(){overviewDragging=false;clearGroup();invalidateHistory();captureRevision=~uint64_t{0};count=writeIndex=0;clock=viewEnd=0;timeWindow=0;status.clear();lastHost=-1;hostClock=false;lowNote=48;anchored=false;axes.live();if(held)axes.hold();selected=-1;selectedSaved=false;dragging=false;repaint();}
+    void clear(){curveDrawing=false;overviewDragging=false;clearGroup();invalidateHistory();captureRevision=~uint64_t{0};count=writeIndex=0;clock=viewEnd=0;timeWindow=0;status.clear();lastHost=-1;hostClock=false;lowNote=48;anchored=false;axes.live();if(held)axes.hold();selected=-1;selectedSaved=false;dragging=false;repaint();}
     size_t voicedSamples() const noexcept{
         return paintCache.voicedSamples(count,[this](size_t i){return sampleAt(i);});
     }
@@ -174,8 +174,33 @@ public:
     }
     double overviewPosition() const noexcept{return historyRange().fraction(viewEnd-windowSeconds()*.5);}
     unsigned overviewBuilds() const noexcept{return overviewBuildCount;}
+    bool beginCurve(Record r,bool raw){
+        if(!held||!hostClock||!onGroup||!Store::acceptable(r)||(raw&&!rawAvailable(r)))return false;
+        if(r.endMs-r.startMs<30)return false;
+        curveOriginal=r;curvePreview=r;curveRaw=raw;curveLast=-1;clearGroup();
+        auto& c=curvePreview.contour.curve;c.start=r.startMs;c.end=r.endMs;
+        for(int i=0;i<c.count;++i)c.cents[size_t(i)]=int(std::lround(r.contour.curve.at(c.start+(c.end-c.start)*double(i)/(c.count-1))));
+        curveDrawing=true;status="Draw target curve within note  |  Release to save";repaint();return true;
+    }
+    void drawCurvePoint(double timeMs,double midi){
+        if(!curveDrawing||!std::isfinite(timeMs)||!std::isfinite(midi))return;
+        auto& c=curvePreview.contour.curve;
+        const int knot=int(std::lround(std::clamp((timeMs-c.start)/double(c.end-c.start),0.,1.)*(c.count-1)));
+        const int value=int(std::lround(std::clamp((midi-curvePreview.targetMidi)*100.-curvePreview.cents,-200.,200.)));
+        if(curveLast>=0&&knot!=curveLast){const int start=c.cents[size_t(curveLast)],step=knot>curveLast?1:-1;
+            for(int i=curveLast+step;i!=knot;i+=step)c.cents[size_t(i)]=int(std::lround(start+(value-start)*double(i-curveLast)/(knot-curveLast)));}
+        c.cents[size_t(knot)]=value;curveLast=knot;repaint();
+    }
+    bool finishCurve(){
+        if(!curveDrawing)return false;
+        curveDrawing=false;Store::Snapshot before,after;before.count=after.count=1;
+        before.records[0]=curveOriginal;if(curveRaw)before.records[0].targetMidi=-1;after.records[0]=curvePreview;
+        const bool ok=held&&hostClock&&onGroup&&onGroup(before,after);
+        if(ok){dragCorrection=curvePreview;dragSegment={curvePreview.startMs*.001,curvePreview.endMs*.001,curvePreview.targetMidi,2};selected=-1;selectedSaved=true;}
+        showResult(ok,"Target curve saved  |  Alt-drag to reshape","Curve unchanged or note edit conflict");return ok;
+    }
     void mouseDown(const juce::MouseEvent& e)override{
-        overviewDragging=false;
+        curveDrawing=false;overviewDragging=false;
         const auto overview=overviewBounds();
         if(!e.mods.isPopupMenu()&&overview.contains(e.position)){
             overviewDragging=navigateOverview((e.position.x-overview.getX())/std::max(1.f,overview.getWidth()));return;
@@ -184,6 +209,15 @@ public:
         if(!held)setHeld(true);
         selected=-1;selectedSaved=false;dragging=false;status.clear();
         const double at=timeAt(e.position.x,plot);
+        if(e.mods.isAltDown()&&!e.mods.isPopupMenu()){
+            const int pitch=noteAt(e.position.y,plot);
+            const int slot=hostClock&&getEdit?humtune::graph::savedHit(Store::capacity,getEdit,int64_t(std::floor(at*1000.)),pitch):-1;
+            const auto& notes=makeSegments();const int raw=humtune::graph::noteHit(notes,at,pitch);
+            if(slot>=0?beginCurve(getEdit(slot),false):raw>=0&&beginCurve(recordFor(notes.first[size_t(raw)]),true))
+                drawCurvePoint(at*1000.,lowNote+(plot.getBottom()-e.position.y)*24./plot.getHeight()-.5);
+            else showResult(false,"","Select a non-overlapping note to draw its target curve");
+            return;
+        }
         if(e.mods.isPopupMenu()&&group.count>0){showGroupMenu(e);return;}
         if(e.mods.isShiftDown()&&!e.mods.isPopupMenu()){
             toggleSavedSelection(at,noteAt(e.position.y,plot));
@@ -221,6 +255,7 @@ public:
                 }
                 menu.addSeparator();
             }
+            if(saved>=0&&correction.contour.curve.valid())menu.addItem(9,"Clear drawn target curve");
             if(saved>=0||raw>=0)menu.addItem(6,"Focus note");
             menu.addItem(8,"Select visible notes",hostClock&&count>0);
             menu.addItem(5,"Fit recent capture",count>0);
@@ -234,6 +269,8 @@ public:
                 if(action==4&&safe->onClearCapture){safe->onClearCapture();safe->clear();safe->showResult(true,"Capture cleared; saved edits retained","");}
                 if(action==5&&safe->count)safe->focusInterval(safe->sampleAt(0).time,safe->sampleAt(safe->count-1).time,-1);
                 if(action==6)safe->focusInterval(target.start,target.end,target.note);
+                if(action==9&&safe->onGroup){Store::Snapshot before,after;before.count=after.count=1;before.records[0]=after.records[0]=correction;after.records[0].contour.curve={};
+                    const bool ok=safe->held&&safe->hostClock&&safe->onGroup(before,after);safe->selectedSaved=false;safe->showResult(ok,"Target curve cleared","Note changed; reopen edit menu");}
                 if(action==8)safe->selectVisibleNotes();
                 if(action==7||(action>=100&&action<=201)||(action>=300&&action<=400)||(action>=500&&action<=600)||action==700||(action>=718&&action<=742)||(action>=800&&action<=900)||(action>=1000&&action<=1100)){
                     if(action==100)correction.speedMs=-1;
@@ -242,8 +279,8 @@ public:
                     else if(action>=500&&action<=600)correction.cents=action-550;
                     else if(action==700)correction.formant=-13;
                     else if(action>=718&&action<=742)correction.formant=action-730;
-                    else if(action>=800&&action<=900&&model.valid()){correction.contour=model;correction.contour.drift=action-800;}
-                    else if(action>=1000&&action<=1100&&model.valid()){correction.contour=model;correction.contour.variation=action-1000;}
+                    else if(action>=800&&action<=900&&model.valid()){const auto curve=correction.contour.curve;correction.contour=model;correction.contour.curve=curve;correction.contour.drift=action-800;}
+                    else if(action>=1000&&action<=1100&&model.valid()){const auto curve=correction.contour.curve;correction.contour=model;correction.contour.curve=curve;correction.contour.variation=action-1000;}
                     if(safe->onEdit&&safe->hostClock){
                         const bool ok=safe->onEdit(correction);
                         if(ok){safe->dragSegment=target;safe->dragCorrection=correction;safe->selectedSaved=true;safe->selected=-1;safe->status.clear();safe->repaint();}
@@ -267,6 +304,7 @@ public:
         repaint();
     }
     void mouseDrag(const juce::MouseEvent& e)override{
+        if(curveDrawing){const auto p=plotBounds();drawCurvePoint(timeAt(e.position.x,p)*1000.,lowNote+(p.getBottom()-e.position.y)*24./p.getHeight()-.5);return;}
         if(overviewDragging){const auto b=overviewBounds();navigateOverview((e.position.x-b.getX())/std::max(1.f,b.getWidth()));return;}
         if(!dragging)return;
         const auto plot=plotBounds();
@@ -276,6 +314,7 @@ public:
         dragTarget=juce::jlimit(24,107,dragSegment.note+shift);repaint();
     }
     void mouseUp(const juce::MouseEvent&)override{
+        if(curveDrawing){finishCurve();return;}
         if(overviewDragging){overviewDragging=false;return;}
         if(!dragging)return;
         dragging=false;
@@ -299,7 +338,7 @@ public:
         g.drawFittedText(hostClock?"DAW TIME":"LIVE ANALYSIS",header.toNearestInt(),juce::Justification::centredLeft,1);
         auto footer=b.removeFromBottom(31*s);
         const auto& segs=makeSegments();
-        juce::String info=hostClock?"Drag note to retune  /  Right-click edit tools  /  Ctrl-wheel zoom":"Play in DAW to enable edits  /  Silver: input  /  Colour: estimated output";
+        juce::String info=hostClock?"Drag: pitch  /  Alt-drag: curve  /  Right-click: tools":"Play in DAW to enable edits  /  Silver: input  /  Colour: estimated output";
         if(dragging||selectedSaved||(selected>=0&&size_t(selected)<segs.second)){
             const auto& n=dragging||selectedSaved?dragSegment:segs.first[size_t(selected)];
             const int target=dragging?dragTarget:n.note;
@@ -308,13 +347,14 @@ public:
             if(selectedSaved)info+="  |  Speed "+(dragCorrection.speedMs<0?juce::String("Global"):juce::String(dragCorrection.speedMs)+"ms")+"  |  "+juce::String(dragCorrection.strength)+"%";
             if(selectedSaved&&dragCorrection.cents!=0)info+="  |  Fine "+juce::String(dragCorrection.cents)+"c";
             if(selectedSaved&&dragCorrection.formant!=-13)info+="  |  Formant "+juce::String(dragCorrection.formant)+"st";
-            if(selectedSaved&&dragCorrection.contour.active())info+="  |  Drift "+juce::String(dragCorrection.contour.drift)+"%  Var "+juce::String(dragCorrection.contour.variation)+"%";
+            if(selectedSaved&&dragCorrection.contour.curve.valid())info+="  |  Curve";
+            if(selectedSaved&&dragCorrection.contour.valid()&&(dragCorrection.contour.drift||dragCorrection.contour.variation))info+="  |  Drift "+juce::String(dragCorrection.contour.drift)+"%  Var "+juce::String(dragCorrection.contour.variation)+"%";
             if(stats.frames){const int cents=juce::roundToInt(100.*(stats.center-target)-(selectedSaved?dragCorrection.cents:0));
                 info+="  |  Input "+juce::String(cents>=0?"+":"")+juce::String(cents)+"c  |  Spread "+juce::String(juce::roundToInt(stats.spreadCents))+"c";
                 if(stats.trendValid)info+="  |  Drift "+juce::String(juce::roundToInt(stats.driftCents))+"c  |  Residual "+juce::String(juce::roundToInt(stats.residualCents))+"c";}
         }
         if(getWidth()<480&&status.isEmpty()&&!dragging&&!selectedSaved&&selected<0)
-            info=hostClock?"Drag: pitch  |  Shift-click notes  |  Right-click: edit":"Play a vocal in the DAW to capture notes";
+            info=hostClock?"Drag: pitch  |  Alt-drag: curve  |  Right-click: edit":"Play a vocal in the DAW to capture notes";
         if(group.count>0)info=juce::String(group.count)+" notes selected  |  Shift-click: toggle  |  Right-click: edit group";
         if(status.isNotEmpty())info=status;
         g.setFont(juce::Font(juce::FontOptions(juce::jmax(10.5f,11.5f*s))));g.setColour(labelColour());g.drawFittedText(info,footer.toNearestInt(),juce::Justification::centredLeft,2,.83f);
@@ -348,6 +388,17 @@ public:
         for(size_t i=humtune::graph::firstIntersecting(segs,viewEnd-windowSeconds());i<segs.second;++i){const auto& n=segs.first[i];if(n.start>viewEnd)break;drawBlock(n.start,n.end,n.note,int(i)==selected||groupContains(recordFor(n),true),false);}
         if(hostClock&&getEdit)for(int i=0;i<skelly::PitchEditTimeline::kCapacity;++i){const auto e=getEdit(i);if(e.valid())drawBlock(e.startMs*.001,e.endMs*.001,float(e.targetMidi)+e.cents*.01f,(selectedSaved&&e.targetMidi==dragSegment.note&&std::abs(e.startMs*.001-dragSegment.start)<.0005&&std::abs(e.endMs*.001-dragSegment.end)<.0005)||groupContains(e),true);}
         if(dragging&&dragTarget!=dragSegment.note)drawBlock(dragSegment.start,dragSegment.end,float(dragTarget)+dragCorrection.cents*.01f,true,true);
+        // Programmed curve is separate from the measured input and output traces.
+        const auto drawCurve=[&](Record r,bool preview){
+            const auto& c=r.contour.curve;if(!c.valid())return;
+            const double begin=std::max(r.startMs*.001,viewEnd-windowSeconds()),end=std::min(r.endMs*.001,viewEnd);
+            if(end<=begin)return;
+            juce::Path path;const auto add=[&](double time,bool first){const float yy=y(float(r.targetMidi+(r.cents+c.at(time*1000.))*.01));if(first)path.startNewSubPath(x(time),yy);else path.lineTo(x(time),yy);};
+            add(begin,true);for(int i=0;i<c.count;++i){const double t=(c.start+(c.end-c.start)*double(i)/(c.count-1))*.001;if(t>begin&&t<end)add(t,false);}add(end,false);
+            g.setColour(juce::Colour(0xfff3c87a).withAlpha(preview?1.f:.85f));g.strokePath(path,juce::PathStrokeType(1.6f*s));
+        };
+        if(hostClock&&getEdit)for(int i=0;i<Store::capacity;++i){const auto r=getEdit(i);if(r.valid()&&(!curveDrawing||r!=curveOriginal))drawCurve(r,false);}
+        if(curveDrawing)drawCurve(curvePreview,true);
         prepareTracePaths(plot,x,y);
         g.setColour(accent.withAlpha(.23f));g.strokePath(traceGoal,juce::PathStrokeType(2.5f*s));
         g.setColour(juce::Colour(0xffd9e2db));g.strokePath(traceRaw,juce::PathStrokeType(1.25f*s));
@@ -356,6 +407,7 @@ public:
         if(voicedSamples()==0){g.setColour(labelColour());g.drawText("Play a vocal to capture pitch",plot,juce::Justification::centred);}
     }
 private:
+    Record curveOriginal{},curvePreview{};bool curveDrawing=false,curveRaw=false;int curveLast=-1;
     Store::Snapshot group;
     std::array<bool,Store::capacity> groupRaw{};
     uint64_t groupRevision=0;

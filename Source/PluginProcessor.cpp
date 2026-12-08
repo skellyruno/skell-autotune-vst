@@ -533,7 +533,7 @@ void HumHouseVocalTuneProcessor::getStateInformation (juce::MemoryBlock& destDat
     state.setProperty("selectionFlags",int(getSelectionFlags()),nullptr);
     if(auto previous=state.getChildWithName("GRAPH_EDITS");previous.isValid())
         state.removeChild(previous,nullptr);
-    juce::ValueTree edits("GRAPH_EDITS");edits.setProperty("version",4,nullptr);
+    juce::ValueTree edits("GRAPH_EDITS");edits.setProperty("version",5,nullptr);
     {const juce::ScopedLock lock(editWriter);
     const auto snapshot=pitchEdits.writerSnapshot();
     for(int i=0;i<snapshot.count;++i){
@@ -545,6 +545,10 @@ void HumHouseVocalTuneProcessor::getStateInformation (juce::MemoryBlock& destDat
         item.setProperty("contourAnchor",juce::int64(e.contour.anchorMs),nullptr);
         item.setProperty("contourCenter",e.contour.centerCents,nullptr);item.setProperty("contourSlope",e.contour.slopeCentsPerSec,nullptr);
         item.setProperty("driftRetention",e.contour.drift,nullptr);item.setProperty("variationRetention",e.contour.variation,nullptr);
+        if(e.contour.curve.valid()){
+            item.setProperty("curveStart",juce::int64(e.contour.curve.start),nullptr);item.setProperty("curveEnd",juce::int64(e.contour.curve.end),nullptr);
+            for(int k=0;k<skellytune::classic::TargetCurve::count;++k)item.setProperty(juce::Identifier("curve"+juce::String(k)),e.contour.curve.cents[size_t(k)],nullptr);
+        }
         edits.appendChild(item,nullptr);
     }
     }
@@ -592,6 +596,10 @@ void HumHouseVocalTuneProcessor::setStateInformation (const void* data, int size
                     static_cast<int>(item.getProperty("cents",0)),static_cast<int>(item.getProperty("formant",-13)),
                     {static_cast<juce::int64>(item.getProperty("contourAnchor",-1)),static_cast<int>(item.getProperty("contourCenter",0)),
                     static_cast<int>(item.getProperty("contourSlope",0)),static_cast<int>(item.getProperty("driftRetention",0)),static_cast<int>(item.getProperty("variationRetention",0))}};
+                auto& curve=record.contour.curve;
+                curve.start=static_cast<juce::int64>(item.getProperty("curveStart",-1));curve.end=static_cast<juce::int64>(item.getProperty("curveEnd",-1));
+                for(int k=0;k<skellytune::classic::TargetCurve::count;++k)curve.cents[size_t(k)]=static_cast<int>(item.getProperty(juce::Identifier("curve"+juce::String(k)),0));
+                if(!curve.acceptable())curve={};
                 if(humtune::GraphEditStore::acceptable(record))snapshot.records[size_t(snapshot.count++)]=record;
             }
             pitchEdits.restore(snapshot);
