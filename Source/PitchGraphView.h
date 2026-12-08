@@ -180,14 +180,14 @@ public:
         if(!held||!hostClock||!onGroup||!Store::acceptable(r)||(raw&&!rawAvailable(r)))return false;
         if(r.endMs-r.startMs<30)return false;
         curveOriginal=r;curvePreview=r;curveRaw=raw;curveLast=-1;clearGroup();
-        auto& c=curvePreview.contour.curve;c.start=r.startMs;c.end=r.endMs;
-        for(int i=0;i<c.count;++i)c.cents[size_t(i)]=int(std::lround(r.contour.curve.at(c.start+(c.end-c.start)*double(i)/(c.count-1))));
+        auto& c=curvePreview.contour.curve;c.start=r.startMs;c.end=r.endMs;c.points=c.capacity;
+        for(int i=0;i<c.points;++i)c.cents[size_t(i)]=int(std::lround(r.contour.curve.at(c.start+(c.end-c.start)*double(i)/(c.points-1))));
         curveDrawing=true;status="Draw target curve within note  |  Release to save";repaint();return true;
     }
     void drawCurvePoint(double timeMs,double midi){
         if(!curveDrawing||!std::isfinite(timeMs)||!std::isfinite(midi))return;
         auto& c=curvePreview.contour.curve;
-        const int knot=int(std::lround(std::clamp((timeMs-c.start)/double(c.end-c.start),0.,1.)*(c.count-1)));
+        const int knot=int(std::lround(std::clamp((timeMs-c.start)/double(c.end-c.start),0.,1.)*(c.points-1)));
         const int value=int(std::lround(std::clamp((midi-curvePreview.targetMidi)*100.-curvePreview.cents,-200.,200.)));
         if(curveLast>=0&&knot!=curveLast){const int start=c.cents[size_t(curveLast)],step=knot>curveLast?1:-1;
             for(int i=curveLast+step;i!=knot;i+=step)c.cents[size_t(i)]=int(std::lround(start+(value-start)*double(i-curveLast)/(knot-curveLast)));}
@@ -329,12 +329,15 @@ public:
         if(overviewDragging){overviewDragging=false;return;}
         if(!dragging)return;
         dragging=false;
-        if(dragTarget!=dragSegment.note&&onEdit){
+        if(dragTarget!=dragSegment.note&&onGroup&&held&&hostClock){
             const auto start=int64_t(std::llround(dragSegment.start*1000.));
             const auto end=int64_t(std::llround(dragSegment.end*1000.));
-            const bool ok=onEdit({start,end,dragTarget,dragCorrection.speedMs,dragCorrection.strength,dragCorrection.cents,dragCorrection.formant,dragCorrection.contour});
+            Store::Snapshot before,after;before.count=after.count=1;
+            before.records[0]=selectedSaved?dragCorrection:Record{start,end,-1};
+            after.records[0]={start,end,dragTarget,dragCorrection.speedMs,dragCorrection.strength,dragCorrection.cents,dragCorrection.formant,dragCorrection.contour};
+            const bool ok=onGroup(before,after);
             if(ok){dragSegment.note=dragTarget;dragCorrection={start,end,dragTarget,dragCorrection.speedMs,dragCorrection.strength,dragCorrection.cents,dragCorrection.formant,dragCorrection.contour};selected=-1;selectedSaved=true;}
-            showResult(ok,"Pitch edit saved","Edit rejected: range or 48-edit capacity");
+            showResult(ok,"Pitch edit saved","Edit rejected: stale, overlapping or out of range");
         }
         repaint();
     }
@@ -347,29 +350,38 @@ public:
         header.removeFromRight(4*juce::jmax(35,juce::roundToInt(54*s))+13);
         g.setColour(labelColour());g.setFont(juce::Font(juce::FontOptions(juce::jmax(9.f,11*s))));
         g.drawFittedText(bypassed?"BYPASSED":hostClock?"DAW TIME":"LIVE ANALYSIS",header.toNearestInt(),juce::Justification::centredLeft,1);
-        auto footer=b.removeFromBottom(31*s);
+        auto footer=b.removeFromBottom(44*s);
         const auto& segs=makeSegments();
+        juce::String detail;
         juce::String info=hostClock?"Drag: pitch  /  Alt-drag: curve  /  Right-click: tools":"Play in DAW to enable edits  /  Silver: input  /  Colour: estimated output";
         if(dragging||selectedSaved||(selected>=0&&size_t(selected)<segs.second)){
             const auto& n=dragging||selectedSaved?dragSegment:segs.first[size_t(selected)];
             const int target=dragging?dragTarget:n.note;
             const auto stats=humtune::graph::noteStats(count,[this](size_t i){return sampleAt(i);},n.start,n.end);
             info=juce::MidiMessage::getMidiNoteName(target,!flatLabels,true,4)+"  |  "+juce::String(juce::roundToInt((n.end-n.start)*1000))+" ms";
-            if(selectedSaved)info+="  |  Speed "+(dragCorrection.speedMs<0?juce::String("Global"):juce::String(dragCorrection.speedMs)+"ms")+"  |  "+juce::String(dragCorrection.strength)+"%";
+            if(selectedSaved)info+="  |  Retune "+(dragCorrection.speedMs<0?juce::String("Global"):juce::String(dragCorrection.speedMs)+"ms")+"  |  Strength "+juce::String(dragCorrection.strength)+"%";
             if(selectedSaved&&dragCorrection.cents!=0)info+="  |  Fine "+juce::String(dragCorrection.cents)+"c";
             if(selectedSaved&&dragCorrection.formant!=-13)info+="  |  Formant "+juce::String(dragCorrection.formant)+"st";
-            if(selectedSaved&&dragCorrection.contour.curve.valid())info+="  |  Curve";
-            if(selectedSaved&&dragCorrection.contour.vibrato.active())info+="  |  Vib "+juce::String(dragCorrection.contour.vibrato.rateTenths*.1,1)+" Hz / "+juce::String(dragCorrection.contour.vibrato.depth)+"c";
-            if(selectedSaved&&dragCorrection.contour.valid()&&(dragCorrection.contour.drift||dragCorrection.contour.variation))info+="  |  Drift "+juce::String(dragCorrection.contour.drift)+"%  Var "+juce::String(dragCorrection.contour.variation)+"%";
+            if(selectedSaved&&dragCorrection.contour.curve.valid())detail="Curve "+juce::String(dragCorrection.contour.curve.points)+" pts";
+            if(selectedSaved&&dragCorrection.contour.vibrato.active())detail+=(detail.isEmpty()?"":"  |  ")+juce::String("Vib ")+juce::String(dragCorrection.contour.vibrato.rateTenths*.1,1)+" Hz / "+juce::String(dragCorrection.contour.vibrato.depth)+"c";
+            if(selectedSaved&&dragCorrection.contour.valid()&&(dragCorrection.contour.drift||dragCorrection.contour.variation))detail+=(detail.isEmpty()?"":"  |  ")+juce::String("Keep drift ")+juce::String(dragCorrection.contour.drift)+"%  Var "+juce::String(dragCorrection.contour.variation)+"%";
             if(stats.frames){const int cents=juce::roundToInt(100.*(stats.center-target)-(selectedSaved?dragCorrection.cents:0));
-                info+="  |  Input "+juce::String(cents>=0?"+":"")+juce::String(cents)+"c  |  Spread "+juce::String(juce::roundToInt(stats.spreadCents))+"c";
-                if(stats.trendValid)info+="  |  Drift "+juce::String(juce::roundToInt(stats.driftCents))+"c  |  Residual "+juce::String(juce::roundToInt(stats.residualCents))+"c";}
+                detail+=(detail.isEmpty()?"":"  |  ")+juce::String("Input ")+juce::String(cents>=0?"+":"")+juce::String(cents)+"c  |  Spread "+juce::String(juce::roundToInt(stats.spreadCents))+"c";}
         }
         if(getWidth()<480&&status.isEmpty()&&!dragging&&!selectedSaved&&selected<0)
             info=hostClock?"Drag: pitch  |  Alt-drag: curve  |  Right-click: edit":"Play a vocal in the DAW to capture notes";
         if(group.count>0)info=juce::String(group.count)+" notes selected  |  Shift-click: toggle  |  Right-click: edit group";
-        if(status.isNotEmpty())info=status;
-        g.setFont(juce::Font(juce::FontOptions(juce::jmax(10.5f,11.5f*s))));g.setColour(labelColour());g.drawFittedText(info,footer.toNearestInt(),juce::Justification::centredLeft,2,.83f);
+        const bool inspecting=dragging||selectedSaved||(selected>=0&&size_t(selected)<segs.second)||group.count>0;
+        g.setColour(background.interpolatedWith(edge,.22f));g.fillRoundedRectangle(footer.reduced(0,2*s),3*s);
+        g.setColour(edge);g.drawRoundedRectangle(footer.reduced(.5f,2*s),3*s,.7f);
+        footer=footer.reduced(7*s,4*s);
+        const auto first=footer.removeFromTop(footer.getHeight()*.5f);
+        g.setColour(inspecting?accent:labelColour());g.setFont(juce::Font(juce::FontOptions(juce::jmax(9.f,11.5f*s)).withStyle("Bold")));
+        g.drawFittedText(inspecting?info:status.isNotEmpty()?status:info,first.toNearestInt(),juce::Justification::centredLeft,1,.78f);
+        g.setColour(labelColour());g.setFont(juce::Font(juce::FontOptions(juce::jmax(9.f,11*s))));
+        if(inspecting&&status.isNotEmpty()&&(detail.isEmpty()||statusError))detail=status;
+        if(detail.isEmpty())detail=group.count>0?"Right-click to change selected notes together":hostClock?"Shift-click: select  |  Ctrl-wheel: zoom  |  Shift-wheel: pan":"Silver: input  |  Green: estimated output  |  Gold: programmed target";
+        g.drawFittedText(detail,footer.toNearestInt(),juce::Justification::centredLeft,1,.78f);
         auto timeAxis=b.removeFromTop(18*s);b.removeFromBottom(26*s);auto lanes=b.removeFromLeft(39*s);const auto plot=b.reduced(1);
         paintOverview(g,s);
         timeAxis.removeFromLeft(39*s);g.setFont(juce::Font(juce::FontOptions(juce::jmax(10.5f,11*s))));
@@ -410,7 +422,7 @@ public:
             if(v.active()){
                 const int points=juce::jlimit(2,512,int(std::ceil((end-begin)*v.rateTenths*2.4)));
                 for(int i=1;i<points;++i)add(begin+(end-begin)*i/points,false);
-            }else for(int i=0;i<c.count;++i){const double t=(c.start+(c.end-c.start)*double(i)/(c.count-1))*.001;if(t>begin&&t<end)add(t,false);}
+            }else for(int i=0;i<c.points;++i){const double t=(c.start+(c.end-c.start)*double(i)/(c.points-1))*.001;if(t>begin&&t<end)add(t,false);}
             add(end,false);
             g.setColour(juce::Colour(0xfff3c87a).withAlpha(preview?1.f:.85f));g.strokePath(path,juce::PathStrokeType(1.6f*s));
         };
@@ -504,7 +516,7 @@ private:
     }
     juce::Rectangle<float> overviewBounds() const noexcept {
         const float s=zoom();auto b=getLocalBounds().toFloat().reduced(10*s);
-        b.removeFromBottom(31*s);auto strip=b.removeFromBottom(26*s);strip.removeFromLeft(39*s);return strip.reduced(1.f,2.f*s);
+        b.removeFromBottom(44*s);auto strip=b.removeFromBottom(26*s);strip.removeFromLeft(39*s);return strip.reduced(1.f,2.f*s);
     }
     int overviewCursorPixel() const noexcept {
         const auto range=historyRange();const auto b=overviewBounds();
@@ -607,11 +619,11 @@ private:
     const humtune::graph::PaintCache<humtune::graph::Capture::capacity/2>::Segments& makeSegments()const noexcept{
         return paintCache.segments(count,[this](size_t i){return sampleAt(i);});
     }
-    void showResult(bool ok,const juce::String& success,const juce::String& failure){status=ok?success:failure;repaint();}
+    void showResult(bool ok,const juce::String& success,const juce::String& failure){statusError=!ok;status=ok?success:failure;repaint();}
     float zoom()const noexcept{return juce::jlimit(.60f,1.6f,getWidth()/676.f);}
     double windowSeconds()const noexcept{return timeWindow>0?timeWindow:hostClock?3.:12.;}
     juce::Rectangle<float> plotBounds()const noexcept{
-        const float s=zoom();auto b=getLocalBounds().toFloat().reduced(10*s);b.removeFromTop(32*s);b.removeFromBottom(31*s);b.removeFromBottom(26*s);b.removeFromTop(18*s);b.removeFromLeft(39*s);return b.reduced(1);
+        const float s=zoom();auto b=getLocalBounds().toFloat().reduced(10*s);b.removeFromTop(32*s);b.removeFromBottom(44*s);b.removeFromBottom(26*s);b.removeFromTop(18*s);b.removeFromLeft(39*s);return b.reduced(1);
     }
     double timeAt(float px,juce::Rectangle<float> plot)const noexcept{
         return humtune::graph::pointerTime(px,plot.getX(),plot.getRight(),viewEnd,windowSeconds());
@@ -639,7 +651,7 @@ private:
             g.drawFittedText(getButtonText(),getLocalBounds().reduced(2),juce::Justification::centred,1);
         }
     };
-    juce::String status;
+    juce::String status;bool statusError=false;
     GraphButton holdButton{"HOLD"},liveButton{"LIVE"},undoButton{"UNDO"},redoButton{"REDO"};
     juce::Colour accent{0xff39ff1a},background{0xff070b09},edge{0xff303a33};
 };

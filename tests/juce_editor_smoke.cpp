@@ -1144,6 +1144,8 @@ static int runSmoke(int argc, char** argv)
     if(pitchGraph->voicedSamples()!=frozen)return 124;
     skellytune::classic::NoteContour savedContour{10350,5900,40,75,25};savedContour.curve={10100,10600,{-50,-25,0,25,50,25,0,-25,-50}};
     savedContour.vibrato={10100,10600,70,30};
+    savedContour.curve.points=savedContour.curve.capacity;
+    for(int k=0;k<savedContour.curve.points;++k)savedContour.curve.cents[size_t(k)]=k%4==0?25:-17;
     if(!processor.addGraphEdit({10100,10600,59,35,50,25,-6,savedContour}))return 125;
     {const auto image=pitchGraph->createComponentSnapshot(pitchGraph->getLocalBounds(),true);
         juce::FileOutputStream stream(outputDir.getChildFile("skellytune-graph-vibrato.png"));juce::PNGImageFormat png;
@@ -1157,7 +1159,7 @@ static int runSmoke(int argc, char** argv)
     auto legacyState=juce::ValueTree::fromXml(*legacyTree);
     auto legacyNotes=legacyState.getChildWithName("GRAPH_EDITS");
     legacyNotes.removeProperty("version",nullptr);
-    for(auto note:legacyNotes){note.removeProperty("speedMs",nullptr);note.removeProperty("strength",nullptr);note.removeProperty("cents",nullptr);note.removeProperty("formant",nullptr);for(const auto* property:{"contourAnchor","contourCenter","contourSlope","driftRetention","variationRetention","vibratoStart","vibratoEnd","vibratoRate","vibratoDepth"})note.removeProperty(property,nullptr);note.removeProperty("curveStart",nullptr);note.removeProperty("curveEnd",nullptr);for(int k=0;k<skellytune::classic::TargetCurve::count;++k)note.removeProperty(juce::Identifier("curve"+juce::String(k)),nullptr);}
+    for(auto note:legacyNotes){note.removeProperty("speedMs",nullptr);note.removeProperty("strength",nullptr);note.removeProperty("cents",nullptr);note.removeProperty("formant",nullptr);for(const auto* property:{"contourAnchor","contourCenter","contourSlope","driftRetention","variationRetention","vibratoStart","vibratoEnd","vibratoRate","vibratoDepth"})note.removeProperty(property,nullptr);note.removeProperty("curveStart",nullptr);note.removeProperty("curveEnd",nullptr);note.removeProperty("curvePoints",nullptr);for(int k=0;k<skellytune::classic::TargetCurve::capacity;++k)note.removeProperty(juce::Identifier("curveDense"+juce::String(k)),nullptr);for(int k=0;k<skellytune::classic::TargetCurve::count;++k)note.removeProperty(juce::Identifier("curve"+juce::String(k)),nullptr);}
     juce::MemoryBlock legacyBytes;juce::AudioProcessor::copyXmlToBinary(*legacyState.createXml(),legacyBytes);
     restored.setStateInformation(legacyBytes.getData(),int(legacyBytes.getSize()));
     const auto legacyEdit=restored.graphEdit(skelly::PitchEditTimeline::kCapacity-1);
@@ -1244,7 +1246,7 @@ static int runSmoke(int argc, char** argv)
     pitchGraph->drawCurvePoint(double(curveNote.endMs),curveNote.targetMidi+.5);
     if(!pitchGraph->finishCurve())return 213;
     const auto curveSaved=processor.graphEdit(skelly::PitchEditTimeline::kCapacity-1);
-    if(!curveSaved.contour.curve.valid()||curveSaved.contour.curve.cents.front()!=-50||curveSaved.contour.curve.cents.back()!=50)return 214;
+    if(!curveSaved.contour.curve.valid()||curveSaved.contour.curve.points!=33||curveSaved.contour.curve.cents.front()!=-50||curveSaved.contour.curve.cents[32]!=50||curveSaved.contour.curve.cents[16]!=0)return 214;
     {const auto image=pitchGraph->createComponentSnapshot(pitchGraph->getLocalBounds(),true);juce::FileOutputStream stream(outputDir.getChildFile("skellytune-graph-drawn-curve.png"));juce::PNGImageFormat png;if(!stream.openedOk()||!png.writeImageToStream(image,stream))return 215;}
     if(!processor.undoGraphEdit()||processor.graphEdit(skelly::PitchEditTimeline::kCapacity-1)!=curveNote)return 216;
     pitchGraph->setHeld(false);

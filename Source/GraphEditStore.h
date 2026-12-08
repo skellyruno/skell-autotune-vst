@@ -28,7 +28,7 @@ public:
         int count=0;
         Record editAt(double ms) const noexcept {
             if(ms<0||!std::isfinite(ms))return {};
-            for(int i=count-1;i>=0;--i){const auto r=records[size_t(i)];if(ms>=r.startMs&&ms<r.endMs)return r;}
+            for(int i=count-1;i>=0;--i){const auto& r=records[size_t(i)];if(ms>=r.startMs&&ms<r.endMs)return r;}
             return {};
         }
         int targetAt(double ms) const noexcept {return editAt(ms).targetMidi;}
@@ -36,7 +36,7 @@ public:
             if(count==0||blockMs<0||!std::isfinite(blockMs)||!std::isfinite(rate)||rate<=0||remaining<=0)return remaining;
             const double now=blockMs+double(offset)*1000./rate;
             double next=blockMs+double(offset+remaining)*1000./rate;
-            for(int i=0;i<count;++i){const auto r=records[size_t(i)];for(auto boundary:{r.startMs,r.endMs})if(double(boundary)>now&&double(boundary)<next)next=double(boundary);}
+            for(int i=0;i<count;++i){const auto& r=records[size_t(i)];for(auto boundary:{r.startMs,r.endMs})if(double(boundary)>now&&double(boundary)<next)next=double(boundary);}
             return std::clamp(int(std::ceil((next-blockMs)*rate/1000.-offset-1.e-7)),1,remaining);
         }
     };
@@ -141,20 +141,28 @@ private:
     struct AtomicContour {
         std::atomic<int64_t> anchor{-1};std::atomic<int> center{0},slope{0},drift{0},variation{0};
         std::atomic<int64_t> curveStart{-1},curveEnd{-1};
-        std::array<std::atomic<int>,skellytune::classic::TargetCurve::count> knots{};
+        // Pack four signed cent offsets per atomic word; a dense curve costs
+        // nine atomic loads rather than 33. Generation checks still own coherence.
+        std::atomic<int> curvePoints{skellytune::classic::TargetCurve::count};
+        std::array<std::atomic<uint64_t>,(skellytune::classic::TargetCurve::capacity+3)/4> knots{};
         std::atomic<int64_t> vibratoStart{-1},vibratoEnd{-1};
         std::atomic<int> vibratoRate{55},vibratoDepth{0};
         skellytune::classic::NoteContour load() const noexcept{
             skellytune::classic::NoteContour c{anchor.load(),center.load(),slope.load(),drift.load(),variation.load()};
             c.curve.start=curveStart.load();c.curve.end=curveEnd.load();
-            for(size_t i=0;i<knots.size();++i)c.curve.cents[i]=knots[i].load();
+            c.curve.points=curvePoints.load();
+            for(size_t i=0;i<knots.size();++i){const auto word=knots[i].load();
+                for(size_t j=0;j<4&&4*i+j<c.curve.cents.size();++j)c.curve.cents[4*i+j]=int((word>>(16*j))&0xffffu)-200;}
             c.vibrato={vibratoStart.load(),vibratoEnd.load(),vibratoRate.load(),vibratoDepth.load()};
             return c;
         }
         void store(skellytune::classic::NoteContour c) noexcept{
             anchor.store(c.anchorMs);center.store(c.centerCents);slope.store(c.slopeCentsPerSec);drift.store(c.drift);variation.store(c.variation);
             curveStart.store(c.curve.start);curveEnd.store(c.curve.end);
-            for(size_t i=0;i<knots.size();++i)knots[i].store(c.curve.cents[i]);
+            curvePoints.store(c.curve.points);
+            for(size_t i=0;i<knots.size();++i){uint64_t word=0;
+                for(size_t j=0;j<4&&4*i+j<c.curve.cents.size();++j)word|=uint64_t(c.curve.cents[4*i+j]+200)<<(16*j);
+                knots[i].store(word);}
             vibratoStart.store(c.vibrato.start);vibratoEnd.store(c.vibrato.end);vibratoRate.store(c.vibrato.rateTenths);vibratoDepth.store(c.vibrato.depth);
         }
     };

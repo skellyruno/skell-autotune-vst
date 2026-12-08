@@ -174,6 +174,13 @@ int main(){
         need(std::abs(measuredCurve.first-100.)<5.&&measuredCurve.second<6.,"drawn curve audible ramp");
         need(std::abs(measuredCurve.first-otherCurve.first)<.5,"drawn curve block stability");
         std::cout<<"Drawn target slope "<<measuredCurve.first<<" cents/s\n";
+        // Dense curve has intermediate extrema absent from nine-point curves.
+        curve.curve={0,2000,{}};curve.curve.points=33;
+        for(int k=0;k<33;++k)curve.curve.cents[size_t(k)]=k%4==1?60:k%4==3?-60:0;
+        const auto denseAudio=drawRender(127),denseOther=drawRender(512);
+        const auto denseMeasure=contourMeasure(denseAudio,4.),denseMeasureOther=contourMeasure(denseOther,4.);
+        need(std::abs(denseMeasure.second-48.63)<6.&&std::abs(denseMeasure.second-denseMeasureOther.second)<.5,"dense curve pitch response and block stability");
+        std::cout<<"Dense target curve measured "<<denseMeasure.second<<" cents at 4 Hz\n";
         // An independent generated rate/depth must change measured output
         // pitch on a steady input, not merely draw an oscillating UI trace.
         for(int rateTenths:{40,70}){

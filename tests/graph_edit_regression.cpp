@@ -8,10 +8,11 @@
 #include <vector>
 #include <thread>
 #include <limits>
+#include <memory>
 static void need(bool value,const char* message){if(!value){std::cerr<<message<<'\n';std::exit(1);}}
 int main(){
     using Store=humtune::GraphEditStore;
-    Store store;Store::Snapshot audio;uint64_t rev=~uint64_t{0};
+    auto storeStorage=std::make_unique<Store>();auto& store=*storeStorage;Store::Snapshot audio;uint64_t rev=~uint64_t{0};
     need(store.read(audio,rev)&&audio.count==0,"empty graph");
     need(store.add({100,500,57}),"initial edit");
     need(store.add({200,400,59}),"overlap replacement");
@@ -25,7 +26,7 @@ int main(){
     need(store.eraseAt(300)&&store.read(audio,rev)&&audio.targetAt(300)==-1,"erase without old hidden edit");
     need(store.undo()&&store.read(audio,rev)&&audio.targetAt(300)==59,"undo erase");
     need(store.add({600,700,60})&&!store.redo(),"new edit invalidates redo");
-    Store controls;need(controls.add({100,500,57,35,50}),"note settings insert");
+    auto controlsStorage=std::make_unique<Store>();auto& controls=*controlsStorage;need(controls.add({100,500,57,35,50}),"note settings insert");
     need(controls.add({200,400,59,5,75}),"note settings overlap");
     auto settings=controls.writerSnapshot();
     need(settings.editAt(150).speedMs==35&&settings.editAt(450).strength==50&&settings.editAt(300).speedMs==5,"overlap settings retained");
@@ -36,7 +37,7 @@ int main(){
     need(!controls.add({600,700,60,101,50})&&!controls.add({600,700,60,10,-1}),"invalid note settings rejected");
     Store::Snapshot readback;uint64_t readRev=~uint64_t{0};
     need(controls.read(readback,readRev)&&readback.editAt(450).speedMs==10&&readback.editAt(450).strength==75,"coherent published controls");
-    Store advanced;need(advanced.add({100,500,57,35,50,25,-6}),"fine/formant insert");
+    auto advancedStorage=std::make_unique<Store>();auto& advanced=*advancedStorage;need(advanced.add({100,500,57,35,50,25,-6}),"fine/formant insert");
     need(advanced.add({200,400,59,5,75,-25,6}),"fine/formant overlap");
     auto advancedState=advanced.writerSnapshot();
     need(advancedState.editAt(150).cents==25&&advancedState.editAt(450).formant==-6&&advancedState.editAt(300).cents==-25,"fine/formant tails");
@@ -49,7 +50,7 @@ int main(){
     need(advanced.read(advancedRead,advancedRevision)&&advancedRead.editAt(450).cents==-25&&advancedRead.editAt(450).formant==9,"advanced publication");
     using Contour=skellytune::classic::NoteContour;
     const Contour model{300,5700,40,100,25};
-    Store contours;need(contours.add({100,500,57,35,50,25,-6,model}),"contour insert");
+    auto contoursStorage=std::make_unique<Store>();auto& contours=*contoursStorage;need(contours.add({100,500,57,35,50,25,-6,model}),"contour insert");
     need(contours.add({200,400,59}),"contour overlap");
     need(contours.writerSnapshot().editAt(150).contour==model&&contours.writerSnapshot().editAt(450).contour==model,"contour tails preserve anchor");
     need(contours.splitAt(450)&&contours.joinAt(420),"contour split and join");
@@ -60,7 +61,7 @@ int main(){
     Store::Snapshot contourRead;uint64_t contourRev=~uint64_t{0};
     need(contours.read(contourRead,contourRev)&&contourRead.editAt(450).contour.variation==100,"contour publication");
     need(std::abs(model.offset(800,5740)-25.)<1.e-9,"independent contour weighting");
-    Store groups;const Store::Record first{100,200,57,35,50,25,-6,model},second{300,400,59,5,75};
+    auto groupsStorage=std::make_unique<Store>();auto& groups=*groupsStorage;const Store::Record first{100,200,57,35,50,25,-6,model},second{300,400,59,5,75};
     need(groups.add(first)&&groups.add(second),"group fixture");auto original=groups.writerSnapshot(),updated=original;
     Store::Snapshot subset;subset.count=1;subset.records[0]=first;
     need(!groups.replaceGroup(subset,subset),"no-op subset must not reorder or publish");
@@ -72,7 +73,7 @@ int main(){
     auto invalid=updated;invalid.records[1].targetMidi=108;
     need(!groups.replaceGroup(original,invalid)&&groups.writerSnapshot().editAt(150)==first,"invalid last member rolls back first");
     need(groups.redo()&&groups.writerSnapshot().editAt(350).targetMidi==61,"one redo restores group");
-    Store mixed;need(mixed.add(first),"mixed fixture");
+    auto mixedStorage=std::make_unique<Store>();auto& mixed=*mixedStorage;need(mixed.add(first),"mixed fixture");
     Store::Snapshot expectedNew,replaceNew;expectedNew.count=replaceNew.count=2;
     expectedNew.records[0]=first;expectedNew.records[1]={300,400,-1};
     replaceNew.records[0]=first;replaceNew.records[0].strength=25;replaceNew.records[1]=second;
@@ -85,7 +86,7 @@ int main(){
     need(!mixed.replaceGroup(expectedNew,replaceNew)&&mixed.writerSnapshot().editAt(150)==first&&mixed.writerSnapshot().editAt(375).targetMidi==64,"mixed overlap rollback");
     Contour drawn;drawn.curve={100,500,{-100,-75,-50,-25,0,25,50,75,100}};
     need(drawn.acceptable()&&drawn.active()&&!drawn.valid()&&drawn.offset(175,5700)==-62.5,"curve without capture trend");
-    Store curves;need(curves.add({100,500,57,-1,100,0,-13,drawn}),"curve store");
+    auto curvesStorage=std::make_unique<Store>();auto& curves=*curvesStorage;need(curves.add({100,500,57,-1,100,0,-13,drawn}),"curve store");
     need(curves.splitAt(300)&&curves.writerSnapshot().editAt(350).contour.curve==drawn.curve,"split preserves curve anchor");
     need(curves.joinAt(200),"join preserves identical curve");
     Store::Snapshot curveRead;uint64_t curveRev=~uint64_t{0};
@@ -97,14 +98,24 @@ int main(){
     need(std::abs(generated.offset(150,5700)-50.)<1.e-9&&generated.offset(100,5700)==0.&&generated.offset(1100,5700)==0.,"generated depth, clock and fades");
     generated.curve={100,1100,{25,25,25,25,25,25,25,25,25}};
     need(std::abs(generated.offset(150,5700)-75.)<1.e-9,"generated vibrato combines with curve");
-    Store vibration;need(vibration.add({100,1100,57,0,100,0,-13,generated}),"vibrato saved");
+    auto vibrationStorage=std::make_unique<Store>();auto& vibration=*vibrationStorage;need(vibration.add({100,1100,57,0,100,0,-13,generated}),"vibrato saved");
     need(vibration.splitAt(500)&&vibration.writerSnapshot().editAt(600).contour==generated,"vibrato split retains original phase");
     need(vibration.joinAt(200)&&vibration.undo()&&vibration.redo(),"vibrato history");
     Store::Snapshot vibRead;uint64_t vibRev=~uint64_t{0};
     need(vibration.read(vibRead,vibRev)&&vibRead.editAt(600).contour==generated,"vibrato atomic snapshot");
     auto invalidVib=generated;invalidVib.vibrato.rateTenths=91;
     need(!vibration.add({1200,1500,57,0,100,0,-13,invalidVib}),"vibrato rate bounds");
-    Store full;for(int i=0;i<Store::capacity;++i)need(full.add({i*100,i*100+50,60}),"fill graph");
+    Contour denseContour;denseContour.curve={100,1100,{}};denseContour.curve.points=33;
+    for(int i=0;i<33;++i)denseContour.curve.cents[size_t(i)]=i%2?100:-100;
+    need(denseContour.acceptable()&&denseContour.curve.at(100)==-100&&denseContour.curve.at(131.25)==100&&denseContour.curve.at(115.625)==0,"dense interpolation");
+    auto denseStorage=std::make_unique<Store>();auto& denseStore=*denseStorage;
+    need(denseStore.add({100,1100,57,0,100,0,-13,denseContour}),"dense store");
+    Store::Snapshot denseRead;uint64_t denseRevision=~uint64_t{0};
+    need(denseStore.read(denseRead,denseRevision)&&denseRead.editAt(500).contour==denseContour,"packed dense snapshot exact");
+    need(denseStore.splitAt(500)&&denseStore.writerSnapshot().editAt(600).contour==denseContour&&denseStore.joinAt(200),"dense curve phase and anchor survive split/join");
+    auto malformed=denseContour;malformed.curve.points=32;need(!malformed.acceptable(),"invalid point count rejected");
+    auto unused=drawn;unused.curve.cents[10]=20;need(!unused.acceptable(),"unused legacy knots rejected");
+    auto fullStorage=std::make_unique<Store>();auto& full=*fullStorage;for(int i=0;i<Store::capacity;++i)need(full.add({i*100,i*100+50,60}),"fill graph");
     need(!full.add({10000,10050,61})&&full.writerSnapshot().count==Store::capacity,"no eviction");
     need(full.add({0,50,62})&&full.writerSnapshot().count==Store::capacity,"replace at capacity");
     Store::Snapshot fullExpected,fullNext;fullExpected.count=fullNext.count=2;fullExpected.records[0]=full.writerSnapshot().editAt(25);fullExpected.records[1]={10000,10050,-1};fullNext.records[0]=fullExpected.records[0];fullNext.records[0].strength=25;fullNext.records[1]={10000,10050,60};
@@ -113,9 +124,11 @@ int main(){
     Store::Snapshot old;old.count=2;old.records[0]={100,500,57};old.records[1]={200,400,59};store.restore(old);
     need(!store.undo()&&store.read(audio,rev)&&audio.targetAt(300)==59,"legacy restore");
     // Hammer whole-state publication: an audio reader must never see a torn transaction.
-    Store concurrent;Store::Snapshot a,b;a.count=b.count=2;a.records[0]={100,200,57,5,25,0,-13,{150,5700,40,100,25}};a.records[1]={200,300,57,5,25,0,-13,{150,5700,40,100,25}};b.records[0]={100,200,59,75,100,0,-13,{250,5900,-40,0,100}};b.records[1]={200,300,59,75,100,0,-13,{250,5900,-40,0,100}};
+    auto concurrentStorage=std::make_unique<Store>();auto& concurrent=*concurrentStorage;Store::Snapshot a,b;a.count=b.count=2;a.records[0]={100,200,57,5,25,0,-13,{150,5700,40,100,25}};a.records[1]={200,300,57,5,25,0,-13,{150,5700,40,100,25}};b.records[0]={100,200,59,75,100,0,-13,{250,5900,-40,0,100}};b.records[1]={200,300,59,75,100,0,-13,{250,5900,-40,0,100}};
+    for(int j=0;j<2;++j){a.records[size_t(j)].contour.curve=denseContour.curve;b.records[size_t(j)].contour.curve=denseContour.curve;
+        for(auto& k:b.records[size_t(j)].contour.curve.cents)k=-k;}
     concurrent.restore(a);std::atomic<bool> done=false;std::thread writer([&]{for(int i=0;i<10000;++i)concurrent.restore(i%2?a:b);done=true;});
-    Store::Snapshot stable;uint64_t seen=~uint64_t{0};int reads=0;do{if(concurrent.read(stable,seen)){need(stable.count==2&&stable.targetAt(150)==stable.targetAt(250)&&stable.editAt(150).speedMs==stable.editAt(250).speedMs&&stable.editAt(150).strength==stable.editAt(250).strength&&stable.editAt(150).contour==stable.editAt(250).contour&&stable.editAt(150).contour.centerCents==100*stable.targetAt(150)&&((stable.targetAt(150)==57&&stable.editAt(150).speedMs==5&&stable.editAt(150).strength==25)||(stable.targetAt(150)==59&&stable.editAt(150).speedMs==75&&stable.editAt(150).strength==100)),"torn graph transaction");++reads;}}while(!done.load());writer.join();need(reads>0||concurrent.read(stable,seen),"snapshot unavailable");
+    Store::Snapshot stable;uint64_t seen=~uint64_t{0};int reads=0;do{if(concurrent.read(stable,seen)){need(stable.count==2&&stable.targetAt(150)==stable.targetAt(250)&&stable.editAt(150).speedMs==stable.editAt(250).speedMs&&stable.editAt(150).strength==stable.editAt(250).strength&&stable.editAt(150).contour==stable.editAt(250).contour&&stable.editAt(150).contour.centerCents==100*stable.targetAt(150)&&stable.editAt(150).contour.curve==(stable.targetAt(150)==57?a.records[0].contour.curve:b.records[0].contour.curve)&&((stable.targetAt(150)==57&&stable.editAt(150).speedMs==5&&stable.editAt(150).strength==25)||(stable.targetAt(150)==59&&stable.editAt(150).speedMs==75&&stable.editAt(150).strength==100)),"torn graph transaction");++reads;}}while(!done.load());writer.join();need(reads>0||concurrent.read(stable,seen),"snapshot unavailable");
     struct Frame{double time;float pitch;};
     std::vector<Frame> frames{{.02,60},{.04,60.2f},{.06,61.1f},{.08,60.1f},{.10,-1},{.12,60.2f},{.14,62},{.16,62.1f},{.18,62},{.20,62.1f},{.24,-1},{.28,-1},{.32,64},{.34,64}};
     auto seg=humtune::graph::segment<32>(frames.size(),[&](size_t i){return frames[i];});

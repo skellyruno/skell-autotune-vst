@@ -7,19 +7,22 @@
 namespace skellytune::classic {
 // Fixed-time target curve: splits keep the original clock, not a stretched copy.
 struct TargetCurve {
-    static constexpr int count=9;
+    static constexpr int count=9,capacity=33; // legacy grid and maximum editable grid
     int64_t start=-1,end=-1;
-    std::array<int,count> cents{};
+    std::array<int,capacity> cents{};
+    int points=count;
     bool operator==(const TargetCurve&) const noexcept=default;
     bool valid() const noexcept {
         return start>=0&&start<=2147483647&&end>=start+30&&end<=2147483647&&
-            std::all_of(cents.begin(),cents.end(),[](int x){return x>=-200&&x<=200;});
+            (points==count||points==capacity)&&
+            std::all_of(cents.begin(),cents.begin()+points,[](int x){return x>=-200&&x<=200;})&&
+            std::all_of(cents.begin()+points,cents.end(),[](int x){return x==0;});
     }
     bool acceptable() const noexcept{return *this==TargetCurve{}||valid();}
     double at(double ms) const noexcept {
         if(!valid()||!std::isfinite(ms))return 0.;
-        const double x=std::clamp((ms-start)/double(end-start),0.,1.)*(count-1);
-        const int i=std::min(count-2,int(x));const double f=x-i;
+        const double x=std::clamp((ms-start)/double(end-start),0.,1.)*(points-1);
+        const int i=std::min(points-2,int(x));const double f=x-i;
         return cents[size_t(i)]*(1.-f)+cents[size_t(i+1)]*f;
     }
 };

@@ -544,7 +544,7 @@ void HumHouseVocalTuneProcessor::getStateInformation (juce::MemoryBlock& destDat
     state.setProperty("selectionFlags",int(getSelectionFlags()),nullptr);
     if(auto previous=state.getChildWithName("GRAPH_EDITS");previous.isValid())
         state.removeChild(previous,nullptr);
-    juce::ValueTree edits("GRAPH_EDITS");edits.setProperty("version",6,nullptr);
+    juce::ValueTree edits("GRAPH_EDITS");edits.setProperty("version",7,nullptr);
     {const juce::ScopedLock lock(editWriter);
     const auto snapshot=pitchEdits.writerSnapshot();
     for(int i=0;i<snapshot.count;++i){
@@ -558,7 +558,11 @@ void HumHouseVocalTuneProcessor::getStateInformation (juce::MemoryBlock& destDat
         item.setProperty("driftRetention",e.contour.drift,nullptr);item.setProperty("variationRetention",e.contour.variation,nullptr);
         if(e.contour.curve.valid()){
             item.setProperty("curveStart",juce::int64(e.contour.curve.start),nullptr);item.setProperty("curveEnd",juce::int64(e.contour.curve.end),nullptr);
-            for(int k=0;k<skellytune::classic::TargetCurve::count;++k)item.setProperty(juce::Identifier("curve"+juce::String(k)),e.contour.curve.cents[size_t(k)],nullptr);
+            const auto& c=e.contour.curve;
+            // Retain nine legacy samples for older readers, while v7 retains all points.
+            for(int k=0;k<c.count;++k)item.setProperty(juce::Identifier("curve"+juce::String(k)),c.cents[size_t(k*(c.points-1)/(c.count-1))],nullptr);
+            if(c.points==c.capacity){item.setProperty("curvePoints",c.points,nullptr);
+                for(int k=0;k<c.points;++k)item.setProperty(juce::Identifier("curveDense"+juce::String(k)),c.cents[size_t(k)],nullptr);}
         }
         if(e.contour.vibrato.valid()){
             const auto& v=e.contour.vibrato;
@@ -616,6 +620,11 @@ void HumHouseVocalTuneProcessor::setStateInformation (const void* data, int size
                 curve.start=static_cast<juce::int64>(item.getProperty("curveStart",-1));curve.end=static_cast<juce::int64>(item.getProperty("curveEnd",-1));
                 for(int k=0;k<skellytune::classic::TargetCurve::count;++k)curve.cents[size_t(k)]=static_cast<int>(item.getProperty(juce::Identifier("curve"+juce::String(k)),0));
                 if(!curve.acceptable())curve={};
+                if(static_cast<int>(item.getProperty("curvePoints",0))==curve.capacity&&curve.valid()){
+                    auto dense=curve;dense.points=dense.capacity;
+                    for(int k=0;k<dense.points;++k)dense.cents[size_t(k)]=static_cast<int>(item.getProperty(juce::Identifier("curveDense"+juce::String(k)),201));
+                    if(dense.valid())curve=dense;
+                }
                 auto& v=record.contour.vibrato;
                 v={static_cast<juce::int64>(item.getProperty("vibratoStart",-1)),static_cast<juce::int64>(item.getProperty("vibratoEnd",-1)),static_cast<int>(item.getProperty("vibratoRate",55)),static_cast<int>(item.getProperty("vibratoDepth",0))};
                 if(!v.acceptable())v={};
