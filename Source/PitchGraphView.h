@@ -50,7 +50,7 @@ public:
             if(axes.time)viewEnd=clock;
             const bool changed=source.read(captured,captureRevision);
             if(changed){
-                paintCache.invalidate();count=0;writeIndex=0;
+                invalidateHistory();count=0;writeIndex=0;
                 for(const auto& f:captured){samples[writeIndex]={f.ms*.001,f.pitch,f.target,f.cents};writeIndex=(writeIndex+1)%samples.size();++count;}
                 if(axes.pitch){for(size_t n=count;n>0;--n){const auto& p=sampleAt(n-1);if(p.time<=clock&&p.pitch>=0){
                     if(!anchored||p.pitch<lowNote+2||p.pitch>lowNote+21){lowNote=juce::jlimit(0,104,int(p.pitch)-12);anchored=true;}break;}}}
@@ -68,12 +68,15 @@ public:
         repaint();
     }
     unsigned gridRasterBuilds() const noexcept{return gridBuildCount;}
+    unsigned tracePathBuilds() const noexcept{return traceBuildCount;}
+    bool usesFlats() const noexcept{return flatLabels;}
+    void setFlats(bool value){if(flatLabels!=value){flatLabels=value;gridCache={};repaint();}}
     void setAccent(juce::Colour c){accent=c;for(auto* button:{&holdButton,&liveButton,&undoButton,&redoButton}){button->accent=c;button->repaint();}repaint();}
     void setHeld(bool value){held=value;if(value)axes.hold();else{axes.live();anchored=false;viewEnd=clock;}dragging=false;selected=-1;status.clear();holdButton.setButtonText(held?"HELD":"HOLD");holdButton.setToggleState(held,juce::dontSendNotification);repaint();}
     bool isHeld() const noexcept{return held;}
     bool hasHostClock() const noexcept{return hostClock;}
     int segmentCount() const noexcept{return int(makeSegments().second);}
-    void clear(){paintCache.invalidate();captureRevision=~uint64_t{0};count=writeIndex=0;clock=viewEnd=0;timeWindow=0;status.clear();lastHost=-1;hostClock=false;lowNote=48;anchored=false;axes.live();if(held)axes.hold();selected=-1;dragging=false;repaint();}
+    void clear(){invalidateHistory();captureRevision=~uint64_t{0};count=writeIndex=0;clock=viewEnd=0;timeWindow=0;status.clear();lastHost=-1;hostClock=false;lowNote=48;anchored=false;axes.live();if(held)axes.hold();selected=-1;dragging=false;repaint();}
     size_t voicedSamples() const noexcept{
         return paintCache.voicedSamples(count,[this](size_t i){return sampleAt(i);});
     }
@@ -98,7 +101,7 @@ public:
             anchored=true;
         }
         samples[writeIndex]={clock,valid?note:-1.f,valid?midi(target):-1.f,valid&&std::isfinite(cents)?cents:0.f};
-        writeIndex=(writeIndex+1)%samples.size();count=std::min(count+1,samples.size());paintCache.invalidate();repaint();
+        writeIndex=(writeIndex+1)%samples.size();count=std::min(count+1,samples.size());invalidateHistory();repaint();
     }
     void mouseWheelMove(const juce::MouseEvent& e,const juce::MouseWheelDetails& d)override{
         if(e.mods.isCtrlDown()||e.mods.isCommandDown()){
@@ -190,7 +193,7 @@ public:
         const auto& segs=makeSegments();
         juce::String info=hostClock?"Drag note to retune  /  Right-click edit tools  /  Ctrl-wheel zoom":"Play in DAW to enable edits  /  Silver: input  /  Colour: estimated output";
         if(dragging||(selected>=0&&size_t(selected)<segs.second)){const auto& n=dragging?dragSegment:segs.first[size_t(selected)];
-            info=juce::MidiMessage::getMidiNoteName(dragging?dragTarget:n.note,true,true,4)+"  |  "+juce::String(juce::roundToInt((n.end-n.start)*1000))+" ms"+(hostClock?"  |  Drag to edit":"  |  Live analysis only");}
+            info=juce::MidiMessage::getMidiNoteName(dragging?dragTarget:n.note,!flatLabels,true,4)+"  |  "+juce::String(juce::roundToInt((n.end-n.start)*1000))+" ms"+(hostClock?"  |  Drag to edit":"  |  Live analysis only");}
         if(getWidth()<480&&status.isEmpty()&&!dragging&&selected<0)
             info=hostClock?"Drag: pitch  |  Right-click: edit  |  Ctrl-wheel: zoom":"Play a vocal in the DAW to capture notes";
         if(status.isNotEmpty())info=status;
@@ -224,7 +227,21 @@ public:
         for(size_t i=humtune::graph::firstIntersecting(segs,viewEnd-windowSeconds());i<segs.second;++i){const auto& n=segs.first[i];if(n.start>viewEnd)break;drawBlock(n.start,n.end,n.note,int(i)==selected,false);}
         if(hostClock&&getEdit)for(int i=0;i<skelly::PitchEditTimeline::kCapacity;++i){const auto e=getEdit(i);if(e.valid())drawBlock(e.startMs*.001,e.endMs*.001,e.targetMidi,false,true);}
         if(dragging&&dragTarget!=dragSegment.note)drawBlock(dragSegment.start,dragSegment.end,dragTarget,true,true);
-        juce::Path raw,goal,estimated;bool last=false,lastTarget=false;double previous=-1;
+        prepareTracePaths(plot,x,y);
+        g.setColour(accent.withAlpha(.23f));g.strokePath(traceGoal,juce::PathStrokeType(2.5f*s));
+        g.setColour(juce::Colour(0xffd9e2db));g.strokePath(traceRaw,juce::PathStrokeType(1.25f*s));
+        g.setColour(accent);g.strokePath(traceEstimated,juce::PathStrokeType(1.1f*s));
+        if(hostClock&&clock>=viewEnd-windowSeconds()&&clock<=viewEnd){g.setColour(accent.withAlpha(.45f));g.drawVerticalLine(juce::roundToInt(x(clock)),plot.getY(),plot.getBottom());}
+        if(voicedSamples()==0){g.setColour(labelColour());g.drawText("Play a vocal to capture pitch",plot,juce::Justification::centred);}
+    }
+private:
+    void invalidateHistory() noexcept{paintCache.invalidate();traceValid=false;}
+    template<class X,class Y> void prepareTracePaths(juce::Rectangle<float> plot,X x,Y y){
+        const double window=windowSeconds();
+        if(traceValid&&tracePlot==plot&&traceEnd==viewEnd&&traceWindow==window&&traceLowNote==lowNote)return;
+        traceValid=true;tracePlot=plot;traceEnd=viewEnd;traceWindow=window;traceLowNote=lowNote;++traceBuildCount;
+        traceRaw.clear();traceGoal.clear();traceEstimated.clear();
+        bool last=false,lastTarget=false;double previous=-1;
         const size_t first=humtune::graph::firstVisible(count,[this](size_t i){return sampleAt(i);},viewEnd,windowSeconds());
         for(size_t n=first;n<count;++n){const auto& p=sampleAt(n);
             if(p.time>viewEnd)break;
@@ -232,17 +249,17 @@ public:
             if(previous>=0&&skelly::graphDiscontinuity(int64_t(previous*1000.),int64_t(p.time*1000.)))last=lastTarget=false;
             previous=p.time;if(p.pitch<0){last=lastTarget=false;continue;}
             const float px=x(p.time),py=y(p.pitch),ey=y(p.pitch+p.cents*.01f);
-            if(!last)raw.startNewSubPath(px,py);else raw.lineTo(px,py);
-            if(p.target>=0){if(!lastTarget){goal.startNewSubPath(px,y(p.target));estimated.startNewSubPath(px,ey);}else{goal.lineTo(px,y(p.target));estimated.lineTo(px,ey);}lastTarget=true;}else lastTarget=false;
+            if(!last)traceRaw.startNewSubPath(px,py);else traceRaw.lineTo(px,py);
+            if(p.target>=0){if(!lastTarget){traceGoal.startNewSubPath(px,y(p.target));traceEstimated.startNewSubPath(px,ey);}else{traceGoal.lineTo(px,y(p.target));traceEstimated.lineTo(px,ey);}lastTarget=true;}else lastTarget=false;
             last=true;
         }
-        g.setColour(accent.withAlpha(.23f));g.strokePath(goal,juce::PathStrokeType(2.5f*s));
-        g.setColour(juce::Colour(0xffd9e2db));g.strokePath(raw,juce::PathStrokeType(1.25f*s));
-        g.setColour(accent);g.strokePath(estimated,juce::PathStrokeType(1.1f*s));
-        if(hostClock&&clock>=viewEnd-windowSeconds()&&clock<=viewEnd){g.setColour(accent.withAlpha(.45f));g.drawVerticalLine(juce::roundToInt(x(clock)),plot.getY(),plot.getBottom());}
-        if(voicedSamples()==0){g.setColour(labelColour());g.drawText("Play a vocal to capture pitch",plot,juce::Justification::centred);}
     }
-private:
+    juce::Path traceRaw,traceGoal,traceEstimated;
+    juce::Rectangle<float> tracePlot;
+    double traceEnd=0.,traceWindow=0.;
+    int traceLowNote=-1;
+    unsigned traceBuildCount=0;
+    bool traceValid=false,flatLabels=false;
     juce::Colour labelColour() const noexcept{return juce::Colour(0xffe6e8e6).interpolatedWith(edge,.18f);}
     int playheadPixel() const noexcept {
         if(!hostClock||clock<viewEnd-windowSeconds()||clock>viewEnd)return -1;
@@ -261,7 +278,7 @@ private:
             g.setColour(black?dark:light);g.fillRect(lane);
             g.setColour(m%12==0?edge.withAlpha(.9f):lineColour);g.drawHorizontalLine(juce::roundToInt(lane.getBottom()),plot.getX(),plot.getRight());
             g.setColour(labelColour());
-            g.drawText(juce::MidiMessage::getMidiNoteName(m,true,true,4),juce::Rectangle<float>(lanes.getX(),y,lanes.getWidth()-3,lane.getHeight()),juce::Justification::centredRight);
+            g.drawText(juce::MidiMessage::getMidiNoteName(m,!flatLabels,true,4),juce::Rectangle<float>(lanes.getX(),y,lanes.getWidth()-3,lane.getHeight()),juce::Justification::centredRight);
         }
         juce::Graphics::ScopedSaveState clip(g);g.reduceClipRegion(plot.toNearestInt());
         g.setColour(lineColour);

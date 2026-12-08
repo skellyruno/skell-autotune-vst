@@ -523,6 +523,7 @@ void HumHouseVocalTuneProcessor::getStateInformation (juce::MemoryBlock& destDat
 {
     auto state = apvts.copyState();
     state.setProperty("appearanceTheme",getUiTheme(),nullptr);
+    state.setProperty("preferFlats",getPreferFlats(),nullptr);
     state.setProperty("reducedMotion",getReducedMotion(),nullptr);
     // Parameter values are host-managed; program identity is editor metadata.
     // Store it outside the parameter list to preserve existing automation IDs.
@@ -565,6 +566,7 @@ void HumHouseVocalTuneProcessor::setStateInformation (const void* data, int size
         // Studio Max for an arbitrary restored collection of parameter values.
         const int index = static_cast<int>(restored.getProperty("factoryProgramIndex", -1));
         setUiTheme(static_cast<int>(restored.getProperty("appearanceTheme",0)));
+        preferFlats.store(static_cast<bool>(restored.getProperty("preferFlats",false)),std::memory_order_relaxed);
         setReducedMotion(static_cast<bool>(restored.getProperty("reducedMotion",false)));
         // Old states must not inherit a previous instance-wide offset.
         if (!restored.getChildWithProperty("id", "formantShiftWide").isValid()) {

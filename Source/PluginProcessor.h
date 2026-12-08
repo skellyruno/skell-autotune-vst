@@ -45,6 +45,11 @@ public:
     void getStateInformation (juce::MemoryBlock& destData) override;
     void setStateInformation (const void* data, int sizeInBytes) override;
 
+    bool getPreferFlats() const noexcept {return preferFlats.load(std::memory_order_relaxed);}
+    void setPreferFlats(bool value) {
+        if(preferFlats.exchange(value,std::memory_order_relaxed)!=value)
+            updateHostDisplay(juce::AudioProcessor::ChangeDetails{}.withNonParameterStateChanged(true));
+    }
     int getUiTheme() const { return uiTheme.load(std::memory_order_relaxed); }
     void setUiTheme(int value)
     {
@@ -116,6 +121,7 @@ public:
 private:
     void timerCallback() override;
     std::atomic<int> uiTheme {1};
+    std::atomic<bool> preferFlats {false};
     std::atomic<bool> reducedMotion {false};
     double graphSampleRate=48000.;
     humtune::GraphEditStore pitchEdits;

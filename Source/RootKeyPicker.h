@@ -98,12 +98,14 @@ public:
         std::array<Tile,2> tabs;std::array<Tile,12> notes;Tile none;
     };
     ~RootKeyPicker() override {if(popupOpen)juce::PopupMenu::dismissAllActiveMenus();}
+    std::function<void(bool)> onSpellingChanged;
     bool usesFlats() const noexcept{return flats;}
     void setFlats(bool value){
         if(flats==value)return;
         const int selected=getSelectedId();flats=value;
         for(int pc=0;pc<12;++pc)changeItemText(pc+1,noteName(pc,flats));
         setSelectedId(selected,juce::dontSendNotification);
+        if(onSpellingChanged)onSpellingChanged(flats);
     }
     std::unique_ptr<Grid> makeGrid(std::function<void(int)> choice){
         const auto safe=juce::Component::SafePointer<RootKeyPicker>(this);

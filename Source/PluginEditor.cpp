@@ -275,6 +275,9 @@ HumHouseVocalTuneEditor::HumHouseVocalTuneEditor(HumHouseVocalTuneProcessor &p)
   rootNoteBox.getProperties().set("keyReadout", true);
   rootNoteBox.addSeparator();rootNoteBox.addItem("None",1000);
   rootNoteBox.setTextWhenNothingSelected("-");
+  rootNoteBox.setFlats(proc.getPreferFlats());
+  graph.setFlats(proc.getPreferFlats());
+  rootNoteBox.onSpellingChanged=[this](bool flats){proc.setPreferFlats(flats);graph.setFlats(flats);};
   rootNoteBox.setSelectedId(proc.hasSelection(HumHouseVocalTuneProcessor::KeySelected)?currentRoot()+1:0,juce::dontSendNotification);
   rootNoteBox.setTooltip("Select a key in the Flats or Sharps grid. Spelling does not change pitch. None clears the key.");
   rootNoteBox.setName("Root note");
@@ -563,6 +566,8 @@ void HumHouseVocalTuneEditor::timerCallback() {
 
   if (appearanceTheme != proc.getUiTheme())
     applyAppearance();
+  rootNoteBox.setFlats(proc.getPreferFlats());
+  graph.setFlats(proc.getPreferFlats());
   const bool motion = powered && !proc.getReducedMotion();
   const bool motionChanged = orb.reducedMotion == motion;
   orb.bypassed = !powered;

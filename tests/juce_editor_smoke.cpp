@@ -332,6 +332,19 @@ static int runSmoke(int argc, char** argv)
         picker->setFlats(false);
     }
     editor->setSize(oldSize.getWidth(),oldSize.getHeight());
+    // Spelling preference is UI metadata, not a new automatable parameter.
+    {
+        const auto rootValue=processor.getAPVTS().getRawParameterValue("rootNote")->load();
+        const auto flags=processor.getSelectionFlags();
+        picker->setFlats(true);
+        if(!processor.getPreferFlats()||processor.getSelectionFlags()!=flags||
+            processor.getAPVTS().getRawParameterValue("rootNote")->load()!=rootValue)return 186;
+        juce::MemoryBlock state;processor.getStateInformation(state);
+        auto restored=std::make_unique<HumHouseVocalTuneProcessor>();restored->setStateInformation(state.getData(),int(state.getSize()));
+        if(!restored->getPreferFlats()||restored->getSelectionFlags()!=flags||
+            restored->getAPVTS().getRawParameterValue("rootNote")->load()!=rootValue)return 187;
+        picker->setFlats(false);
+    }
     for(auto* note:piano)if(note->getToggleState())return 173;
     std::cout<<"PASS seven exposed scales, production key grid, both spellings and all pitch-class callbacks\n";
 
@@ -1044,6 +1057,8 @@ static int runSmoke(int argc, char** argv)
     for(int i=0;i<editor->getNumChildComponents();++i)
         if(auto* v=dynamic_cast<PitchGraphView*>(editor->getChildComponent(i)))pitchGraph=v;
     if(!pitchGraph||!pitchGraph->isVisible())return 115;
+    picker->setFlats(true);if(!pitchGraph->usesFlats())return 188;
+    picker->setFlats(false);if(pitchGraph->usesFlats())return 188;
     double phase=0.;
     juce::MidiBuffer midi;
     juce::AudioBuffer<float> voiced(2,480);
@@ -1153,11 +1168,14 @@ static int runSmoke(int argc, char** argv)
     pitchGraph->syncCapture(*history,122880,false);pitchGraph->setHeld(true);
     editor->setSize(700,640);
     std::vector<double> graphPaint,graphSync;
+    unsigned traceBuilds=0;
     for(int i=0;i<40;++i){
         auto start=std::chrono::steady_clock::now();
         const auto shot=pitchGraph->createComponentSnapshot(pitchGraph->getLocalBounds(),true);
         graphPaint.push_back(std::chrono::duration<double,std::milli>(std::chrono::steady_clock::now()-start).count());
         if(!shot.isValid())return 145;
+        if(i==0)traceBuilds=pitchGraph->tracePathBuilds();
+        else if(pitchGraph->tracePathBuilds()!=traceBuilds)return 189;
     }
     pitchGraph->setHeld(false);
     for(int i=0;i<40;++i){
