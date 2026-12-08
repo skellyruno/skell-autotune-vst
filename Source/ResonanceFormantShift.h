@@ -27,6 +27,7 @@ public:
         size=std::clamp(int(std::lround(.035*analysisRate)),order+2,int(window[0].size()));
         interval=std::max(1,int(std::lround(.025*analysisRate)));
         fadeFrames=std::max(1,int(std::lround(.012*rate)));
+        peakRelease=float(1.-std::exp(-1./(.025*rate)));
         taps=std::clamp(int(std::lround(.0028*rate)),32,maxTaps);
         fftSize=256;while(fftSize<2*taps)fftSize*=2;
         for(int i=0;i<size;++i)taper[i]=.54-.46*std::cos(tau*i/double(size-1));
@@ -89,6 +90,18 @@ public:
             const auto to=!transition?from:identity[1-active]?std::array<float,2>{input[0],input[1]}:dotStereo(coeff[1-active].data(),l,r,taps);
             for(int c=0;c<2;++c){const float y=from[c]+(to[c]-from[c])*mix;output[c]=std::isfinite(y)?y:input[c];}
         }
+        // Only the extreme positive filter needs the measured peak guard.
+        // Stereo-linked zero-lookahead attenuation protects sample headroom;
+        // release is smooth and the neutral path remains exactly transparent.
+        const bool protect=(!identity[active]&&coefficientShift[active]>6.f)
+            ||(transition&&!identity[1-active]&&coefficientShift[1-active]>6.f);
+        if(protect||peakGain<1.f){
+            const float peak=std::max(std::abs(output[0]),std::abs(output[1]));
+            const float desired=protect&&peak>.97f?.97f/peak:1.f;
+            peakGain=desired<peakGain?desired:std::min(desired,peakGain+peakRelease*(1.f-peakGain));
+            if(peakGain>1.f-1.e-6f)peakGain=1.f;
+            output[0]*=peakGain;output[1]*=peakGain;
+        }
         if(transition&&++fadePosition>=fadeFrames){active=1-active;transition=false;}
         if(std::abs(target)<1.e-5f&&!transition&&identity[active]){reset();return {l,r};}
         return output;
@@ -121,7 +134,7 @@ private:
     void reset() noexcept {
         for(auto& w:window)w.fill(0.);
         for(auto& h:history)h.fill(0.f);
-        antiAlias.fill({});prev.fill(0.);equalRun=taps;
+        antiAlias.fill({});prev.fill(0.);equalRun=taps;peakGain=1.f;coefficientShift.fill(0.f);
         write=filled=tick=decTick=position=active=fadePosition=0;transition=false;running=false;identity={true,true};job=Job::idle;cachedTarget=99.f;
     }
     void startIdentity() noexcept {if(!transition&&!identity[active]){identity[1-active]=true;fadePosition=0;transition=true;}}
@@ -197,7 +210,9 @@ private:
                 // partials. Smoothly engage above +6; preserve other settings.
                 const double protectedFloor=-.20+(-2.2-(-.20))*std::clamp((bins[k].hz-300.)/300.,0.,1.);
                 gain+=amount*(std::max(gain,protectedFloor)-gain+.35*bins[k].edge);
-                spectrum[k]=std::min(gain,1.9);
+                // Modestly reduce the strongest upward spectral peaks so the
+                // FIR norm bound attenuates the remaining vocal less.
+                spectrum[k]=std::min(gain,1.9-amount*(1.9-1.83));
                 if(k>0&&k<fftSize/2)spectrum[fftSize-k]=spectrum[k];
             }
             cursor=end;if(cursor==fftSize/2+1)beginFFT(true,Job::cepstrum);return;
@@ -218,7 +233,7 @@ private:
             job=Job::idle;
             if(!std::isfinite(norm)||norm<1.e-6){startIdentity();return;}
             if(norm>6.)for(int k=0;k<taps;++k)h[k]*=float(6./norm);
-            identity[1-active]=false;fadePosition=0;transition=true;return;
+            identity[1-active]=false;coefficientShift[1-active]=designTarget;fadePosition=0;transition=true;return;
         }
         }
     }
@@ -233,6 +248,7 @@ private:
     int activeBins=0;float cachedTarget=99.f;
     std::array<std::array<double,640>,2> window{};std::array<double,640> taper{};std::array<std::array<float,maxTaps*2>,2> history{};
     std::array<std::array<float,maxTaps>,2> coeff{};std::array<bool,2> identity{true,true};
+    std::array<float,2> coefficientShift{};float peakGain=1.f,peakRelease=0.f;
     std::array<C,maxFFT> spectrum{};std::array<C,maxFFT/2> twiddle{};
     std::array<std::array<State,2>,2> antiAlias{};std::array<double,2> prev{};
     double rate=48000.,analysisRate=12000.,lpB=0,lpA1=0,lpA2=0;

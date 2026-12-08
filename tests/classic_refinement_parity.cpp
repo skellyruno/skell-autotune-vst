@@ -7,10 +7,30 @@
 #include <cstring>
 #include <iostream>
 #include <memory>
+#include <random>
 
 // Compare the optimized generated core with the exact pre-optimization
 // manual-target copy, including ring wraps and stereo/automation changes.
 int main(){
+    // Compare every dispatched lag score against the exact scalar recurrence,
+    // including wrap at both ends, short/long windows and YIN sign convention.
+    if(auto kernel=skellytune::classic::selectRefinementKernel()){
+        std::array<float,32768> ring{};std::mt19937 random(20261207u);
+        for(auto& sample:ring)sample=float(int(random()%2000001)-1000000)/1000000.f;
+        constexpr uint64_t mask=ring.size()-1;
+        for(int64_t n:{0,1,7,15,255,32760,32767,32768,65537})
+            for(int w:{1,63,512,4096})for(int lo:{2,17,900})for(int span:{8,16,35,39})for(bool yin:{false,true}){
+                const int hi=lo+span-1;std::array<double,64> scores{};
+                const int stop=kernel(ring.data(),mask,n,lo,hi,w,yin,scores.data());
+                if(stop<lo||stop>hi+1||stop-lo!=span/8*8)return 2;
+                for(int lag=lo;lag<stop;++lag){double ac=0.,m=0.;
+                    for(int i=0;i<w;++i){const double a=ring[uint64_t(n-i)&mask],b=ring[uint64_t(n-i-lag)&mask];ac+=a*b;m+=a*a+b*b;}
+                    const double expected=yin?-(m-2.*ac):(m>1e-12?2.*ac/m:0.);
+                    if(scores[size_t(lag-lo)]!=expected){std::cerr<<"AVX2 ring score mismatch "<<n<<' '<<lag<<' '<<w<<'\n';return 3;}
+                }
+            }
+        std::cout<<"PASS exact AVX2 ring score parity\n";
+    }else std::cout<<"PASS baseline CPU dispatch (AVX2 unavailable or disabled)\n";
     constexpr double tau=6.283185307179586;
     for(int fs:{44100,48000,96000,192000})for(int block:{1,32,127,512})for(int root:{7,9}){
         auto a=std::make_unique<snap::Engine>();

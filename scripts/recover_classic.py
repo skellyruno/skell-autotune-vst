@@ -41,6 +41,20 @@ def optimize_refinement(source: str) -> str:
 #endif
                 for (; L <= hi; ++L) {""", 1)
 
+# Optional wide-lane kernel, linked separately from the baseline CPU target.
+def optimize_wide_refinement(source: str) -> str:
+    patches = [
+        ('#include <vector>', '#include <vector>\n#include "ClassicRefinementDispatch.h"'),
+        ('        int L = lo;\n#if defined(__SSE2__)', '        int L = lo;\n                if(wideRefine_&&D_>=8)L=wideRefine_(mono,mmask,n,lo,hi,Wf,yin_,fnsdf_.data());\n#if defined(__SSE2__)'),
+        ('    void allocateRefine() { fnsdf_.assign(size_t(2 * D_ + 8), 0.0); }', '    void allocateRefine() { fnsdf_.assign(size_t(2 * D_ + 8), 0.0); wideRefine_=skellytune::classic::selectRefinementKernel(); }'),
+        ('    std::vector<float> dec_;', '    std::vector<float> dec_;\n    skellytune::classic::RefineKernel wideRefine_=nullptr;'),
+    ]
+    for before, after in patches:
+        if source.count(before) != 1:
+            raise ValueError("Unexpected optional wide-refinement anchor")
+        source = source.replace(before, after, 1)
+    return source
+
 # Accelerate the coarse Classic correlation without changing summation order.
 def optimize_coarse_search(source: str) -> str:
     anchor = '        for (int t = 1; t <= tmax + 1; ++t) {\n            double acf = 0.0;'
@@ -146,6 +160,7 @@ def recover(root: Path, target: Path):
     target.with_name("SnapCore.manual-reference.h").write_bytes(source.encode("utf-8"))
     source = optimize_refinement(source)
     source = optimize_coarse_search(source)
+    source = optimize_wide_refinement(source)
     target.write_bytes(source.encode("utf-8"))
     print("Recovered exact audition baseline and verified Playground stereo rescue:", target)
 

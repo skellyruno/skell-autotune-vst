@@ -61,6 +61,22 @@ int main(){for(int rate:{44100,48000,96000,192000}){
     // Preserve the established formant-strength gates above while requiring
     // substantially more positive-shift energy than the former FIR design.
     need(up.rms>=neutral.rms*.45,"extreme positive formant energy loss");
+    // Reproduce an overshoot when the previously trained spectral envelope
+    // encounters a hot, different vowel/harmonic onset. No lookahead; linked
+    // stereo attenuation must keep sample peaks bounded and neutral exact.
+    {
+        humtune::ResonanceFormantShift hot;hot.prepare(rate);hot.setSemitones(12.f);
+        for(int i=0;i<rate/2;++i){
+            const double t=double(i)/rate;double v=0.;
+            for(int k=1;k<=32;++k){const double hz=k*110.;const double amp=.045*std::exp(-.5*std::pow((hz-500.)/150.,2))+.027*std::exp(-.5*std::pow((hz-2300.)/240.,2))+.003/k;v+=amp*std::sin(tau*hz*t+.17*k);}
+            const float x=i<rate/4?float(v):.92f*float(std::sin(tau*1000.*t));
+            const auto y=hot.process(x,-.5f*x);
+            need(std::isfinite(y[0])&&std::abs(y[0])<=.970002f&&std::abs(y[0]+2*y[1])<2.e-5f,"extreme positive onset peak safety and linked stereo");
+        }
+        hot.setSemitones(0.f);
+        for(int i=0;i<rate/20;++i){const float x=.92f*float(std::sin(tau*1000.*i/rate));const auto y=hot.process(x,-.5f*x);
+            if(i>=int(rate*.026))need(y[0]==x&&y[1]==-.5f*x,"peak safety must return to exact neutral");}
+    }
     // Cancel coefficient work at different phases; return to bit-exact
     // neutral and prove a subsequent activation starts with a clean state.
     for(double stop:{.051,.055,.080}){
