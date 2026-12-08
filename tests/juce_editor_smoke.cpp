@@ -1248,6 +1248,16 @@ static int runSmoke(int argc, char** argv)
     const auto curveSaved=processor.graphEdit(skelly::PitchEditTimeline::kCapacity-1);
     if(!curveSaved.contour.curve.valid()||curveSaved.contour.curve.points!=33||curveSaved.contour.curve.cents.front()!=-50||curveSaved.contour.curve.cents[32]!=50||curveSaved.contour.curve.cents[16]!=0)return 214;
     {const auto image=pitchGraph->createComponentSnapshot(pitchGraph->getLocalBounds(),true);juce::FileOutputStream stream(outputDir.getChildFile("skellytune-graph-drawn-curve.png"));juce::PNGImageFormat png;if(!stream.openedOk()||!png.writeImageToStream(image,stream))return 215;}
+    juce::TextButton* inspectorEdit=nullptr;
+    for(int i=0;i<pitchGraph->getNumChildComponents();++i)if(auto* b=dynamic_cast<juce::TextButton*>(pitchGraph->getChildComponent(i));b&&b->getButtonText()=="EDIT")inspectorEdit=b;
+    if(!inspectorEdit||!inspectorEdit->isVisible()||!pitchGraph->getLocalBounds().contains(inspectorEdit->getBounds()))return 244;
+    const auto beforeZoom=pitchGraph->lowestVisiblePitch();
+    const auto zoomAnchor=std::clamp((curveNote.targetMidi+.5-beforeZoom)/24.,0.,1.);
+    if(!pitchGraph->zoomPitchTo(6,zoomAnchor)||pitchGraph->visiblePitchRows()!=6)return 240;
+    const int zoomLow=pitchGraph->lowestVisiblePitch();
+    if(curveNote.targetMidi<zoomLow||curveNote.targetMidi>=zoomLow+6)return 241;
+    {const auto image=pitchGraph->createComponentSnapshot(pitchGraph->getLocalBounds(),true);juce::FileOutputStream stream(outputDir.getChildFile("skellytune-graph-pitch-zoom.png"));juce::PNGImageFormat png;if(!image.isValid()||!stream.openedOk()||!png.writeImageToStream(image,stream))return 242;}
+    if(processor.graphEdit(skelly::PitchEditTimeline::kCapacity-1)!=curveSaved||!pitchGraph->zoomPitchTo(24,.5))return 243;
     if(!processor.undoGraphEdit()||processor.graphEdit(skelly::PitchEditTimeline::kCapacity-1)!=curveNote)return 216;
     pitchGraph->setHeld(false);
     std::cout<<"PASS native level overview navigation, cache reuse and target curve transaction\n";

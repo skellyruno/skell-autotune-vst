@@ -223,6 +223,13 @@ int main(){
     using namespace humtune::graph;
     FollowAxes axes;axes.panPitch();need(axes.time&&!axes.pitch,"pitch pan must preserve timeline follow");
     axes.hold();need(!axes.time&&!axes.pitch,"hold preserves manual pitch");axes.live();need(axes.time&&axes.pitch,"live restores both axes");
+    const auto pitch=zoomPitch({48,24},6,.5);
+    need(pitch.low==57&&pitch.rows==6,"pitch zoom anchored to center");
+    need(zoomPitch(pitch,24,.5).low==48,"pitch zoom round trip");
+    const auto top=zoomPitch({120,8},48,1.);need(top.low==80&&top.rows==48,"pitch zoom upper MIDI bound");
+    const auto bottom=zoomPitch({0,8},48,0.);need(bottom.low==0&&bottom.rows==48,"pitch zoom lower MIDI bound");
+    need(zoomPitch({48,24},1,.5).rows==6&&zoomPitch({48,24},100,.5).rows==48,"pitch zoom range limits");
+    need(zoomPitch({48,24},6,std::numeric_limits<double>::quiet_NaN()).rows==24,"pitch zoom invalid anchor");
     need(pointerTime(0,0,100,1.,3.)==-2.,"negative blank timeline must not hit note zero");
     need(pointerTime(50,0,100,10.,4.)==8.,"pointer time maps viewport");
     need(boundedEnd(-5.,10.,20.,3.)==13.&&boundedEnd(50.,10.,20.,3.)==20.,"pan clamps to captured extent");

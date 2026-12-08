@@ -12,6 +12,16 @@ struct FollowAxes {
     void panPitch() noexcept {pitch=false;}
     void live() noexcept {time=pitch=true;}
 };
+// A pitch zoom preserves the pitch beneath the pointer, except at MIDI bounds.
+struct PitchRange {int low=48,rows=24;};
+inline PitchRange zoomPitch(PitchRange previous,int requested,double fraction) noexcept {
+    const int rows=std::clamp(requested,6,48);
+    const int oldRows=std::clamp(previous.rows,6,48);
+    const int low=std::clamp(previous.low,0,128-oldRows);
+    if(!std::isfinite(fraction))return {low,oldRows};
+    fraction=std::clamp(fraction,0.,1.);
+    return {std::clamp(int(std::lround(low+fraction*(oldRows-rows))),0,128-rows),rows};
+}
 inline double boundedEnd(double requested,double oldest,double newest,double window) noexcept {
     if(!std::isfinite(requested)||!std::isfinite(oldest)||!std::isfinite(newest)||!std::isfinite(window)||window<=0.)return 0.;
     newest=std::max(oldest,newest);
