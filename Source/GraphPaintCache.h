@@ -31,4 +31,11 @@ template<class SampleAt> size_t firstVisible(size_t count,SampleAt at,double end
     while(lo<hi){const size_t mid=lo+(hi-lo)/2;if(end-at(mid).time>window)lo=mid+1;else hi=mid;}
     return lo;
 }
+// Sorted, non-overlapping note segments: locate the earliest intersection
+// with a viewport or hit-test window without walking the entire history.
+template<size_t Capacity> size_t firstIntersecting(const std::pair<std::array<Segment,Capacity>,size_t>& notes,double start) noexcept {
+    size_t lo=0,hi=notes.second;
+    while(lo<hi){const size_t mid=lo+(hi-lo)/2;if(notes.first[mid].end<start)lo=mid+1;else hi=mid;}
+    return lo;
+}
 } // namespace humtune::graph

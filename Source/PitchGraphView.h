@@ -59,7 +59,7 @@ public:
     }
     void setMaterial(juce::Colour b,juce::Colour e){background=b;edge=e;repaint();}
     void setAccent(juce::Colour c){accent=c;for(auto* button:{&holdButton,&liveButton,&undoButton,&redoButton}){button->accent=c;button->repaint();}repaint();}
-    void setHeld(bool value){held=value;follow=!value;viewEnd=clock;dragging=false;selected=-1;status.clear();holdButton.setButtonText(held?"HELD":"HOLD");holdButton.setToggleState(held,juce::dontSendNotification);repaint();}
+    void setHeld(bool value){held=value;follow=!value;if(!value)viewEnd=clock;dragging=false;selected=-1;status.clear();holdButton.setButtonText(held?"HELD":"HOLD");holdButton.setToggleState(held,juce::dontSendNotification);repaint();}
     bool isHeld() const noexcept{return held;}
     bool hasHostClock() const noexcept{return hostClock;}
     int segmentCount() const noexcept{return int(makeSegments().second);}
@@ -96,7 +96,9 @@ public:
             const double anchor=timeAt(e.position.x,plotBounds());
             const double fraction=juce::jlimit(0.,1.,double(plotBounds().getRight()-e.position.x)/std::max(1.f,plotBounds().getWidth()));
             timeWindow=std::clamp(windowSeconds()*std::exp(-double(d.deltaY)*1.2),1.,30.);
-            viewEnd=std::min(count?std::max(clock,sampleAt(count-1).time):clock,anchor+fraction*timeWindow);
+            const auto oldest=count?sampleAt(0).time:clock;
+            const auto newest=count?std::max(clock,sampleAt(count-1).time):clock;
+            viewEnd=std::clamp(anchor+fraction*timeWindow,std::min(newest,oldest+timeWindow),newest);
         }else if(e.mods.isShiftDown()){
             if(!held)setHeld(true);
             const auto oldest=count?sampleAt(0).time:clock;
@@ -144,7 +146,8 @@ public:
             }
         }
         const auto& segs=makeSegments();
-        for(size_t i=0;i<segs.second;++i){const auto& n=segs.first[i];
+        for(size_t i=humtune::graph::firstIntersecting(segs,at-.015);i<segs.second;++i){const auto& n=segs.first[i];
+            if(n.start>at+.015)break;
             if(at>=n.start-.015&&at<=n.end+.015&&std::abs(n.note-note)<=1){
                 selected=int(i);dragSegment=n;dragTarget=n.note;dragStartY=e.position.y;dragging=hostClock;break;
             }
@@ -218,18 +221,19 @@ public:
             g.setColour(colour.withAlpha(chosen?.48f:edited?.32f:.20f));g.fillRoundedRectangle(block,2.5f*s);
             g.setColour(colour.withAlpha(chosen?.92f:edited?.80f:.48f));g.drawRoundedRectangle(block,2.5f*s,.8f);
         };
-        for(size_t i=0;i<segs.second;++i){const auto& n=segs.first[i];drawBlock(n.start,n.end,n.note,int(i)==selected,false);}
+        for(size_t i=humtune::graph::firstIntersecting(segs,viewEnd-windowSeconds());i<segs.second;++i){const auto& n=segs.first[i];if(n.start>viewEnd)break;drawBlock(n.start,n.end,n.note,int(i)==selected,false);}
         if(hostClock&&getEdit)for(int i=0;i<skelly::PitchEditTimeline::kCapacity;++i){const auto e=getEdit(i);if(e.valid())drawBlock(e.startMs*.001,e.endMs*.001,e.targetMidi,false,true);}
         if(dragging&&dragTarget!=dragSegment.note)drawBlock(dragSegment.start,dragSegment.end,dragTarget,true,true);
         juce::Path raw,goal,estimated;bool last=false,lastTarget=false;double previous=-1;
         const size_t first=humtune::graph::firstVisible(count,[this](size_t i){return sampleAt(i);},viewEnd,windowSeconds());
         for(size_t n=first;n<count;++n){const auto& p=sampleAt(n);
-            if(viewEnd-p.time>windowSeconds()||p.time>viewEnd)continue;
+            if(p.time>viewEnd)break;
+            if(viewEnd-p.time>windowSeconds())continue;
             if(previous>=0&&skelly::graphDiscontinuity(int64_t(previous*1000.),int64_t(p.time*1000.)))last=lastTarget=false;
             previous=p.time;if(p.pitch<0){last=lastTarget=false;continue;}
             const float px=x(p.time),py=y(p.pitch),ey=y(p.pitch+p.cents*.01f);
-            if(!last){raw.startNewSubPath(px,py);estimated.startNewSubPath(px,ey);}else{raw.lineTo(px,py);estimated.lineTo(px,ey);}
-            if(p.target>=0){if(!lastTarget)goal.startNewSubPath(px,y(p.target));else goal.lineTo(px,y(p.target));lastTarget=true;}else lastTarget=false;
+            if(!last)raw.startNewSubPath(px,py);else raw.lineTo(px,py);
+            if(p.target>=0){if(!lastTarget){goal.startNewSubPath(px,y(p.target));estimated.startNewSubPath(px,ey);}else{goal.lineTo(px,y(p.target));estimated.lineTo(px,ey);}lastTarget=true;}else lastTarget=false;
             last=true;
         }
         g.setColour(accent.withAlpha(.23f));g.strokePath(goal,juce::PathStrokeType(2.5f*s));
@@ -242,7 +246,7 @@ private:
     struct Sample{double time=0;float pitch=-1,target=-1,cents=0;};
     using Segment=humtune::graph::Segment;
     const Sample& sampleAt(size_t i)const noexcept{return samples[(writeIndex+samples.size()-count+i)%samples.size()];}
-    const humtune::graph::PaintCache<1024>::Segments& makeSegments()const noexcept{
+    const humtune::graph::PaintCache<humtune::graph::Capture::capacity/2>::Segments& makeSegments()const noexcept{
         return paintCache.segments(count,[this](size_t i){return sampleAt(i);});
     }
     void showResult(bool ok,const juce::String& success,const juce::String& failure){status=ok?success:failure;repaint();}
@@ -256,7 +260,7 @@ private:
     }
     int noteAt(float py,juce::Rectangle<float> plot)const noexcept{return lowNote+int((plot.getBottom()-py)/plot.getHeight()*24.f);}
     std::array<Sample,humtune::graph::Capture::capacity> samples{};
-    humtune::graph::PaintCache<1024> paintCache;
+    humtune::graph::PaintCache<humtune::graph::Capture::capacity/2> paintCache;
     std::vector<humtune::graph::Capture::Frame> captured;
     uint64_t captureRevision=~uint64_t{0};size_t writeIndex=0,count=0;
     double clock=0,viewEnd=0,timeWindow=0;int64_t lastHost=-1;

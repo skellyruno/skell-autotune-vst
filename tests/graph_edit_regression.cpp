@@ -87,5 +87,17 @@ int main(){
         need(expected==humtune::graph::firstVisible(longHistory.size(),at,end,window),"visible history range");}
     longHistory.erase(longHistory.begin(),longHistory.begin()+500);paintCache.invalidate();compareCache();
     longHistory.clear();paintCache.invalidate();compareCache();
+    // Two confirmed observations per note is the maximum segmentation
+    // density. The former 1024-note cache silently discarded later notes.
+    humtune::graph::PaintCache<humtune::graph::Capture::capacity/2> dense;
+    std::vector<Frame> denseFrames;
+    for(size_t i=0;i<humtune::graph::Capture::capacity;++i)
+        denseFrames.push_back({.015*i,float(60+2*((i/2)%2))});
+    const auto& notes=dense.segments(denseFrames.size(),[&](size_t i){return denseFrames[i];});
+    need(notes.second==denseFrames.size()/2&&notes.first[notes.second-1].end>122.8,"retain entire dense note history");
+    for(int i=0;i<5000;++i){const double start=.025*i;size_t expected=0;
+        while(expected<notes.second&&notes.first[expected].end<start)++expected;
+        need(expected==humtune::graph::firstIntersecting(notes,start),"visible segment lookup parity");}
+    std::cout<<"PASS dense history and visible segment lookup\n";
     std::cout<<"PASS graph overlap, history, capacity, split/join, precise boundary, legacy restore, concurrent publication, robust note segmentation\n";
 }

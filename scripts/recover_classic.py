@@ -41,6 +41,32 @@ def optimize_refinement(source: str) -> str:
 #endif
                 for (; L <= hi; ++L) {""", 1)
 
+# Accelerate the coarse Classic correlation without changing summation order.
+def optimize_coarse_search(source: str) -> str:
+    anchor = '        for (int t = 1; t <= tmax + 1; ++t) {\n            double acf = 0.0;'
+    if source.count(anchor) != 1:
+        raise ValueError("Unexpected Classic coarse correlation anchor")
+    return source.replace(anchor, """        int firstLag=1;
+#if defined(__SSE2__) || defined(_M_X64)
+        // Classic NSDF: four independent lags, each summed in its original order.
+        if(!yin_){
+            for(;firstLag+3<=tmax+1;firstLag+=4){
+                __m128d a0=_mm_setzero_pd(),a1=a0;
+                const int common=W-firstLag-3;int i=0;
+                for(;i<common;++i){const auto x=_mm_set1_pd(w[i]);
+                    a0=_mm_add_pd(a0,_mm_mul_pd(x,_mm_loadu_pd(w+i+firstLag)));
+                    a1=_mm_add_pd(a1,_mm_mul_pd(x,_mm_loadu_pd(w+i+firstLag+2)));}
+                alignas(16) double sums[4];_mm_store_pd(sums,a0);_mm_store_pd(sums+2,a1);
+                for(int k=0;k<4;++k){const int t=firstLag+k;double acf=sums[k];
+                    for(int j=common;j<W-t;++j)acf+=w[j]*w[j+t];
+                    const double m=pre_[size_t(W-t)]+(pre_[size_t(W)]-pre_[size_t(t)]);
+                    nsdf_[size_t(t)]=m>1e-12?2.0*acf/m:0.0;}
+            }
+        }
+#endif
+        for (int t = firstLag; t <= tmax + 1; ++t) {
+            double acf = 0.0;""", 1)
+
 def recover(root: Path, target: Path):
     parts = []
     for i in range(1, 9):
@@ -119,6 +145,7 @@ def recover(root: Path, target: Path):
         source = source.replace(before, after, 1)
     target.with_name("SnapCore.manual-reference.h").write_bytes(source.encode("utf-8"))
     source = optimize_refinement(source)
+    source = optimize_coarse_search(source)
     target.write_bytes(source.encode("utf-8"))
     print("Recovered exact audition baseline and verified Playground stereo rescue:", target)
 

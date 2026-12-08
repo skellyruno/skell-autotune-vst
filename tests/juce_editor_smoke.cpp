@@ -165,7 +165,8 @@ static int runSmoke(int argc, char** argv)
     auto* storedRetune = processor.getAPVTS().getParameter("retune");
     const auto near = [](double x, double y) { return std::abs(x - y) < 0.00001; };
     if (!speed || !humanize || !formant || !storedRetune
-        || !near(storedRetune->getDefaultValue(), 1.0)
+        || !near(storedRetune->getDefaultValue(), 0.0)
+        || !near(speed->getDoubleClickReturnValue(), 0.0)
         || !near(speed->getMinimum(), 0.0) || !near(speed->getMaximum(), 1.0)
         || !near(speed->valueToProportionOfLength(0.0), 0.0)
         || !near(speed->valueToProportionOfLength(1.0), 1.0)
@@ -196,7 +197,7 @@ static int runSmoke(int argc, char** argv)
     if(!keyCombo||!scaleCombo||!voiceCombo||keyCombo->getSelectedId()!=0||scaleCombo->getSelectedId()!=0||voiceCombo->getSelectedId()!=0||
        processor.getSelectionFlags()!=0||processor.getCurrentProgram()!=-1||processor.getUiTheme()!=1)return 151;
     for(auto* note:piano)if(note->getToggleState())return 152;
-    if(!near(humanize->getValue(),0.)||!near(formant->getValue(),0.)||!near(a4Value->getValue(),440.)||speedNumber->getText()!="0")return 153;
+    if(!near(humanize->getValue(),0.)||!near(formant->getValue(),0.)||!near(a4Value->getValue(),440.)||speedNumber->getText()!="100")return 153;
     // No selections survive state round-trip. Old sessions without the
     // metadata retain their historical named key/scale/voice semantics.
     {
@@ -222,7 +223,8 @@ static int runSmoke(int argc, char** argv)
         std::cerr << "FAIL: retune=0 should read 100 (slow)\n";
         return 17;
     }
-    speed->setValue(1.0, juce::sendNotificationSync);
+    speed->setValue(speed->getDoubleClickReturnValue(), juce::sendNotificationSync);
+    if(speedNumber->getText()!="100")return 153;
 
     auto* storedFormant = processor.getAPVTS().getRawParameterValue("formantShiftWide");
     auto* legacyFormant=processor.getAPVTS().getParameter("formantShift");
@@ -748,7 +750,7 @@ static int runSmoke(int argc, char** argv)
     const auto dialWarm=speed->createComponentSnapshot(speed->getLocalBounds(),true);
     const auto builds=dialLook->dialCacheBuilds();
     const auto dialRepeat=speed->createComponentSnapshot(speed->getLocalBounds(),true);
-    if(!dialWarm.isValid()||!dialRepeat.isValid()||builds!=4||dialLook->dialCacheBuilds()!=builds)return 77;
+    if(!dialWarm.isValid()||!dialRepeat.isValid()||builds!=5||dialLook->dialCacheBuilds()!=builds)return 77;
     // A real control snapshot must change with the value but reuse its
     // ceramic static face. Keep the approved clockwise/faster mapping.
     const auto oldValue=speed->getValue();
@@ -955,6 +957,7 @@ static int runSmoke(int argc, char** argv)
         } head;
         auto editedStorage=std::make_unique<HumHouseVocalTuneProcessor>();auto& edited=*editedStorage;
         edited.applyScaleToKeys(0,0);
+        edited.getAPVTS().getParameter("retune")->setValueNotifyingHost(1.f);
         edited.setPlayHead(&head);edited.prepareToPlay(48000.,127);
         if(!edited.addGraphEdit({500,1500,59}))return 130;
         head.position.setIsPlaying(true);
@@ -1089,6 +1092,7 @@ static int runSmoke(int argc, char** argv)
         for(size_t j=0;j<instances.size();++j){
             instances[j]=std::make_unique<HumHouseVocalTuneProcessor>();
             instances[j]->applyScaleToKeys(0,0);
+            instances[j]->getAPVTS().getParameter("retune")->setValueNotifyingHost(1.f);
             auto* formant=instances[j]->getAPVTS().getParameter("formantShiftWide");if(!formant)return 146;
             formant->setValueNotifyingHost(formant->convertTo0to1(12.f));
             instances[j]->prepareToPlay(rate,block);buffers[j].setSize(2,block);

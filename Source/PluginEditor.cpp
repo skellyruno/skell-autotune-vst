@@ -137,6 +137,7 @@ HumHouseVocalTuneEditor::HumHouseVocalTuneEditor(HumHouseVocalTuneProcessor &p)
   addAndMakeVisible(referenceFreqLabel);
 
   speedAtt = std::make_unique<SliderAttach>(apvts, "retune", speedKnob);
+  speedKnob.setDoubleClickReturnValue(true, 0.0);
   humanizeAtt = std::make_unique<SliderAttach>(apvts, "humanize", humanizeKnob);
   formantAtt = std::make_unique<SliderAttach>(apvts, "formantShiftWide", formantKnob);
   formantValue.setName("Formant shift number");

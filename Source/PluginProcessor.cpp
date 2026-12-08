@@ -47,7 +47,7 @@ HumHouseVocalTuneProcessor::createParameterLayout()
     // Do not invert this knob or alter its saved-session semantics.
     params.push_back(std::make_unique<juce::AudioParameterFloat>(
         juce::ParameterID{"retune", 1}, "Retune Speed",
-        juce::NormalisableRange<float>(0.0f, 1.0f, 0.01f), 1.0f));
+        juce::NormalisableRange<float>(0.0f, 1.0f, 0.01f), 0.0f));
 
     params.push_back(std::make_unique<juce::AudioParameterFloat>(
         juce::ParameterID{"humanize", 1}, "Humanize",
