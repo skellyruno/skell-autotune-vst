@@ -116,6 +116,17 @@ int main(){
     auto recordAt=[&](int i){return legacyNotes[size_t(i)];};
     need(savedHit(2,recordAt,300,57)==-1,"hidden legacy note cannot steal edit");
     need(savedHit(2,recordAt,300,59)==1&&savedHit(2,recordAt,400,57)==0,"visible saved note matches audio precedence");
+    std::vector<Frame> inspector{{0.,59.f},{.02,60.f},{.04,60.5f},{.06,-1.f},{.08,61.f},{.10,75.f}};
+    const auto stats=noteStats(inspector.size(),[&](size_t i){return inspector[i];},.02,.10);
+    need(stats.frames==3&&std::abs(stats.center-60.5)<1.e-9&&std::abs(stats.spreadCents-std::sqrt(1./6.)*100.)<1.e-9,"note inspector interval and measured spread");
+    need(noteStats(inspector.size(),[&](size_t i){return inspector[i];},.05,.07).frames==0,"unvoiced inspector interval");
+    const auto focus=focusWindow(10.,10.2,0.,30.);
+    need(focus.seconds==.5&&std::abs(focus.end-10.35)<1.e-9,"focus short note with context");
+    const auto fit=focusWindow(0.,122.88,0.,122.88);
+    need(fit.seconds==123.&&fit.end==122.88,"fit bounded capture history");
+    const auto sparse=focusWindow(0.,600.,0.,600.);
+    need(sparse.seconds==123.&&sparse.end==600.,"fit recent portion of sparse capture");
+    std::cout<<"PASS note statistics, focused navigation and full capture fit\n";
     std::cout<<"PASS independent navigation, exact hit priority and legacy overlap targeting\n";
     std::cout<<"PASS dense history and visible segment lookup\n";
     std::cout<<"PASS graph overlap, history, capacity, split/join, precise boundary, legacy restore, concurrent publication, robust note segmentation\n";

@@ -48,4 +48,25 @@ template<class RecordAt> int savedHit(int capacity,RecordAt recordAt,int64_t sta
     }
     return -1;
 }
+// Measured detector statistics, not resynthesized audio or a vibrato model.
+struct NoteStats {size_t frames=0;double center=0.,spreadCents=0.;};
+template<class SampleAt> NoteStats noteStats(size_t count,SampleAt at,double start,double end) noexcept {
+    NoteStats result;double m2=0.;
+    if(!std::isfinite(start)||!std::isfinite(end)||end<=start)return result;
+    for(size_t i=firstVisible(count,at,end,end-start);i<count;++i){
+        const auto p=at(i);if(p.time>=end)break;
+        if(p.time<start||!std::isfinite(p.pitch)||p.pitch<0.f||p.pitch>127.f)continue;
+        ++result.frames;const double delta=p.pitch-result.center;result.center+=delta/result.frames;
+        m2+=delta*(p.pitch-result.center);
+    }
+    if(result.frames>1)result.spreadCents=100.*std::sqrt(std::max(0.,m2/result.frames));
+    return result;
+}
+struct FocusWindow {double end=0.,seconds=3.;};
+inline FocusWindow focusWindow(double start,double end,double oldest,double newest) noexcept {
+    if(!std::isfinite(start)||!std::isfinite(end)||end<start)return {newest,3.};
+    const double seconds=std::clamp((end-start)*1.25,.5,123.);
+    const double requested=end-start>seconds?end:(start+end)*.5+seconds*.5;
+    return {boundedEnd(requested,oldest,newest,seconds),seconds};
+}
 } // namespace humtune::graph

@@ -32,8 +32,8 @@ public:
         redoButton.setTooltip("Redo the last undone edit.");
         holdButton.onClick=[this]{setHeld(!held);};
         liveButton.onClick=[this]{setHeld(false);repaint();};
-        undoButton.onClick=[this]{showResult(onUndo&&onUndo(),"Edit undone","Nothing to undo");};
-        redoButton.onClick=[this]{showResult(onRedo&&onRedo(),"Edit restored","Nothing to redo");};
+        undoButton.onClick=[this]{selected=-1;selectedSaved=false;showResult(onUndo&&onUndo(),"Edit undone","Nothing to undo");};
+        redoButton.onClick=[this]{selected=-1;selectedSaved=false;showResult(onRedo&&onRedo(),"Edit restored","Nothing to redo");};
     }
     void resized() override {
         const float s=zoom();const int w=juce::jmax(35,juce::roundToInt(54*s));
@@ -54,7 +54,7 @@ public:
                 for(const auto& f:captured){samples[writeIndex]={f.ms*.001,f.pitch,f.target,f.cents};writeIndex=(writeIndex+1)%samples.size();++count;}
                 if(axes.pitch){for(size_t n=count;n>0;--n){const auto& p=sampleAt(n-1);if(p.time<=clock&&p.pitch>=0){
                     if(!anchored||p.pitch<lowNote+2||p.pitch>lowNote+21){lowNote=juce::jlimit(0,104,int(p.pitch)-12);anchored=true;}break;}}}
-                selected=-1;
+                selected=-1;selectedSaved=false;
             }
             if(changed||hostMs!=lastHost)repaint();
             lastHost=hostMs;
@@ -72,11 +72,11 @@ public:
     bool usesFlats() const noexcept{return flatLabels;}
     void setFlats(bool value){if(flatLabels!=value){flatLabels=value;gridCache={};repaint();}}
     void setAccent(juce::Colour c){accent=c;for(auto* button:{&holdButton,&liveButton,&undoButton,&redoButton}){button->accent=c;button->repaint();}repaint();}
-    void setHeld(bool value){held=value;if(value)axes.hold();else{axes.live();anchored=false;viewEnd=clock;}dragging=false;selected=-1;status.clear();holdButton.setButtonText(held?"HELD":"HOLD");holdButton.setToggleState(held,juce::dontSendNotification);repaint();}
+    void setHeld(bool value){held=value;if(value)axes.hold();else{axes.live();anchored=false;viewEnd=clock;}dragging=false;selected=-1;selectedSaved=false;status.clear();holdButton.setButtonText(held?"HELD":"HOLD");holdButton.setToggleState(held,juce::dontSendNotification);repaint();}
     bool isHeld() const noexcept{return held;}
     bool hasHostClock() const noexcept{return hostClock;}
     int segmentCount() const noexcept{return int(makeSegments().second);}
-    void clear(){invalidateHistory();captureRevision=~uint64_t{0};count=writeIndex=0;clock=viewEnd=0;timeWindow=0;status.clear();lastHost=-1;hostClock=false;lowNote=48;anchored=false;axes.live();if(held)axes.hold();selected=-1;dragging=false;repaint();}
+    void clear(){invalidateHistory();captureRevision=~uint64_t{0};count=writeIndex=0;clock=viewEnd=0;timeWindow=0;status.clear();lastHost=-1;hostClock=false;lowNote=48;anchored=false;axes.live();if(held)axes.hold();selected=-1;selectedSaved=false;dragging=false;repaint();}
     size_t voicedSamples() const noexcept{
         return paintCache.voicedSamples(count,[this](size_t i){return sampleAt(i);});
     }
@@ -108,7 +108,7 @@ public:
             if(!held)setHeld(true);
             const double anchor=timeAt(e.position.x,plotBounds());
             const double fraction=juce::jlimit(0.,1.,double(plotBounds().getRight()-e.position.x)/std::max(1.f,plotBounds().getWidth()));
-            timeWindow=std::clamp(windowSeconds()*std::exp(-double(d.deltaY)*1.2),1.,30.);
+            timeWindow=std::clamp(windowSeconds()*std::exp(-double(d.deltaY)*1.2),.5,123.);
             const auto oldest=count?sampleAt(0).time:clock;
             const auto newest=count?std::max(clock,sampleAt(count-1).time):clock;
             viewEnd=humtune::graph::boundedEnd(anchor+fraction*timeWindow,oldest,newest,timeWindow);
@@ -126,36 +126,42 @@ public:
     void mouseDown(const juce::MouseEvent& e)override{
         const auto plot=plotBounds();if(!plot.contains(e.position))return;
         if(!held)setHeld(true);
-        selected=-1;dragging=false;status.clear();
+        selected=-1;selectedSaved=false;dragging=false;status.clear();
         const double at=timeAt(e.position.x,plot);
-        if(at<0.){repaint();return;}
         if(e.mods.isPopupMenu()){
-            if(!hostClock||at<0)return;
-            const auto stamp=int64_t(std::llround(at*1000.));
-            const bool saved=getEdit&&humtune::graph::savedHit(skelly::PitchEditTimeline::kCapacity,getEdit,stamp,noteAt(e.position.y,plot))>=0;
-            if(!saved){
-                juce::PopupMenu menu;menu.addItem(4,"Clear captured pitch history",bool(onClearCapture));
-                auto safe=juce::Component::SafePointer<PitchGraphView>(this);
-                menu.showMenuAsync(juce::PopupMenu::Options().withTargetComponent(this),[safe](int action){
-                    if(safe&&action==4&&safe->onClearCapture){safe->onClearCapture();safe->clear();safe->showResult(true,"Capture cleared; saved edits retained","");}});
-                return;
-            }
-            juce::PopupMenu menu;menu.addItem(1,"Split here");menu.addItem(2,"Join with next (same pitch)");menu.addSeparator();menu.addItem(3,"Erase edit");
+            const auto stamp=at>=0.?int64_t(std::floor(at*1000.)):-1;
+            const int pitch=noteAt(e.position.y,plot);
+            const int saved=hostClock&&getEdit?humtune::graph::savedHit(skelly::PitchEditTimeline::kCapacity,getEdit,stamp,pitch):-1;
+            const auto& segs=makeSegments();const int raw=humtune::graph::noteHit(segs,at,pitch);
+            Segment target;
+            if(saved>=0){const auto r=getEdit(saved);target={r.startMs*.001,r.endMs*.001,r.targetMidi,2};}
+            else if(raw>=0)target=segs.first[size_t(raw)];
+            juce::PopupMenu menu;
+            if(saved>=0){menu.addItem(1,"Split here");menu.addItem(2,"Join with next (same pitch)");menu.addItem(3,"Erase edit");menu.addSeparator();}
+            else if(raw>=0&&hostClock){menu.addItem(7,"Pin detected note to semitone",bool(onEdit)&&target.note>=24&&target.note<=107);menu.addSeparator();}
+            if(saved>=0||raw>=0)menu.addItem(6,"Focus note");
+            menu.addItem(5,"Fit recent capture",count>0);
+            menu.addItem(4,"Clear captured pitch history",bool(onClearCapture));
             auto safe=juce::Component::SafePointer<PitchGraphView>(this);
-            menu.showMenuAsync(juce::PopupMenu::Options().withTargetComponent(this).withTargetScreenArea({e.getScreenX(),e.getScreenY(),1,1}),[safe,stamp](int action){
+            menu.showMenuAsync(juce::PopupMenu::Options().withTargetComponent(this).withTargetScreenArea({e.getScreenX(),e.getScreenY(),1,1}),[safe,stamp,target](int action){
                 if(!safe)return;
                 if(action==1)safe->showResult(safe->onSplit&&safe->onSplit(stamp),"Split saved edit","Cannot split: minimum 30 ms per part or edit limit reached");
                 if(action==2)safe->showResult(safe->onJoin&&safe->onJoin(stamp),"Joined adjacent edits","Join requires adjacent edits at the same pitch");
                 if(action==3)safe->showResult(safe->onErase&&safe->onErase(stamp),"Edit erased","No edit to erase");
+                if(action==4&&safe->onClearCapture){safe->onClearCapture();safe->clear();safe->showResult(true,"Capture cleared; saved edits retained","");}
+                if(action==5&&safe->count)safe->focusInterval(safe->sampleAt(0).time,safe->sampleAt(safe->count-1).time,-1);
+                if(action==6)safe->focusInterval(target.start,target.end,target.note);
+                if(action==7&&safe->onEdit&&safe->hostClock)safe->showResult(safe->onEdit({int64_t(std::llround(target.start*1000.)),int64_t(std::llround(target.end*1000.)),target.note}),"Note target pinned","Edit rejected: range or 48-edit capacity");
             });return;
         }
+        if(at<0.){repaint();return;}
         const int note=noteAt(e.position.y,plot);
         // Prioritize visible saved targets over raw detector blocks.
         if(hostClock&&getEdit){
             const int i=humtune::graph::savedHit(skelly::PitchEditTimeline::kCapacity,getEdit,int64_t(std::floor(at*1000.)),note);
             if(i>=0){const auto saved=getEdit(i);
                 dragSegment={saved.startMs*.001,saved.endMs*.001,saved.targetMidi,2};
-                dragTarget=saved.targetMidi;dragStartY=e.position.y;dragging=true;repaint();return;}
+                dragTarget=saved.targetMidi;dragStartY=e.position.y;dragging=true;selectedSaved=true;repaint();return;}
         }
         const auto& segs=makeSegments();
         selected=humtune::graph::noteHit(segs,at,note);
@@ -176,7 +182,9 @@ public:
         if(dragTarget!=dragSegment.note&&onEdit){
             const auto start=int64_t(std::llround(dragSegment.start*1000.));
             const auto end=int64_t(std::llround(dragSegment.end*1000.));
-            showResult(onEdit({start,end,dragTarget}),"Pitch edit saved","Edit rejected: range or 48-edit capacity");
+            const bool ok=onEdit({start,end,dragTarget});
+            if(ok){dragSegment.note=dragTarget;selected=-1;selectedSaved=true;}
+            showResult(ok,"Pitch edit saved","Edit rejected: range or 48-edit capacity");
         }
         repaint();
     }
@@ -192,9 +200,15 @@ public:
         auto footer=b.removeFromBottom(31*s);
         const auto& segs=makeSegments();
         juce::String info=hostClock?"Drag note to retune  /  Right-click edit tools  /  Ctrl-wheel zoom":"Play in DAW to enable edits  /  Silver: input  /  Colour: estimated output";
-        if(dragging||(selected>=0&&size_t(selected)<segs.second)){const auto& n=dragging?dragSegment:segs.first[size_t(selected)];
-            info=juce::MidiMessage::getMidiNoteName(dragging?dragTarget:n.note,!flatLabels,true,4)+"  |  "+juce::String(juce::roundToInt((n.end-n.start)*1000))+" ms"+(hostClock?"  |  Drag to edit":"  |  Live analysis only");}
-        if(getWidth()<480&&status.isEmpty()&&!dragging&&selected<0)
+        if(dragging||selectedSaved||(selected>=0&&size_t(selected)<segs.second)){
+            const auto& n=dragging||selectedSaved?dragSegment:segs.first[size_t(selected)];
+            const int target=dragging?dragTarget:n.note;
+            const auto stats=humtune::graph::noteStats(count,[this](size_t i){return sampleAt(i);},n.start,n.end);
+            info=juce::MidiMessage::getMidiNoteName(target,!flatLabels,true,4)+"  |  "+juce::String(juce::roundToInt((n.end-n.start)*1000))+" ms";
+            if(stats.frames){const int cents=juce::roundToInt(100.*(stats.center-target));
+                info+="  |  Input "+juce::String(cents>=0?"+":"")+juce::String(cents)+"c  |  Spread "+juce::String(juce::roundToInt(stats.spreadCents))+"c";}
+        }
+        if(getWidth()<480&&status.isEmpty()&&!dragging&&!selectedSaved&&selected<0)
             info=hostClock?"Drag: pitch  |  Right-click: edit  |  Ctrl-wheel: zoom":"Play a vocal in the DAW to capture notes";
         if(status.isNotEmpty())info=status;
         g.setFont(juce::Font(juce::FontOptions(juce::jmax(10.5f,11.5f*s))));g.setColour(labelColour());g.drawFittedText(info,footer.toNearestInt(),juce::Justification::centredLeft,2,.83f);
@@ -225,7 +239,7 @@ public:
             g.setColour(colour.withAlpha(chosen?.92f:edited?.80f:.48f));g.drawRoundedRectangle(block,2.5f*s,.8f);
         };
         for(size_t i=humtune::graph::firstIntersecting(segs,viewEnd-windowSeconds());i<segs.second;++i){const auto& n=segs.first[i];if(n.start>viewEnd)break;drawBlock(n.start,n.end,n.note,int(i)==selected,false);}
-        if(hostClock&&getEdit)for(int i=0;i<skelly::PitchEditTimeline::kCapacity;++i){const auto e=getEdit(i);if(e.valid())drawBlock(e.startMs*.001,e.endMs*.001,e.targetMidi,false,true);}
+        if(hostClock&&getEdit)for(int i=0;i<skelly::PitchEditTimeline::kCapacity;++i){const auto e=getEdit(i);if(e.valid())drawBlock(e.startMs*.001,e.endMs*.001,e.targetMidi,selectedSaved&&e.targetMidi==dragSegment.note&&std::abs(e.startMs*.001-dragSegment.start)<.0005&&std::abs(e.endMs*.001-dragSegment.end)<.0005,true);}
         if(dragging&&dragTarget!=dragSegment.note)drawBlock(dragSegment.start,dragSegment.end,dragTarget,true,true);
         prepareTracePaths(plot,x,y);
         g.setColour(accent.withAlpha(.23f));g.strokePath(traceGoal,juce::PathStrokeType(2.5f*s));
@@ -235,6 +249,15 @@ public:
         if(voicedSamples()==0){g.setColour(labelColour());g.drawText("Play a vocal to capture pitch",plot,juce::Justification::centred);}
     }
 private:
+    void focusInterval(double start,double end,int pitch){
+        if(!held)setHeld(true);
+        const double oldest=count?std::min(start,sampleAt(0).time):start;
+        const double newest=count?std::max(end,sampleAt(count-1).time):end;
+        const auto window=humtune::graph::focusWindow(start,end,oldest,newest);
+        viewEnd=window.end;timeWindow=window.seconds;
+        if(pitch>=0){lowNote=juce::jlimit(0,104,pitch-12);axes.panPitch();anchored=true;}
+        repaint();
+    }
     void invalidateHistory() noexcept{paintCache.invalidate();traceValid=false;}
     template<class X,class Y> void prepareTracePaths(juce::Rectangle<float> plot,X x,Y y){
         const double window=windowSeconds();
@@ -323,7 +346,7 @@ private:
     uint64_t captureRevision=~uint64_t{0};size_t writeIndex=0,count=0;
     double clock=0,viewEnd=0,timeWindow=0;int64_t lastHost=-1;
     int lowNote=48,selected=-1,dragTarget=-1;float dragStartY=0;
-    bool anchored=false,held=false,hostClock=false,dragging=false;
+    bool anchored=false,held=false,hostClock=false,dragging=false,selectedSaved=false;
     humtune::graph::FollowAxes axes;
     Segment dragSegment;
     struct GraphButton : juce::TextButton {
