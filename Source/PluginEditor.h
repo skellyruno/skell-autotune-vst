@@ -6,6 +6,7 @@
 #include "RuneBowl.h"
 #include "PitchGraphView.h"
 #include "SignalFeedback.h"
+#include "RootKeyPicker.h"
 #include <JuceHeader.h>
 
 // Material-themed interface with physical dials, a voiced-activity skeleton orb,
@@ -87,7 +88,7 @@ class HumHouseVocalTuneEditor : public juce::AudioProcessorEditor, private juce:
     juce::TextButton referenceDown{"-"}, referenceUp{"+"};
     juce::Label retuneValue, humanizeValue, formantValue;
 
-    // Scale selector (western scales plus optional 24-TET and Maqam modes)
+    // Eight public scales; hidden legacy IDs remain restorable.
     juce::ComboBox scaleBox;
 
     juce::ToggleButton enableBtn{"Enabled"};
@@ -96,7 +97,7 @@ class HumHouseVocalTuneEditor : public juce::AudioProcessorEditor, private juce:
     juce::ComboBox rangeBox;
 
     // Key (root note) selector
-    juce::ComboBox rootNoteBox;
+    humtune::RootKeyPicker rootNoteBox;
     juce::Label rootNoteLabel;
 
     // Piano keyboard note buttons (C..B). Lit = the tuner may snap to this note.
@@ -123,6 +124,7 @@ class HumHouseVocalTuneEditor : public juce::AudioProcessorEditor, private juce:
 
     void setupKnob(juce::Slider &, const juce::String &text, const juce::String &tooltip);
     void applyScaleFromControls();
+    void refreshScaleReadout(int scale);
     int currentScaleType() const;
     int currentRoot() const;
 

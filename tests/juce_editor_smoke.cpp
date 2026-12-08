@@ -284,6 +284,49 @@ static int runSmoke(int argc, char** argv)
         return 4;
     }
 
+    // Exercise the exact production popup content (not a mockup), including
+    // all 12 pitch-class callbacks, enharmonic label switches and clear.
+    auto* picker=dynamic_cast<humtune::RootKeyPicker*>(root);
+    if(!picker||scaleCombo->getNumItems()!=9)return 165;
+    const juce::StringArray expectedScales{"Major","Minor","Chromatic","Major Pentatonic","Minor Pentatonic","Blues","Dorian","Phrygian","None"};
+    for(int i=0;i<expectedScales.size();++i)
+        if(scaleCombo->getItemText(i)!=expectedScales[i])return 166;
+    const auto oldSize=editor->getLocalBounds();
+    for(const int width:{420,700}){
+        editor->setSize(width,juce::roundToInt(width*640./700.));
+        picker->setSelectedId(2,juce::sendNotificationSync);
+        const auto originalFlags=processor.getSelectionFlags();
+        for(const bool flats:{false,true}){
+            auto grid=picker->makeGrid([picker](int id){picker->setSelectedId(id,juce::sendNotificationSync);});
+            grid->selectSpelling(flats);
+            if(picker->usesFlats()!=flats||picker->getSelectedId()!=2||
+                processor.getAPVTS().getRawParameterValue("rootNote")->load()!=1.f||
+                processor.getSelectionFlags()!=originalFlags)return 167;
+            const juce::StringArray names=flats?juce::StringArray{"C",juce::String::fromUTF8("D\xe2\x99\xad"),"D",juce::String::fromUTF8("E\xe2\x99\xad"),"E","F",juce::String::fromUTF8("G\xe2\x99\xad"),"G",juce::String::fromUTF8("A\xe2\x99\xad"),"A",juce::String::fromUTF8("B\xe2\x99\xad"),"B"}:juce::StringArray{"C","C#","D","D#","E","F","F#","G","G#","A","A#","B"};
+            for(int pc=0;pc<12;++pc){
+                auto& button=grid->noteButton(pc);
+                if(button.getButtonText()!=names[pc]||!grid->getLocalBounds().contains(button.getBounds()))return 168;
+                for(int other=0;other<pc;++other)if(button.getBounds().intersects(grid->noteButton(other).getBounds()))return 169;
+            }
+            const auto image=grid->createComponentSnapshot(grid->getLocalBounds(),true);
+            juce::FileOutputStream file(outputDir.getChildFile(juce::String("skellytune-key-")+(flats?"flats-":"sharps-")+juce::String(width)+".png"));
+            juce::PNGImageFormat format;
+            if(!image.isValid()||!file.openedOk()||!format.writeImageToStream(image,file))return 170;
+            for(int pc=0;pc<12;++pc){
+                grid->noteButton(pc).onClick();
+                if(picker->getSelectedId()!=pc+1||processor.getAPVTS().getRawParameterValue("rootNote")->load()!=float(pc))return 171;
+            }
+            grid->clearButton().onClick();
+            if(picker->getSelectedId()!=0||processor.hasSelection(HumHouseVocalTuneProcessor::KeySelected))return 172;
+            picker->setSelectedId(2,juce::sendNotificationSync);
+        }
+        picker->setSelectedId(humtune::RootKeyPicker::clearId,juce::sendNotificationSync);
+        picker->setFlats(false);
+    }
+    editor->setSize(oldSize.getWidth(),oldSize.getHeight());
+    for(auto* note:piano)if(note->getToggleState())return 173;
+    std::cout<<"PASS eight exposed scales, production key grid, both spellings and all pitch-class callbacks\n";
+
     struct Scene { int width; int height; int theme; const char* name; };
     constexpr std::array<Scene, 5> scenes{{
         {420, 384, 0, "small-theme0"},

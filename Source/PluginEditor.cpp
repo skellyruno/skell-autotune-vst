@@ -188,26 +188,20 @@ HumHouseVocalTuneEditor::HumHouseVocalTuneEditor(HumHouseVocalTuneProcessor &p)
   speedKnob.onValueChange();
   humanizeKnob.onValueChange();
 
-  // --- Scale selector: western modes plus optional quarter-tone / Maqam scales
-  // ---
-  for (int i = 0; i < humtune::ScaleQuantizer::kNumScales; ++i)
+  // Expose Major through Phrygian only. Do not change persisted scale IDs.
+  for (int i = 0; i < humtune::RootKeyPicker::visibleScaleCount; ++i)
     scaleBox.addItem(humtune::ScaleQuantizer::name(i), i + 1);
   scaleBox.addSeparator();
   scaleBox.addItem("None",1000);
   scaleBox.setTextWhenNothingSelected("-");
-  scaleBox.setSelectedId(proc.hasSelection(HumHouseVocalTuneProcessor::ScaleSelected)?currentScaleType()+1:0,juce::dontSendNotification);
-  scaleBox.setTooltip("Choose the target-note scale. 24-TET and several Maqam "
-                      "modes use quarter-tone targets.\n"
-                      "The piano keys show the nearest semitone classes; "
-                      "manual key edits switch to a custom 12-TET "
-                      "scale.");
+  refreshScaleReadout(proc.hasSelection(HumHouseVocalTuneProcessor::ScaleSelected)?currentScaleType():-1);
   scaleBox.onChange = [this]() {
     if(scaleBox.getSelectedId()==1000){
       proc.chooseSelection(HumHouseVocalTuneProcessor::ScaleSelected,false);
       applyScaleFromControls();return;
     }
     const int scaleIndex = scaleBox.getSelectedId() - 1;
-    if (scaleIndex < 0 || scaleIndex >= humtune::ScaleQuantizer::kNumScales)
+    if (scaleIndex < 0 || scaleIndex >= humtune::RootKeyPicker::visibleScaleCount)
       return;
     auto &state = proc.getAPVTS();
     if (scaleIndex < 3) {
@@ -282,8 +276,7 @@ HumHouseVocalTuneEditor::HumHouseVocalTuneEditor(HumHouseVocalTuneProcessor &p)
   rootNoteBox.addSeparator();rootNoteBox.addItem("None",1000);
   rootNoteBox.setTextWhenNothingSelected("-");
   rootNoteBox.setSelectedId(proc.hasSelection(HumHouseVocalTuneProcessor::KeySelected)?currentRoot()+1:0,juce::dontSendNotification);
-  rootNoteBox.setTooltip("The key of your song.\nChanging it re-lights the "
-                         "piano keys for the chosen scale.");
+  rootNoteBox.setTooltip("Select a key in the Flats or Sharps grid. Spelling does not change pitch. None clears the key.");
   rootNoteBox.setName("Root note");
   addAndMakeVisible(rootNoteBox);
   rootNoteLabel.setText("KEY", juce::dontSendNotification);
@@ -418,12 +411,23 @@ int HumHouseVocalTuneEditor::currentRoot() const {
   return static_cast<int>(*proc.getAPVTS().getRawParameterValue("rootNote"));
 }
 
+void HumHouseVocalTuneEditor::refreshScaleReadout(int scale) {
+  if(scale>=humtune::RootKeyPicker::visibleScaleCount){
+    const juce::String name=humtune::ScaleQuantizer::name(scale);
+    scaleBox.setText("Legacy: "+name,juce::dontSendNotification);
+    scaleBox.setTooltip("Restored legacy scale: "+name+". Choose a current scale to replace it.");
+  }else{
+    scaleBox.setSelectedId(scale+1,juce::dontSendNotification);
+    scaleBox.setTooltip("Choose a scale from Major through Phrygian. None clears the scale.");
+  }
+}
+
 void HumHouseVocalTuneEditor::applyScaleFromControls() {
   const int scale=proc.hasSelection(HumHouseVocalTuneProcessor::ScaleSelected)?currentScaleType():-1;
   const int root=proc.hasSelection(HumHouseVocalTuneProcessor::KeySelected)?currentRoot():-1;
   proc.refreshNamedScaleKeys();
   lastAppliedScale=scale;lastAppliedRoot=root;
-  scaleBox.setSelectedId(scale+1,juce::dontSendNotification);
+  refreshScaleReadout(scale);
   rootNoteBox.setSelectedId(root+1,juce::dontSendNotification);
   repaint();
 }
