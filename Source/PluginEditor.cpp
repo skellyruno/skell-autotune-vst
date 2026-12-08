@@ -77,6 +77,7 @@ HumHouseVocalTuneEditor::HumHouseVocalTuneEditor(HumHouseVocalTuneProcessor &p)
   addAndMakeVisible(orb);
   graph.setName("Live pitch graph");
   graph.onEdit=[this](humtune::GraphEditStore::Record edit){return proc.addGraphEdit(edit);};
+  graph.onGroup=[this](const auto& before,const auto& after){return proc.replaceGraphGroup(before,after);};
   graph.onUndo=[this]{return proc.undoGraphEdit();};
   graph.onRedo=[this]{return proc.redoGraphEdit();};
   graph.onClearCapture=[this]{proc.clearGraphCapture();};

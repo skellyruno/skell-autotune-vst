@@ -26,11 +26,14 @@ std::pair<std::array<Segment,Capacity>,size_t> segment(size_t count,SampleAt sam
         const int nearest=int(std::lround(p.pitch));
         if(cur.frames&&p.time-lastValid>.065)finish(lastValid+step*.5);
         if(!cur.frames){cur={std::max(0.,p.time-step*.5),p.time,nearest,1};lastValid=p.time;continue;}
-        if(std::abs(p.pitch-cur.note)<=.72f||nearest==cur.note){candidate=-1;candidateFrames=0;++cur.frames;}
+        // A sustained crossing inside the old hysteresis band is a note
+        // transition; short vibrato excursions should not fragment notes.
+        const double distance=std::abs(p.pitch-cur.note);
+        if(distance<.58||nearest==cur.note){candidate=-1;candidateFrames=0;++cur.frames;}
         else {
             if(candidate!=nearest){candidate=nearest;candidateFrames=1;candidateStart=p.time;}
             else ++candidateFrames;
-            if(candidateFrames>=2){const double boundary=std::max(cur.start,candidateStart-step*.5);const int next=candidate,frames=candidateFrames;finish(boundary);cur={boundary,p.time,next,frames};}
+            if((distance>.72&&candidateFrames>=2)||(candidateFrames>=5&&p.time-candidateStart>=.075-1.e-8)){const double boundary=std::max(cur.start,candidateStart-step*.5);const int next=candidate,frames=candidateFrames;finish(boundary);cur={boundary,p.time,next,frames};}
         }
         lastValid=p.time;
     }

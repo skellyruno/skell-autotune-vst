@@ -68,6 +68,7 @@ public:
     void clearGraphCapture() noexcept {graphCapture.clear();}
     humtune::GraphEditStore::Record graphEdit(int slot) const noexcept {return pitchEdits.get(slot);}
     bool addGraphEdit(humtune::GraphEditStore::Record edit);
+    bool replaceGraphGroup(const humtune::GraphEditStore::Snapshot&,const humtune::GraphEditStore::Snapshot&);
     bool undoGraphEdit();
     bool redoGraphEdit();
     bool splitGraphEdit(int64_t at);

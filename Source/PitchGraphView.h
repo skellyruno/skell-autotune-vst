@@ -16,6 +16,8 @@ class PitchGraphView final : public juce::Component {
 public:
     using Record=humtune::GraphEditStore::Record;
     std::function<bool(Record)> onEdit;
+    using Store=humtune::GraphEditStore;
+    std::function<bool(const Store::Snapshot&,const Store::Snapshot&)> onGroup;
     std::function<bool()> onUndo,onRedo;
     std::function<void()> onClearCapture;
     std::function<bool(int64_t)> onSplit,onJoin;
@@ -32,8 +34,8 @@ public:
         redoButton.setTooltip("Redo the last undone edit.");
         holdButton.onClick=[this]{setHeld(!held);};
         liveButton.onClick=[this]{setHeld(false);repaint();};
-        undoButton.onClick=[this]{selected=-1;selectedSaved=false;showResult(onUndo&&onUndo(),"Edit undone","Nothing to undo");};
-        redoButton.onClick=[this]{selected=-1;selectedSaved=false;showResult(onRedo&&onRedo(),"Edit restored","Nothing to redo");};
+        undoButton.onClick=[this]{clearGroup();selected=-1;selectedSaved=false;showResult(onUndo&&onUndo(),"Edit undone","Nothing to undo");};
+        redoButton.onClick=[this]{clearGroup();selected=-1;selectedSaved=false;showResult(onRedo&&onRedo(),"Edit restored","Nothing to redo");};
     }
     void resized() override {
         const float s=zoom();const int w=juce::jmax(35,juce::roundToInt(54*s));
@@ -72,11 +74,11 @@ public:
     bool usesFlats() const noexcept{return flatLabels;}
     void setFlats(bool value){if(flatLabels!=value){flatLabels=value;gridCache={};repaint();}}
     void setAccent(juce::Colour c){accent=c;for(auto* button:{&holdButton,&liveButton,&undoButton,&redoButton}){button->accent=c;button->repaint();}repaint();}
-    void setHeld(bool value){held=value;if(value)axes.hold();else{axes.live();anchored=false;viewEnd=clock;}dragging=false;selected=-1;selectedSaved=false;status.clear();holdButton.setButtonText(held?"HELD":"HOLD");holdButton.setToggleState(held,juce::dontSendNotification);repaint();}
+    void setHeld(bool value){clearGroup();held=value;if(value)axes.hold();else{axes.live();anchored=false;viewEnd=clock;}dragging=false;selected=-1;selectedSaved=false;status.clear();holdButton.setButtonText(held?"HELD":"HOLD");holdButton.setToggleState(held,juce::dontSendNotification);repaint();}
     bool isHeld() const noexcept{return held;}
     bool hasHostClock() const noexcept{return hostClock;}
     int segmentCount() const noexcept{return int(makeSegments().second);}
-    void clear(){invalidateHistory();captureRevision=~uint64_t{0};count=writeIndex=0;clock=viewEnd=0;timeWindow=0;status.clear();lastHost=-1;hostClock=false;lowNote=48;anchored=false;axes.live();if(held)axes.hold();selected=-1;selectedSaved=false;dragging=false;repaint();}
+    void clear(){clearGroup();invalidateHistory();captureRevision=~uint64_t{0};count=writeIndex=0;clock=viewEnd=0;timeWindow=0;status.clear();lastHost=-1;hostClock=false;lowNote=48;anchored=false;axes.live();if(held)axes.hold();selected=-1;selectedSaved=false;dragging=false;repaint();}
     size_t voicedSamples() const noexcept{
         return paintCache.voicedSamples(count,[this](size_t i){return sampleAt(i);});
     }
@@ -123,11 +125,24 @@ public:
         }
         repaint();
     }
+    int selectedGroupCount() const noexcept{return group.count;}
+    void toggleSavedSelection(double at,int pitch){
+        if(!held||!hostClock||!getEdit||!std::isfinite(at)||at<0.||at>2147483.647)return;
+        const int slot=humtune::graph::savedHit(Store::capacity,getEdit,int64_t(std::floor(at*1000.)),pitch);
+        if(slot>=0)toggleGroup(getEdit(slot));else showResult(false,"","Pin or edit a note before group selection");
+        repaint();
+    }
     void mouseDown(const juce::MouseEvent& e)override{
         const auto plot=plotBounds();if(!plot.contains(e.position))return;
         if(!held)setHeld(true);
         selected=-1;selectedSaved=false;dragging=false;status.clear();
         const double at=timeAt(e.position.x,plot);
+        if(e.mods.isPopupMenu()&&group.count>0){showGroupMenu(e);return;}
+        if(e.mods.isShiftDown()&&!e.mods.isPopupMenu()){
+            toggleSavedSelection(at,noteAt(e.position.y,plot));
+            repaint();return;
+        }
+        clearGroup();
         if(e.mods.isPopupMenu()){
             const auto stamp=at>=0.?int64_t(std::floor(at*1000.)):-1;
             const int pitch=noteAt(e.position.y,plot);
@@ -248,7 +263,8 @@ public:
                 if(stats.trendValid)info+="  |  Drift "+juce::String(juce::roundToInt(stats.driftCents))+"c  |  Residual "+juce::String(juce::roundToInt(stats.residualCents))+"c";}
         }
         if(getWidth()<480&&status.isEmpty()&&!dragging&&!selectedSaved&&selected<0)
-            info=hostClock?"Drag: pitch  |  Right-click: edit  |  Ctrl-wheel: zoom":"Play a vocal in the DAW to capture notes";
+            info=hostClock?"Drag: pitch  |  Shift-click saved notes  |  Right-click: edit":"Play a vocal in the DAW to capture notes";
+        if(group.count>0)info=juce::String(group.count)+" saved notes selected  |  Shift-click: toggle  |  Right-click: edit group";
         if(status.isNotEmpty())info=status;
         g.setFont(juce::Font(juce::FontOptions(juce::jmax(10.5f,11.5f*s))));g.setColour(labelColour());g.drawFittedText(info,footer.toNearestInt(),juce::Justification::centredLeft,2,.83f);
         auto timeAxis=b.removeFromTop(18*s);auto lanes=b.removeFromLeft(39*s);const auto plot=b.reduced(1);
@@ -278,7 +294,7 @@ public:
             g.setColour(colour.withAlpha(chosen?.92f:edited?.80f:.48f));g.drawRoundedRectangle(block,2.5f*s,.8f);
         };
         for(size_t i=humtune::graph::firstIntersecting(segs,viewEnd-windowSeconds());i<segs.second;++i){const auto& n=segs.first[i];if(n.start>viewEnd)break;drawBlock(n.start,n.end,n.note,int(i)==selected,false);}
-        if(hostClock&&getEdit)for(int i=0;i<skelly::PitchEditTimeline::kCapacity;++i){const auto e=getEdit(i);if(e.valid())drawBlock(e.startMs*.001,e.endMs*.001,float(e.targetMidi)+e.cents*.01f,selectedSaved&&e.targetMidi==dragSegment.note&&std::abs(e.startMs*.001-dragSegment.start)<.0005&&std::abs(e.endMs*.001-dragSegment.end)<.0005,true);}
+        if(hostClock&&getEdit)for(int i=0;i<skelly::PitchEditTimeline::kCapacity;++i){const auto e=getEdit(i);if(e.valid())drawBlock(e.startMs*.001,e.endMs*.001,float(e.targetMidi)+e.cents*.01f,(selectedSaved&&e.targetMidi==dragSegment.note&&std::abs(e.startMs*.001-dragSegment.start)<.0005&&std::abs(e.endMs*.001-dragSegment.end)<.0005)||groupContains(e),true);}
         if(dragging&&dragTarget!=dragSegment.note)drawBlock(dragSegment.start,dragSegment.end,float(dragTarget)+dragCorrection.cents*.01f,true,true);
         prepareTracePaths(plot,x,y);
         g.setColour(accent.withAlpha(.23f));g.strokePath(traceGoal,juce::PathStrokeType(2.5f*s));
@@ -288,6 +304,45 @@ public:
         if(voicedSamples()==0){g.setColour(labelColour());g.drawText("Play a vocal to capture pitch",plot,juce::Justification::centred);}
     }
 private:
+    Store::Snapshot group;
+    uint64_t groupRevision=0;
+    void clearGroup() noexcept{group={};++groupRevision;}
+    bool groupContains(Record r) const noexcept {for(int i=0;i<group.count;++i)if(group.records[size_t(i)]==r)return true;return false;}
+    void toggleGroup(Record r){
+        if(!Store::acceptable(r))return;
+        for(int i=0;i<group.count;++i)if(group.records[size_t(i)]==r){for(int j=i;j+1<group.count;++j)group.records[size_t(j)]=group.records[size_t(j+1)];--group.count;++groupRevision;status.clear();return;}
+        for(int i=0;i<group.count;++i){const auto old=group.records[size_t(i)];if(old.startMs<r.endMs&&old.endMs>r.startMs){showResult(false,"","Overlapping notes cannot be grouped");return;}}
+        if(group.count<Store::capacity){group.records[size_t(group.count++)]=r;++groupRevision;status.clear();}
+    }
+    void showGroupMenu(const juce::MouseEvent& e){
+        juce::PopupMenu menu,pitch,speed,strength,fine,formant;
+        for(int st:{-5,-2,-1,1,2,5})pitch.addItem(20+st,juce::String(st>0?"+":"")+juce::String(st)+" st");
+        speed.addItem(100,"Global retune");for(int ms:{0,5,10,20,35,50,75,100})speed.addItem(101+ms,juce::String(ms)+" ms");
+        for(int pct:{0,25,50,75,100})strength.addItem(300+pct,juce::String(pct)+"%");
+        for(int c:{-50,-25,-10,0,10,25,50})fine.addItem(550+c,juce::String(c)+" cents");
+        formant.addItem(700,"Global formant");for(int st=-12;st<=12;st+=3)formant.addItem(730+st,juce::String(st)+" st");
+        const bool enabled=hostClock&&bool(onGroup);
+        menu.addSubMenu("Transpose selection",pitch,enabled);menu.addSubMenu("Retune selection",speed,enabled);
+        menu.addSubMenu("Strength selection",strength,enabled);menu.addSubMenu("Fine pitch selection",fine,enabled);menu.addSubMenu("Formant selection",formant,enabled);menu.addSeparator();menu.addItem(1,"Clear selection");
+        auto safe=juce::Component::SafePointer<PitchGraphView>(this);const auto revision=groupRevision;
+        menu.showMenuAsync(juce::PopupMenu::Options().withTargetComponent(this).withTargetScreenArea({e.getScreenX(),e.getScreenY(),1,1}),[safe,revision](int action){
+            if(!safe||!action||safe->groupRevision!=revision||!safe->held)return;
+            if(action==1){safe->clearGroup();safe->status.clear();safe->repaint();return;}
+            auto next=safe->group;
+            for(int i=0;i<next.count;++i){auto& r=next.records[size_t(i)];
+                if(action>=15&&action<=25)r.targetMidi+=action-20;
+                else if(action==100)r.speedMs=-1;
+                else if(action>=101&&action<=201)r.speedMs=action-101;
+                else if(action>=300&&action<=400)r.strength=action-300;
+                else if(action>=500&&action<=600)r.cents=action-550;
+                else if(action==700)r.formant=-13;
+                else if(action>=718&&action<=742)r.formant=action-730;
+                else return;
+            }
+            if(safe->hostClock&&safe->onGroup&&safe->onGroup(safe->group,next)){safe->group=next;++safe->groupRevision;safe->status.clear();safe->repaint();}
+            else safe->showResult(false,"","Group unchanged, stale or out of range");
+        });
+    }
     void focusInterval(double start,double end,int pitch){
         if(!held)setHeld(true);
         const double oldest=count?std::min(start,sampleAt(0).time):start;

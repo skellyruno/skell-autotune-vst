@@ -18,6 +18,7 @@ public:
         int64_t startMs=-1,endMs=-1;
         int targetMidi=-1,speedMs=-1,strength=100,cents=0,formant=-13;
         skellytune::classic::NoteContour contour{};
+        bool operator==(const Record&) const noexcept=default;
         bool valid() const noexcept {return skelly::PitchEditRecord{startMs,endMs,targetMidi}.valid();}
     };
     static constexpr int capacity=skelly::PitchEditTimeline::kCapacity;
@@ -52,6 +53,28 @@ public:
             if(old.endMs>r.endMs&&!append(next,{r.endMs,old.endMs,old.targetMidi,old.speedMs,old.strength,old.cents,old.formant,old.contour}))return false;
         }
         if(!append(next,r))return false;
+        return commit(next);
+    }
+    // One atomic transaction for selected saved notes. Exact original
+    // records prevent stale selection from overwriting a newer edit. Keep
+    // slot order unchanged, so applying identical settings is a true no-op.
+    bool replaceGroup(const Snapshot& originals,const Snapshot& replacements) noexcept {
+        const int n=originals.count;
+        if(n<1||n>capacity||replacements.count!=n)return false;
+        auto next=current;
+        for(int i=0;i<n;++i){
+            const auto old=originals.records[size_t(i)],r=replacements.records[size_t(i)];
+            if(!acceptable(old)||!acceptable(r)||old.startMs!=r.startMs||old.endMs!=r.endMs)return false;
+            for(int j=0;j<i;++j){const auto prior=originals.records[size_t(j)];if(prior.startMs<old.endMs&&prior.endMs>old.startMs)return false;}
+            int slot=-1;
+            for(int j=0;j<current.count;++j){const auto existing=current.records[size_t(j)];
+                if(existing.startMs>=old.endMs||existing.endMs<=old.startMs)continue;
+                if(existing!=old||slot>=0)return false;
+                slot=j;
+            }
+            if(slot<0)return false;
+            next.records[size_t(slot)]=r;
+        }
         return commit(next);
     }
     bool eraseAt(int64_t at) noexcept {

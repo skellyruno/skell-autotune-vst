@@ -1105,6 +1105,30 @@ static int runSmoke(int argc, char** argv)
     if(!processor.eraseGraphEdit(10400)||processor.graphEdit(skelly::PitchEditTimeline::kCapacity-1).valid())return 134;
     if(!processor.undoGraphEdit()||!processor.redoGraphEdit())return 135;
     std::cout<<"PASS native graph transaction, redo, split, join and erase\n";
+    // Exercise production selection and processor callback, with an actual
+    // native graph snapshot. This is component testing, not OS mouse input.
+    pitchGraph->setHeld(false);pitchGraph->clear();
+    for(int i=0;i<100;++i){const float hz=i<30?220.f:246.94165f;
+        pitchGraph->push(hz,hz,0.f,.95f,440.f,.2f,.03f,10000+i*30,true);}
+    pitchGraph->setHeld(true);
+    const humtune::GraphEditStore::Record groupA{10100,10600,57,35,50,25,-6,{10350,5700,40,75,25}},groupB{11000,11500,59,5,75};
+    if(!processor.addGraphEdit(groupA)||!processor.addGraphEdit(groupB))return 192;
+    pitchGraph->toggleSavedSelection(10.3,57);pitchGraph->toggleSavedSelection(11.2,59);
+    if(pitchGraph->selectedGroupCount()!=2)return 193;
+    pitchGraph->toggleSavedSelection(11.2,59);if(pitchGraph->selectedGroupCount()!=1)return 194;
+    pitchGraph->toggleSavedSelection(11.2,59);if(pitchGraph->selectedGroupCount()!=2)return 195;
+    {
+        const auto image=pitchGraph->createComponentSnapshot(pitchGraph->getLocalBounds(),true);
+        juce::FileOutputStream stream(outputDir.getChildFile("skellytune-graph-group.png"));juce::PNGImageFormat png;
+        if(!image.isValid()||!stream.openedOk()||!png.writeImageToStream(image,stream))return 196;
+    }
+    humtune::GraphEditStore::Snapshot beforeGroup;beforeGroup.count=2;beforeGroup.records[0]=groupA;beforeGroup.records[1]=groupB;
+    auto afterGroup=beforeGroup;afterGroup.records[0].strength=afterGroup.records[1].strength=25;
+    if(!pitchGraph->onGroup||!pitchGraph->onGroup(beforeGroup,afterGroup))return 197;
+    if(processor.graphEdit(skelly::PitchEditTimeline::kCapacity-2)!=afterGroup.records[0]||processor.graphEdit(skelly::PitchEditTimeline::kCapacity-1)!=afterGroup.records[1])return 198;
+    if(!processor.undoGraphEdit()||processor.graphEdit(skelly::PitchEditTimeline::kCapacity-2)!=groupA||processor.graphEdit(skelly::PitchEditTimeline::kCapacity-1)!=groupB)return 199;
+    if(!processor.redoGraphEdit()||!processor.eraseGraphEdit(10300)||!processor.eraseGraphEdit(11200))return 200;
+    std::cout<<"PASS native multi-note selection, atomic group callback and group history\n";
 
     pitchGraph->setHeld(false);pitchGraph->clear();
     // Refill with genuine processed note transitions, using deterministic
