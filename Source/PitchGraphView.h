@@ -76,6 +76,8 @@ public:
     void setAccent(juce::Colour c){accent=c;for(auto* button:{&holdButton,&liveButton,&undoButton,&redoButton}){button->accent=c;button->repaint();}repaint();}
     void setHeld(bool value){clearGroup();held=value;curveDrawing=false;overviewDragging=false;if(value)axes.hold();else{axes.live();anchored=false;viewEnd=clock;}dragging=false;selected=-1;selectedSaved=false;status.clear();holdButton.setButtonText(held?"HELD":"HOLD");holdButton.setToggleState(held,juce::dontSendNotification);repaint();}
     bool isHeld() const noexcept{return held;}
+    void setBypassed(bool value){if(bypassed!=value){bypassed=value;setAlpha(value?.86f:1.f);repaint();}}
+    bool isBypassed() const noexcept{return bypassed;}
     bool hasHostClock() const noexcept{return hostClock;}
     int segmentCount() const noexcept{return int(makeSegments().second);}
     void clear(){curveDrawing=false;overviewDragging=false;clearGroup();invalidateHistory();captureRevision=~uint64_t{0};count=writeIndex=0;clock=viewEnd=0;timeWindow=0;status.clear();lastHost=-1;hostClock=false;lowNote=48;anchored=false;axes.live();if(held)axes.hold();selected=-1;selectedSaved=false;dragging=false;repaint();}
@@ -335,7 +337,7 @@ public:
         g.drawText("GRAPH",header.removeFromLeft(77*s),juce::Justification::centredLeft);
         header.removeFromRight(4*juce::jmax(35,juce::roundToInt(54*s))+13);
         g.setColour(labelColour());g.setFont(juce::Font(juce::FontOptions(juce::jmax(9.f,11*s))));
-        g.drawFittedText(hostClock?"DAW TIME":"LIVE ANALYSIS",header.toNearestInt(),juce::Justification::centredLeft,1);
+        g.drawFittedText(bypassed?"BYPASSED":hostClock?"DAW TIME":"LIVE ANALYSIS",header.toNearestInt(),juce::Justification::centredLeft,1);
         auto footer=b.removeFromBottom(31*s);
         const auto& segs=makeSegments();
         juce::String info=hostClock?"Drag: pitch  /  Alt-drag: curve  /  Right-click: tools":"Play in DAW to enable edits  /  Silver: input  /  Colour: estimated output";
@@ -591,7 +593,7 @@ private:
     uint64_t captureRevision=~uint64_t{0};size_t writeIndex=0,count=0;
     double clock=0,viewEnd=0,timeWindow=0;int64_t lastHost=-1;
     int lowNote=48,selected=-1,dragTarget=-1;float dragStartY=0;
-    bool anchored=false,held=false,hostClock=false,dragging=false,selectedSaved=false;
+    bool anchored=false,held=false,hostClock=false,dragging=false,selectedSaved=false,bypassed=false;
     humtune::graph::FollowAxes axes;
     Segment dragSegment;Record dragCorrection;
     struct GraphButton : juce::TextButton {

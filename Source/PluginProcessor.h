@@ -96,6 +96,8 @@ public:
     bool hasSelection(Selection flag) const noexcept {return (getSelectionFlags() & flag)!=0;}
     void chooseSelection(Selection flag,bool selected);
     void refreshNamedScaleKeys();
+    bool usesCustomScale() const noexcept{return customScaleRequested.load(std::memory_order_acquire);}
+    void chooseCustomScale();
 
     // Readbacks for editor
     float getDetectedHz()       const { return engine.getDetectedHz(); }

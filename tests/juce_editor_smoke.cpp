@@ -272,6 +272,11 @@ static int runSmoke(int argc, char** argv)
     if(!near(a4Value->getValue(),432.5))return 120;
     a4Value->keyPressed(juce::KeyPress(juce::KeyPress::returnKey));a4Entry->setText("450.0",false);a4Entry->onEscapeKey();
     if(!near(a4Value->getValue(),432.5))return 121;
+    a4Value->keyPressed(juce::KeyPress(juce::KeyPress::returnKey));a4Entry->setText("438.5",false);
+    {const auto now=juce::Time::getCurrentTime();const juce::Point<float> pos{1.f,1.f};
+        const juce::MouseEvent outside(juce::Desktop::getInstance().getMainMouseSource(),pos,juce::ModifierKeys::leftButtonModifier,1.f,0.f,0.f,0.f,0.f,editor.get(),editor.get(),now,pos,now,1,false);
+        editor->mouseDown(outside);}
+    if(a4Entry->isVisible()||!near(a4Value->getValue(),438.5))return 217;
     a4Value->setValue(a4Value->getDoubleClickReturnValue(),juce::sendNotificationSync);
     std::cout<<"PASS A4 inline numeric edit, invalid entry, cancel and retained reset value\n";
     const double beforeA4 = a4Value->getValue();
@@ -293,8 +298,8 @@ static int runSmoke(int argc, char** argv)
     // Exercise the exact production popup content (not a mockup), including
     // all 12 pitch-class callbacks, enharmonic label switches and clear.
     auto* picker=dynamic_cast<humtune::RootKeyPicker*>(root);
-    if(!picker||scaleCombo->getNumItems()!=8)return 165;
-    const juce::StringArray expectedScales{"Major","Minor","Chromatic","Major Pentatonic","Minor Pentatonic","Blues","Phrygian","None"};
+    if(!picker||scaleCombo->getNumItems()!=8||voiceCombo->getNumItems()!=3)return 165;
+    const juce::StringArray expectedScales{"Major","Minor","Chromatic","Major Pentatonic","Minor Pentatonic","Blues","Phrygian","Custom"};
     for(int i=0;i<expectedScales.size();++i)
         if(scaleCombo->getItemText(i)!=expectedScales[i])return 166;
     if(scaleCombo->getItemId(6)!=8||humtune::RootKeyPicker::isVisibleScale(6)||!humtune::RootKeyPicker::isVisibleScale(7))return 174;
@@ -312,7 +317,7 @@ static int runSmoke(int argc, char** argv)
             const juce::StringArray names=flats?juce::StringArray{"C",juce::String::fromUTF8("D\xe2\x99\xad"),"D",juce::String::fromUTF8("E\xe2\x99\xad"),"E","F",juce::String::fromUTF8("G\xe2\x99\xad"),"G",juce::String::fromUTF8("A\xe2\x99\xad"),"A",juce::String::fromUTF8("B\xe2\x99\xad"),"B"}:juce::StringArray{"C","C#","D","D#","E","F","F#","G","G#","A","A#","B"};
             for(int pc=0;pc<12;++pc){
                 auto& button=grid->noteButton(pc);
-                if(button.getButtonText()!=names[pc]||!grid->getLocalBounds().contains(button.getBounds()))return 168;
+                if(button.getButtonText()!=names[pc]||piano[size_t(pc)]->getButtonText()!=names[pc]||!grid->getLocalBounds().contains(button.getBounds()))return 168;
                 for(int other=0;other<pc;++other)if(button.getBounds().intersects(grid->noteButton(other).getBounds()))return 169;
             }
             const auto image=grid->createComponentSnapshot(grid->getLocalBounds(),true);
@@ -748,15 +753,68 @@ static int runSmoke(int argc, char** argv)
         const bool expected=key==0||key==2||key==4||key==5||key==7||key==9||key==11;
         if(piano[size_t(key)]->getToggleState()!=expected)return 160;
     }
+    auto* scalePreview=dynamic_cast<humtune::PreviewCombo*>(scaleCombo);
+    if(!scalePreview||!scalePreview->onPreview||!picker->onPreview)return 218;
+    const auto captureEditor=[&](const juce::String& name){
+        auto image=editor->createComponentSnapshot(editor->getLocalBounds(),true);
+        juce::FileOutputStream stream(outputDir.getChildFile(name));juce::PNGImageFormat png;
+        return image.isValid()&&stream.openedOk()&&png.writeImageToStream(image,stream);
+    };
+    if(cycleTheme->getWantsKeyboardFocus())return 232;
+    // Preview D major from C major without changing any parameter/mask.
+    picker->onPreview(2);
+    for(int k=0;k<12;++k)if(bool(piano[size_t(k)]->getProperties().getWithDefault("preview",false))!=HumHouseVocalTuneProcessor::isNoteInScale(0,2,k)||piano[size_t(k)]->getToggleState()!=HumHouseVocalTuneProcessor::isNoteInScale(0,0,k))return 219;
+    if(!captureEditor("skellytune-piano-key-preview.png"))return 233;
+    picker->onPreview(-1);scalePreview->onPreview(2);
+    for(int k=0;k<12;++k)if(bool(piano[size_t(k)]->getProperties().getWithDefault("preview",false))!=HumHouseVocalTuneProcessor::isNoteInScale(1,0,k))return 220;
+    if(!captureEditor("skellytune-piano-scale-preview.png"))return 234;
+    scalePreview->onPreview(-1);
+    for(auto* note:piano)if(bool(note->getProperties().getWithDefault("preview",false)))return 221;
+    auto* altered=dynamic_cast<humtune::PianoKey*>(piano[1]);if(!altered)return 222;
+    altered->internalClickCallback(juce::ModifierKeys{});
+    if(scaleCombo->getSelectedId()!=1000||!processor.usesCustomScale()||!altered->getToggleState())return 161;
+    altered->internalClickCallback(juce::ModifierKeys{});
+    if(scaleCombo->getSelectedId()!=1||processor.usesCustomScale()||altered->getToggleState())return 162;
     scaleCombo->setSelectedId(1000,juce::sendNotificationSync);
-    if(scaleCombo->getSelectedId()!=0||processor.hasSelection(HumHouseVocalTuneProcessor::ScaleSelected))return 161;
-    for(auto* note:piano)if(note->getToggleState())return 162;
+    if(!processor.usesCustomScale()||!piano[0]->getToggleState()||!piano[4]->getToggleState())return 223;
+    keyCombo->setSelectedId(3,juce::sendNotificationSync);
+    if(!processor.usesCustomScale()||!piano[0]->getToggleState()||piano[1]->getToggleState())return 228;
+    keyCombo->setSelectedId(1,juce::sendNotificationSync);
     voiceCombo->setSelectedId(2,juce::sendNotificationSync);
-    if(!processor.hasSelection(HumHouseVocalTuneProcessor::VoiceSelected))return 163;
-    voiceCombo->setSelectedId(1000,juce::sendNotificationSync);
-    if(voiceCombo->getSelectedId()!=0||processor.hasSelection(HumHouseVocalTuneProcessor::VoiceSelected))return 164;
+    if(!processor.hasSelection(HumHouseVocalTuneProcessor::VoiceSelected)||voiceCombo->getNumItems()!=3)return 163;
     scaleCombo->setSelectedId(1,juce::sendNotificationSync);
-    std::cout<<"PASS explicit key/scale selection, clear, voice selection and red recall\n";
+    auto* toggle=dynamic_cast<juce::ToggleButton*>(power);if(!toggle)return 224;
+    PitchGraphView* graphView=nullptr;for(int i=0;i<editor->getNumChildComponents();++i)if(auto* pg=dynamic_cast<PitchGraphView*>(editor->getChildComponent(i)))graphView=pg;
+    toggle->setToggleState(false,juce::sendNotificationSync);
+    if(!graphView||!graphView->isBypassed()||!speed->isEnabled()||!piano[0]->isEnabled()||!skeleton->bypassed)return 225;
+    if(!captureEditor("skellytune-bypass-home.png"))return 235;
+    const auto retuneBefore=speed->getValue();actualEditor->setGraphMode(true);
+    if(!graphView->isBypassed()||speed->getValue()!=retuneBefore)return 226;
+    if(!captureEditor("skellytune-bypass-graph.png"))return 236;
+    actualEditor->setGraphMode(false);toggle->setToggleState(true,juce::sendNotificationSync);
+    if(graphView->isBypassed()||skeleton->bypassed)return 227;
+    // The feedback ring is a separate overlay at zero; no fake value arc.
+    humanize->setValue(0.,juce::sendNotificationSync);humanize->getProperties().set("signalGlow",0.f);
+    const auto quietDial=humanize->createComponentSnapshot(humanize->getLocalBounds(),true);
+    humanize->getProperties().set("signalGlow",1.f);
+    const auto signalDial=humanize->createComponentSnapshot(humanize->getLocalBounds(),true);
+    const auto greenEnergy=[](const juce::Image& im){int64_t total=0;for(int y=0;y<im.getHeight();++y)for(int x=0;x<im.getWidth();++x){const auto c=im.getPixelAt(x,y);total+=std::max(0,int(c.getGreen())-std::max(int(c.getRed()),int(c.getBlue())));}return total;};
+    if(!quietDial.isValid()||!signalDial.isValid()||greenEnergy(signalDial)<=greenEnergy(quietDial))return 237;
+    if(!captureEditor("skellytune-zero-humanize-feedback.png"))return 238;
+    humanize->getProperties().set("signalGlow",0.f);
+    // Actual popup row components, using their production painting code.
+    for(auto* combo:{scalePreview,dynamic_cast<humtune::PreviewCombo*>(voiceCombo)}){
+        if(!combo)return 229;
+        const int width=combo->popupWidth();int y=0;
+        std::vector<std::unique_ptr<juce::PopupMenu::CustomComponent>> rows;
+        for(int i=0;i<combo->getNumItems();++i){auto row=combo->makeRow(i,width);y+=row->getHeight();rows.push_back(std::move(row));}
+        juce::Image menu(juce::Image::ARGB,width,y,true);juce::Graphics graphics(menu);
+        graphics.fillAll(combo->findColour(juce::PopupMenu::backgroundColourId));y=0;
+        for(auto& row:rows){auto shot=row->createComponentSnapshot(row->getLocalBounds(),true);if(!shot.isValid())return 230;graphics.drawImageAt(shot,0,y);y+=row->getHeight();}
+        juce::FileOutputStream stream(outputDir.getChildFile(combo==scalePreview?"skellytune-scale-menu.png":"skellytune-input-menu.png"));juce::PNGImageFormat png;
+        if(!stream.openedOk()||!png.writeImageToStream(menu,stream))return 231;
+    }
+    std::cout<<"PASS preview, Custom recognition, voice selection, graph bypass and red recall\n";
     // A genuine native-JUCE snapshot with injected target/activity state.
     // Used solely to inspect the persistent skull without a note badge,
     // not as evidence of actual audio processing.
@@ -1298,7 +1356,8 @@ static int runSmoke(int argc, char** argv)
         }
         for(auto& instance:instances){if(instance->getLatencySamples()!=std::max(8,int(std::lround(.0002*rate))))return 149;instance->releaseResources();}
         const double tail=p99(times);
-        if(!firstRun)report+=",";firstRun=false;
+        if(!firstRun)report+=",";
+        firstRun=false;
         report+="{\"sample_rate\":"+juce::String(rate)+",\"block\":"+juce::String(block)+",\"instances\":4,\"seconds\":15,\"p99_ms\":"+juce::String(tail,6)+",\"max_ms\":"+juce::String(times.back(),6)+",\"deadline_ms\":"+juce::String(deadline,6)+",\"misses\":"+juce::String(misses)+",\"peak\":"+juce::String(peak,6)+"}";
         std::cout<<"Four processors "<<rate<<"/"<<block<<" p99 "<<tail<<" ms, deadline misses "<<misses<<"\n";
     }

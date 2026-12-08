@@ -168,7 +168,8 @@ public:
     if(r<=0.f)return;
     const float angle=start+position*(end-start);
     const float origin=bipolar?start+.5f*(end-start):start;
-    const auto active=slider.isEnabled()?palette.accentBright:palette.textDim;
+    const bool live=slider.isEnabled()&&!bool(slider.getProperties().getWithDefault("tuneBypassed",false));
+    const auto active=live?palette.accentBright:palette.textDim;
     // One immutable face shared between all dials and editor scales.
     if(!dialSurface.isValid()) {
       constexpr int n=256;
@@ -228,8 +229,9 @@ public:
     if(slider.isEnabled()) index(active.withAlpha(.22f),juce::jmax(2.f,r*.067f));
     index(active,juce::jmax(1.45f,r*.039f));
     index(active.interpolatedWith(juce::Colours::white,.16f).withAlpha(.66f),juce::jmax(.55f,r*.014f));
-    if(slider.isMouseOverOrDragging()||slider.hasKeyboardFocus(true))
-      ring(start,end,active.withAlpha(.45f),juce::jmax(.65f,r*.015f));
+    const float glow=live?juce::jlimit(0.f,1.f,float(slider.getProperties().getWithDefault("signalGlow",0.f))):0.f;
+    const float outline=slider.isMouseOverOrDragging()||slider.hasKeyboardFocus(true)?.45f:.34f*glow;
+    if(outline>.001f)ring(start,end,active.withAlpha(outline),juce::jmax(.65f,r*.015f));
   }
 
   juce::Button *createSliderButton(juce::Slider &, bool up) override {
@@ -348,12 +350,7 @@ public:
         g.drawImage(emblem,bounds.reduced(.7f*scale,.7f*scale),juce::RectanglePlacement::centred);
         g.setOpacity(1.f);
       }
-      // No focus/hover rectangle over the owner's mark. Mouse focus cannot
-      // linger on the logo when a rotary is operated.
-      if (button.hasKeyboardFocus(false) && !button.isMouseOver()) {
-        g.setColour(palette.accentBright.withAlpha(.65f));
-        g.fillRoundedRectangle(bounds.withTrimmedTop(bounds.getHeight()-1.3f*scale).reduced(5.f*scale,0),.65f*scale);
-      }
+      // Focus must never add an intermittent line beneath the owner emblem.
       return;
     }
 
@@ -363,13 +360,14 @@ public:
     const bool target = static_cast<bool>(
         button.getProperties().getWithDefault("target", false));
     const bool allowed = button.getToggleState() && button.isEnabled();
+    const bool preview=bool(button.getProperties().getWithDefault("preview",false));
     const bool black = key == 2;
     const float inset = down ? 2.0f * scale : 0.0f;
     auto face = b.withTrimmedTop(inset);
     juce::Colour top =
-        black ? juce::Colour(0xff303332) : juce::Colour(0xffa0a09b);
+        black ? juce::Colour(0xff373b38) : juce::Colour(0xffaaa9a3);
     juce::Colour bottom =
-        black ? juce::Colour(0xff101211) : juce::Colour(0xff80807c);
+        black ? juce::Colour(0xff101211) : juce::Colour(0xff83857f);
     // Scale exclusions need to be immediately legible, not indicated
     // only by a tiny grey dash. Preserve ivory/ebony distinction.
     if (key!=0 && !allowed) {
@@ -386,6 +384,10 @@ public:
     if (target && button.isEnabled() && allowed) {
       top = top.interpolatedWith(palette.accentBright, .46f);
       bottom = bottom.interpolatedWith(palette.accent, .70f);
+    }
+    if(preview&&button.isEnabled()){
+      top=top.interpolatedWith(palette.accentBright,black?.26f:.15f);
+      bottom=bottom.interpolatedWith(palette.accentBright,.25f);
     }
     if (down)
       bottom = bottom.darker(.12f);
@@ -430,7 +432,7 @@ public:
                face.getRight() - 3 * scale, face.getY() + 2 * scale, scale);
     g.setColour(juce::Colours::black.withAlpha(black ? .65f : .32f));
     g.drawRoundedRectangle(face.reduced(.5f * scale), 3 * scale, scale);
-    if ((hover || button.hasKeyboardFocus(true)) && button.isEnabled()) {
+    if ((preview || hover || button.hasKeyboardFocus(true)) && button.isEnabled()) {
       g.setColour(palette.accent.withAlpha(.85f));
       g.drawRoundedRectangle(face.reduced(scale), 3 * scale, 1.6f * scale);
     }
@@ -525,8 +527,8 @@ public:
                            b.getRight() - 8 * scale);
       return;
     }
-    if (highlight && active) {
-      g.setColour(palette.accent.withAlpha(.16f));
+    if ((highlight||ticked) && active) {
+      g.setColour(palette.accent.withAlpha(highlight?.16f:.09f));
       g.fillRoundedRectangle(b, 5 * scale);
     }
     g.setColour((ticked ? palette.bodyText.interpolatedWith(palette.accentDim, .45f)
@@ -545,12 +547,8 @@ public:
       g.drawText(">", check.toNearestInt(), juce::Justification::centred,
                  false);
     } else if (ticked) {
-      juce::Path tick;
-      tick.startNewSubPath(check.getX() + 2 * scale, check.getCentreY());
-      tick.lineTo(check.getCentreX() - scale, check.getBottom() - 4 * scale);
-      tick.lineTo(check.getRight() - 2 * scale, check.getY() + 4 * scale);
       g.setColour(palette.accentBright);
-      g.strokePath(tick, juce::PathStrokeType(1.8f * scale));
+      g.fillRoundedRectangle(check.withSizeKeepingCentre(7.f*scale,7.f*scale),1.f*scale);
     }
   }
   juce::Font getComboBoxFont(juce::ComboBox &) override {

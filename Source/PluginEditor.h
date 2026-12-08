@@ -27,6 +27,14 @@ class HumHouseVocalTuneEditor : public juce::AudioProcessorEditor, private juce:
 
   private:
     void timerCallback() override;
+    void mouseDown(const juce::MouseEvent&) override;
+    void updatePianoLabels(bool flats);
+    void refreshPowerVisuals(bool powered);
+    void previewNotes(int root,int scale);
+    void chooseNamedScale(int scale);
+    bool lastCustom=false;
+    int previewRoot=-1,previewScale=-1;
+    float knobFeedback=0.f,lastGlow=0.f;
 
     static constexpr int kDesignW = 700;
     static constexpr int kDesignH = 640;
@@ -89,19 +97,19 @@ class HumHouseVocalTuneEditor : public juce::AudioProcessorEditor, private juce:
     juce::Label retuneValue, humanizeValue, formantValue;
 
     // Eight public scales; hidden legacy IDs remain restorable.
-    juce::ComboBox scaleBox;
+    humtune::PreviewCombo scaleBox;
 
     juce::ToggleButton enableBtn{"Enabled"};
 
     // Voice range: the lowest note the tuner follows (lower notes need more delay)
-    juce::ComboBox rangeBox;
+    humtune::PreviewCombo rangeBox;
 
     // Key (root note) selector
     humtune::RootKeyPicker rootNoteBox;
     juce::Label rootNoteLabel;
 
     // Piano keyboard note buttons (C..B). Lit = the tuner may snap to this note.
-    std::array<juce::TextButton, 12> noteButtons;
+    std::array<humtune::PianoKey, 12> noteButtons;
 
     // APVTS attachments
     using SliderAttach = juce::AudioProcessorValueTreeState::SliderAttachment;

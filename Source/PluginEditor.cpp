@@ -72,6 +72,7 @@ HumHouseVocalTuneEditor::HumHouseVocalTuneEditor(HumHouseVocalTuneProcessor &p)
     : AudioProcessorEditor(p), proc(p) {
   setOpaque(true);
   setLookAndFeel(&lnf);
+  addMouseListener(this,true);
   enableBtn.getProperties().set("powerButton", true);
 
   addAndMakeVisible(orb);
@@ -193,34 +194,17 @@ HumHouseVocalTuneEditor::HumHouseVocalTuneEditor(HumHouseVocalTuneProcessor &p)
   for (int i : humtune::RootKeyPicker::visibleScales)
     scaleBox.addItem(humtune::ScaleQuantizer::name(i), i + 1);
   scaleBox.addSeparator();
-  scaleBox.addItem("None",1000);
+  scaleBox.addItem("Custom",1000);
   scaleBox.setTextWhenNothingSelected("-");
   refreshScaleReadout(proc.hasSelection(HumHouseVocalTuneProcessor::ScaleSelected)?currentScaleType():-1);
   scaleBox.onChange = [this]() {
     if(scaleBox.getSelectedId()==1000){
-      proc.chooseSelection(HumHouseVocalTuneProcessor::ScaleSelected,false);
+      proc.chooseCustomScale();
       applyScaleFromControls();return;
     }
-    const int scaleIndex = scaleBox.getSelectedId() - 1;
-    if (!humtune::RootKeyPicker::isVisibleScale(scaleIndex))
-      return;
-    auto &state = proc.getAPVTS();
-    if (scaleIndex < 3) {
-      if (auto *legacyParam = state.getParameter("scaleType"))
-        legacyParam->setValueNotifyingHost(
-            legacyParam->convertTo0to1(static_cast<float>(scaleIndex)));
-      if (auto *extensionParam = state.getParameter("scaleExtension"))
-        extensionParam->setValueNotifyingHost(
-            extensionParam->convertTo0to1(0.0f));
-    } else {
-      // Extension 1 maps to full scale index 3, extension 17 to index 19.
-      if (auto *extensionParam = state.getParameter("scaleExtension"))
-        extensionParam->setValueNotifyingHost(
-            extensionParam->convertTo0to1(static_cast<float>(scaleIndex - 2)));
-    }
-    proc.chooseSelection(HumHouseVocalTuneProcessor::ScaleSelected,true);
-    applyScaleFromControls();
+    chooseNamedScale(scaleBox.getSelectedId()-1);
   };
+  scaleBox.onPreview=[this](int id){previewScale=id>0&&id<1000?id-1:-1;previewNotes(previewRoot,previewScale);};
   scaleBox.setName("Scale selector");
   addAndMakeVisible(scaleBox);
 
@@ -228,13 +212,13 @@ HumHouseVocalTuneEditor::HumHouseVocalTuneEditor(HumHouseVocalTuneProcessor &p)
   enableBtn.setTooltip("Turn pitch correction on or off.");
   addAndMakeVisible(enableBtn);
   enableAtt = std::make_unique<ButtonAttach>(apvts, "enabled", enableBtn);
+  enableBtn.onClick=[this]{refreshPowerVisuals(enableBtn.getToggleState());};
 
   // --- Voice range: the lowest note the tuner follows. Lower notes need more
   // delay. ---
   rangeBox.addItem("Soprano", 5);
   rangeBox.addItem("Alto / Tenor", 3);
   rangeBox.addItem("Low Male", 2);
-  rangeBox.addSeparator();rangeBox.addItem("None",1000);
   rangeBox.setTextWhenNothingSelected("-");
   rangeBox.setTooltip(
       "Soprano: 180 Hz floor; Alto/Tenor: 100 Hz; Low Male: 80 Hz. A new "
@@ -246,12 +230,6 @@ HumHouseVocalTuneEditor::HumHouseVocalTuneEditor(HumHouseVocalTuneProcessor &p)
       proc.hasSelection(HumHouseVocalTuneProcessor::VoiceSelected)?
       static_cast<int>(proc.getAPVTS().getRawParameterValue("range")->load()):-1);
   rangeBox.onChange = [this] {
-    if(rangeBox.getSelectedId()==1000){
-      proc.chooseSelection(HumHouseVocalTuneProcessor::VoiceSelected,false);
-      // Restore conservative low-note protection when no voice is chosen.
-      if(auto* protection=proc.getAPVTS().getParameter("rangeProtection"))protection->setValueNotifyingHost(1.f);
-      refreshVoiceType(-1);return;
-    }
     const int choice = rangeBox.getSelectedId() - 1;
     if (choice != 1 && choice != 2 && choice != 4)
       return;
@@ -278,7 +256,8 @@ HumHouseVocalTuneEditor::HumHouseVocalTuneEditor(HumHouseVocalTuneProcessor &p)
   rootNoteBox.setTextWhenNothingSelected("-");
   rootNoteBox.setFlats(proc.getPreferFlats());
   graph.setFlats(proc.getPreferFlats());
-  rootNoteBox.onSpellingChanged=[this](bool flats){proc.setPreferFlats(flats);graph.setFlats(flats);};
+  rootNoteBox.onSpellingChanged=[this](bool flats){proc.setPreferFlats(flats);graph.setFlats(flats);updatePianoLabels(flats);};
+  rootNoteBox.onPreview=[this](int pc){previewRoot=pc;previewNotes(previewRoot,previewScale);};
   rootNoteBox.setSelectedId(proc.hasSelection(HumHouseVocalTuneProcessor::KeySelected)?currentRoot()+1:0,juce::dontSendNotification);
   rootNoteBox.setTooltip("Select a key in the Flats or Sharps grid. Spelling does not change pitch. None clears the key.");
   rootNoteBox.setName("Root note");
@@ -305,10 +284,11 @@ HumHouseVocalTuneEditor::HumHouseVocalTuneEditor(HumHouseVocalTuneProcessor &p)
   lastAppliedScale = proc.hasSelection(HumHouseVocalTuneProcessor::ScaleSelected)?currentScaleType():-1;
   lastAppliedRoot = proc.hasSelection(HumHouseVocalTuneProcessor::KeySelected)?currentRoot():-1;
 
+  lastCustom=proc.usesCustomScale();
   // --- Piano keys: lit = the tuner may snap to this note ---
   for (int i = 0; i < 12; ++i) {
     auto &btn = noteButtons[static_cast<size_t>(i)];
-    btn.setButtonText(kNoteNames[i]);
+    btn.setButtonText(humtune::RootKeyPicker::noteName(i,proc.getPreferFlats()));
     btn.setName("Piano key " + kNoteNames[i]);
     btn.setClickingTogglesState(true);
     btn.setToggleState(false, juce::dontSendNotification);
@@ -320,6 +300,15 @@ HumHouseVocalTuneEditor::HumHouseVocalTuneEditor(HumHouseVocalTuneProcessor &p)
 
     noteAtts[static_cast<size_t>(i)] =
         std::make_unique<ButtonAttach>(apvts, "note" + juce::String(i), btn);
+    btn.onUserEdit=[this]{
+      // A manually edited mask can return to a named scale only on an exact
+      // match at the selected root; no heuristic changes to pitch targets.
+      if(proc.hasSelection(HumHouseVocalTuneProcessor::KeySelected)){
+        std::array<bool,12> mask{};for(size_t k=0;k<mask.size();++k)mask[k]=noteButtons[k].getToggleState();
+        for(int scale:humtune::RootKeyPicker::visibleScales)if(mask==humtune::ScaleQuantizer::approximateMask(scale,currentRoot())){chooseNamedScale(scale);return;}
+      }
+      proc.chooseCustomScale();applyScaleFromControls();
+    };
   }
 
 
@@ -335,6 +324,7 @@ HumHouseVocalTuneEditor::HumHouseVocalTuneEditor(HumHouseVocalTuneProcessor &p)
   appearanceButton.setTooltip("Skell emblem — click to cycle themes.");
   appearanceButton.getProperties().set("themeEmblem", true);
   appearanceButton.setMouseClickGrabsKeyboardFocus(false);
+  appearanceButton.setWantsKeyboardFocus(false);
   addAndMakeVisible(appearanceButton);
   appearanceButton.onClick = [this] {
     proc.setUiTheme((proc.getUiTheme() + 1) % 5);
@@ -363,12 +353,14 @@ HumHouseVocalTuneEditor::HumHouseVocalTuneEditor(HumHouseVocalTuneProcessor &p)
                            .withParentComponent(this));
   };
   applyAppearance();
+  refreshPowerVisuals(enableBtn.getToggleState());
   lastAnimationTick = juce::Time::getMillisecondCounterHiRes();
   startTimerHz(30);
 }
 
 HumHouseVocalTuneEditor::~HumHouseVocalTuneEditor() {
   stopTimer();
+  removeMouseListener(this);
   referenceEditor.onFocusLost=nullptr;
   referenceEditor.onReturnKey=nullptr;
   referenceEditor.onEscapeKey=nullptr;
@@ -415,14 +407,36 @@ int HumHouseVocalTuneEditor::currentRoot() const {
   return static_cast<int>(*proc.getAPVTS().getRawParameterValue("rootNote"));
 }
 
+void HumHouseVocalTuneEditor::updatePianoLabels(bool flats){
+  for(int i=0;i<12;++i)noteButtons[size_t(i)].setButtonText(humtune::RootKeyPicker::noteName(i,flats));
+}
+void HumHouseVocalTuneEditor::previewNotes(int root,int scale){
+  std::array<bool,12> mask{};
+  if(root>=0||scale>=0){
+    if(root<0)root=currentRoot();
+    if(scale<0&&!proc.usesCustomScale()&&proc.hasSelection(HumHouseVocalTuneProcessor::ScaleSelected))scale=currentScaleType();
+    if(root>=0&&scale>=0)mask=humtune::ScaleQuantizer::approximateMask(scale,root);
+    else if(root>=0)mask[size_t(root)]=true;
+  }
+  for(size_t i=0;i<mask.size();++i){auto& key=noteButtons[i];if(bool(key.getProperties().getWithDefault("preview",false))!=mask[i]){key.getProperties().set("preview",mask[i]);key.repaint();}}
+}
+void HumHouseVocalTuneEditor::chooseNamedScale(int scale){
+  if(!humtune::RootKeyPicker::isVisibleScale(scale))return;
+  auto& state=proc.getAPVTS();
+  if(scale<3){if(auto* p=state.getParameter("scaleType"))p->setValueNotifyingHost(p->convertTo0to1(float(scale)));
+    if(auto* p=state.getParameter("scaleExtension"))p->setValueNotifyingHost(p->convertTo0to1(0.f));}
+  else if(auto* p=state.getParameter("scaleExtension"))p->setValueNotifyingHost(p->convertTo0to1(float(scale-2)));
+  proc.chooseSelection(HumHouseVocalTuneProcessor::ScaleSelected,true);applyScaleFromControls();
+}
 void HumHouseVocalTuneEditor::refreshScaleReadout(int scale) {
+  if(proc.usesCustomScale()){scaleBox.setSelectedId(1000,juce::dontSendNotification);scaleBox.setTooltip("Custom piano mask. Choose a named scale to replace it.");return;}
   if(scale>=0&&!humtune::RootKeyPicker::isVisibleScale(scale)){
     const juce::String name=humtune::ScaleQuantizer::name(scale);
     scaleBox.setText("Legacy: "+name,juce::dontSendNotification);
     scaleBox.setTooltip("Restored legacy scale: "+name+". Choose a current scale to replace it.");
   }else{
     scaleBox.setSelectedId(scale+1,juce::dontSendNotification);
-    scaleBox.setTooltip("Choose one of the seven available scales. None clears the scale.");
+    scaleBox.setTooltip("Choose a named scale or Custom to retain the piano mask.");
   }
 }
 
@@ -430,7 +444,7 @@ void HumHouseVocalTuneEditor::applyScaleFromControls() {
   const int scale=proc.hasSelection(HumHouseVocalTuneProcessor::ScaleSelected)?currentScaleType():-1;
   const int root=proc.hasSelection(HumHouseVocalTuneProcessor::KeySelected)?currentRoot():-1;
   proc.refreshNamedScaleKeys();
-  lastAppliedScale=scale;lastAppliedRoot=root;
+  lastAppliedScale=scale;lastAppliedRoot=root;lastCustom=proc.usesCustomScale();
   refreshScaleReadout(scale);
   rootNoteBox.setSelectedId(root+1,juce::dontSendNotification);
   repaint();
@@ -467,6 +481,11 @@ void HumHouseVocalTuneEditor::applyAppearance() {
   repaint();
 }
 
+void HumHouseVocalTuneEditor::mouseDown(const juce::MouseEvent& e){
+  if(referenceEditor.isVisible()&&e.eventComponent!=&referenceEditor&&!referenceEditor.isParentOf(e.eventComponent)
+     && !(e.mods.isPopupMenu()&&(e.eventComponent==&referenceFreqKnob||referenceFreqKnob.isParentOf(e.eventComponent))))
+    finishReferenceFrequencyEdit(true);
+}
 void HumHouseVocalTuneEditor::editReferenceFrequency() {
   if(!referenceFreqKnob.isEnabled()||graphMode)return;
   referenceEditor.setBounds(referenceFreqKnob.getBounds());
@@ -492,6 +511,14 @@ void HumHouseVocalTuneEditor::finishReferenceFrequencyEdit(bool commit) {
     referenceFreqKnob.setValue(hz,juce::sendNotificationSync);
 }
 
+void HumHouseVocalTuneEditor::refreshPowerVisuals(bool powered){
+  if(!powered)finishReferenceFrequencyEdit(false);
+  for(auto* knob:{&speedKnob,&humanizeKnob,&formantKnob}){knob->getProperties().set("tuneBypassed",!powered);knob->repaint();}
+  graph.setBypassed(!powered);
+  orb.bypassed=!powered;orb.reducedMotion=!powered||proc.getReducedMotion();
+  if(!powered){orb.activity=0.f;orb.motionLevel=0.f;orb.pitchLock=0.f;orb.correctionEnergy=0.f;}
+  orb.repaint();repaint();
+}
 void HumHouseVocalTuneEditor::setGraphMode(bool enabled) {
   finishReferenceFrequencyEdit(false);
   graphMode=enabled;
@@ -520,24 +547,25 @@ void HumHouseVocalTuneEditor::timerCallback() {
   const bool powerChanged = powered != lastPowered;
   if (powerChanged) {
     lastPowered = powered;
-    if(!powered)finishReferenceFrequencyEdit(false);
-    for (auto *control : std::array<juce::Component *, 9>{
-             &speedKnob, &humanizeKnob, &formantKnob, &referenceFreqKnob, &rangeBox,
-             &rootNoteBox, &scaleBox,
-             &referenceDown, &referenceUp})
-      control->setEnabled(powered);
-    for (auto &key : noteButtons)
-      key.setEnabled(powered);
-    repaint();
+    // Bypass is audible, not a modal lockout. Keep settings and graph editable.
+    refreshPowerVisuals(powered);
   }
 
   displayConfidence = powered ? proc.getConfidence() : 0;
   displayDetectedMidi = powered ? proc.getDetectedMidiNote() : -1;
   displayTargetMidi = powered ? proc.getTargetMidiNote() : -1;
   displayInputLevel = powered ? proc.getInputLevel() : 0;
+  const float wantedGlow=powered&&!proc.getReducedMotion()?std::sqrt(juce::jlimit(0.f,1.f,displayInputLevel*3.5f)):0.f;
+  knobFeedback+=(wantedGlow-knobFeedback)*(1.f-std::exp(-elapsed/.10f));
+  if(wantedGlow==0.f&&knobFeedback<.025f)knobFeedback=0.f;
+  if(std::abs(knobFeedback-lastGlow)>.018f||(knobFeedback==0.f&&lastGlow!=0.f)){
+    lastGlow=knobFeedback;
+    for(auto* knob:{&speedKnob,&humanizeKnob,&formantKnob}){knob->getProperties().set("signalGlow",knobFeedback);if(!graphMode)knob->repaint();}
+  }
+  graph.setBypassed(!powered);
   if(graphMode){const auto stamp=proc.getGraphHostMs();
     if(stamp>=0)graph.syncCapture(proc.getGraphCapture(),stamp,proc.isGraphTransportPlaying());
-    else graph.push(proc.getDetectedHz(),proc.getTargetHz(),proc.getCorrectionCents(),
+    else if(powered)graph.push(proc.getDetectedHz(),proc.getTargetHz(),proc.getCorrectionCents(),
         displayConfidence,static_cast<float>(referenceFreqKnob.getValue()),displayInputLevel,elapsed);
   }
   signalFeedback.update(proc.getDetectedHz(),proc.getTargetHz(),proc.getCorrectionCents(),
@@ -563,7 +591,14 @@ void HumHouseVocalTuneEditor::timerCallback() {
   // overwritten.
   const int scaleVal=proc.hasSelection(HumHouseVocalTuneProcessor::ScaleSelected)?currentScaleType():-1;
   const int root=proc.hasSelection(HumHouseVocalTuneProcessor::KeySelected)?currentRoot():-1;
-  if(scaleVal!=lastAppliedScale||root!=lastAppliedRoot)applyScaleFromControls();
+  if(scaleVal!=lastAppliedScale||root!=lastAppliedRoot||lastCustom!=proc.usesCustomScale())applyScaleFromControls();
+  // Closed selector hover previews the current key/scale too. Popup hover
+  // owns the preview until dismissal, and never changes APVTS note values.
+  if(!rootNoteBox.isPopupActive()&&!scaleBox.popupOpen()){
+    const int hoverRoot=rootNoteBox.isMouseOver(true)&&root>=0?root:-1;
+    const int hoverScale=scaleBox.isMouseOver(true)&&scaleVal>=0&&!proc.usesCustomScale()?scaleVal:-1;
+    if(previewRoot!=hoverRoot||previewScale!=hoverScale){previewRoot=hoverRoot;previewScale=hoverScale;previewNotes(previewRoot,previewScale);}
+  }
 
   if (appearanceTheme != proc.getUiTheme())
     applyAppearance();
@@ -858,8 +893,8 @@ void HumHouseVocalTuneEditor::rebuildRuneSprites() {
 }
 
 void HumHouseVocalTuneEditor::paintOverChildren(juce::Graphics &g) {
-  if(graphMode)return;
   g.addTransform(juce::AffineTransform::scale(scaleFactor()));
+  if(graphMode)return;
   if (displayDetectedMidi >= 0 && enableBtn.getToggleState()) {
     const auto bounds =
         noteButtons[static_cast<size_t>(displayDetectedMidi % 12)]
@@ -870,13 +905,9 @@ void HumHouseVocalTuneEditor::paintOverChildren(juce::Graphics &g) {
     g.drawEllipse(bounds.getCentreX() - 4, bounds.getBottom() - 34, 8, 8, 1.8f);
   }
   if (!enableBtn.getToggleState()) {
-    g.excludeClipRegion(
-        (enableBtn.getBounds().toFloat() / scaleFactor()).toNearestInt());
-    g.setColour(juce::Colours::black.withAlpha(.76f));
-    g.fillAll();
-    g.setColour(juce::Colour(0xff778079));
-    g.setFont(juce::Font(juce::FontOptions(12.0f)));
-    g.drawText("POWER OFF", 24, 382, 652, 56, juce::Justification::centred);
+    g.setColour(lnf.palette.textDim);
+    g.setFont(juce::Font(juce::FontOptions(10.f).withStyle("Bold")));
+    g.drawText("BYPASSED", 242, 345, 216, 18, juce::Justification::centred);
   }
 }
 

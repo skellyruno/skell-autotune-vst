@@ -112,6 +112,12 @@ int main(){
         std::vector<float> impulse(fs/4);impulse[0]=.5f;
         for(int i=0;i<int(impulse.size());i+=127){float* a[]={impulse.data()+i};dry.process(a,1,std::min(127,int(impulse.size())-i));}
         for(int i=0;i<int(impulse.size());++i)need(impulse[i]==(i==delay?.5f:0.f),"bypass impulse PDC mismatch");
+        // Bypass must silence all pitch-curve/formant processing and retain PDC.
+        auto bypass=std::make_unique<Engine>();bypass->setCustomScale(mask);skellytune::classic::NoteContour bypassCurve;
+        bypassCurve.curve={0,2000,{-100,-75,-50,-25,0,25,50,75,100}};
+        bypass->setManualCorrection(59,0,100,25,12,bypassCurve);bypass->setEnabled(false);bypass->prepare(fs,127);
+        auto bypassAudio=input;for(int i=0;i<n;i+=127){float* a[]={bypassAudio.data()+i};bypass->process(a,1,std::min(127,n-i),nullptr,1000.*i/fs);}
+        need(bypassAudio==neutralOut&&bypass->getCorrectionCents()==0.f&&bypass->getLatencySamples()==delay,"power bypass must cover saved curves and formant");
         Engine manual;manual.setCustomScale(mask);manual.setManualTargetMidi(59);manual.prepare(fs,127);
         std::vector<float> rendered(n);for(int i=0;i<n;++i)rendered[i]=tone(tau*220*i/fs);
         std::vector<double> times;times.reserve(n/127+1);

@@ -212,7 +212,9 @@ void HumHouseVocalTuneProcessor::parameterChanged(const juce::String& id, float)
     if (id == "rootNote" || id == "scaleType" || id == "scaleExtension")
     {
         selectionFlags.fetch_or(id=="rootNote"?KeySelected:ScaleSelected,std::memory_order_release);
-        customScaleRequested.store(false, std::memory_order_release);
+        // Explicit Custom has no named scale; changing its root label must
+        // not replace or clear the user's manually chosen pitch classes.
+        if(id!="rootNote"||hasSelection(ScaleSelected))customScaleRequested.store(false,std::memory_order_release);
     }
     else if(id=="range")
         selectionFlags.fetch_or(VoiceSelected,std::memory_order_release);
@@ -383,7 +385,7 @@ void HumHouseVocalTuneProcessor::processBlock (juce::AudioBuffer<float>& buffer,
         engine.setManualCorrection(edit.targetMidi,edit.speedMs,edit.strength,edit.cents,edit.formant,edit.contour);
         const int count=audioGraphEdits.framesUntilBoundary(editClock,offset,frames-offset,graphSampleRate);
         float* segment[]={buffer.getWritePointer(0,offset),channels==2?buffer.getWritePointer(1,offset):nullptr};
-        engine.process(segment,channels,count,playing&&hostMs>=0?&graphCapture:nullptr,stamp);offset+=count;
+        engine.process(segment,channels,count,on&&playing&&hostMs>=0?&graphCapture:nullptr,stamp);offset+=count;
     }
     graphHostMs.store(hostMs<0?-1:static_cast<int64_t>(std::llround(hostMs+(playing?frames*1000./graphSampleRate:0.))),std::memory_order_relaxed);
     graphPlaying.store(playing,std::memory_order_relaxed);
@@ -472,10 +474,19 @@ void HumHouseVocalTuneProcessor::chooseSelection(Selection flag,bool selected)
 {
     if(selected)selectionFlags.fetch_or(flag,std::memory_order_release);
     else selectionFlags.fetch_and(~unsigned(flag),std::memory_order_release);
-    if(flag!=VoiceSelected){
+    if(flag!=VoiceSelected&&!(flag==KeySelected&&usesCustomScale()&&!hasSelection(ScaleSelected))){
         customScaleRequested.store(false,std::memory_order_release);
         refreshNamedScaleKeys();
     }
+    currentPreset.store(-1,std::memory_order_relaxed);
+    updateHostDisplay(juce::AudioProcessor::ChangeDetails{}.withNonParameterStateChanged(true));
+}
+
+void HumHouseVocalTuneProcessor::chooseCustomScale()
+{
+    // Custom explicitly retains the current piano mask. Never clear it.
+    selectionFlags.fetch_and(~unsigned(ScaleSelected),std::memory_order_release);
+    customScaleRequested.store(true,std::memory_order_release);
     currentPreset.store(-1,std::memory_order_relaxed);
     updateHostDisplay(juce::AudioProcessor::ChangeDetails{}.withNonParameterStateChanged(true));
 }

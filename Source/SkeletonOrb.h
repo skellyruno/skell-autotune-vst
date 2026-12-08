@@ -63,11 +63,7 @@ class SkeletonOrb : public juce::Component {
         }
         g.setOpacity(1.f);
         g.drawImage(shell,juce::Rectangle<float>(0,0,280,280));
-        if (bypassed) {
-            g.setColour(juce::Colour(0xff070a08));
-            g.fillEllipse(17, 17, 246, 246);
-            return;
-        }
+        // Bypass freezes the figure instead of replacing it with an empty orb.
         // Draw all moving interior elements into one premultiplied image.
         // The same optical map then bends head, body, light and shadows
         // together; fixed glass reflections and bezel remain outside it.
@@ -567,6 +563,7 @@ class SkeletonOrb : public juce::Component {
             g.setColour(accent.withAlpha(.22f+.12f*activity));
             g.strokePath(lowerRim,juce::PathStrokeType(2.f));
         }
+        if(bypassed){g.setColour(juce::Colours::black.withAlpha(.19f));g.fillEllipse(18,18,244,244);}
     }
 
     void resized() override { shell = {}; front = {}; }
