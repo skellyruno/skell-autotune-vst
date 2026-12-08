@@ -544,7 +544,7 @@ void HumHouseVocalTuneProcessor::getStateInformation (juce::MemoryBlock& destDat
     state.setProperty("selectionFlags",int(getSelectionFlags()),nullptr);
     if(auto previous=state.getChildWithName("GRAPH_EDITS");previous.isValid())
         state.removeChild(previous,nullptr);
-    juce::ValueTree edits("GRAPH_EDITS");edits.setProperty("version",5,nullptr);
+    juce::ValueTree edits("GRAPH_EDITS");edits.setProperty("version",6,nullptr);
     {const juce::ScopedLock lock(editWriter);
     const auto snapshot=pitchEdits.writerSnapshot();
     for(int i=0;i<snapshot.count;++i){
@@ -559,6 +559,11 @@ void HumHouseVocalTuneProcessor::getStateInformation (juce::MemoryBlock& destDat
         if(e.contour.curve.valid()){
             item.setProperty("curveStart",juce::int64(e.contour.curve.start),nullptr);item.setProperty("curveEnd",juce::int64(e.contour.curve.end),nullptr);
             for(int k=0;k<skellytune::classic::TargetCurve::count;++k)item.setProperty(juce::Identifier("curve"+juce::String(k)),e.contour.curve.cents[size_t(k)],nullptr);
+        }
+        if(e.contour.vibrato.valid()){
+            const auto& v=e.contour.vibrato;
+            item.setProperty("vibratoStart",juce::int64(v.start),nullptr);item.setProperty("vibratoEnd",juce::int64(v.end),nullptr);
+            item.setProperty("vibratoRate",v.rateTenths,nullptr);item.setProperty("vibratoDepth",v.depth,nullptr);
         }
         edits.appendChild(item,nullptr);
     }
@@ -611,6 +616,9 @@ void HumHouseVocalTuneProcessor::setStateInformation (const void* data, int size
                 curve.start=static_cast<juce::int64>(item.getProperty("curveStart",-1));curve.end=static_cast<juce::int64>(item.getProperty("curveEnd",-1));
                 for(int k=0;k<skellytune::classic::TargetCurve::count;++k)curve.cents[size_t(k)]=static_cast<int>(item.getProperty(juce::Identifier("curve"+juce::String(k)),0));
                 if(!curve.acceptable())curve={};
+                auto& v=record.contour.vibrato;
+                v={static_cast<juce::int64>(item.getProperty("vibratoStart",-1)),static_cast<juce::int64>(item.getProperty("vibratoEnd",-1)),static_cast<int>(item.getProperty("vibratoRate",55)),static_cast<int>(item.getProperty("vibratoDepth",0))};
+                if(!v.acceptable())v={};
                 if(humtune::GraphEditStore::acceptable(record))snapshot.records[size_t(snapshot.count++)]=record;
             }
             pitchEdits.restore(snapshot);

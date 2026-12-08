@@ -142,16 +142,20 @@ private:
         std::atomic<int64_t> anchor{-1};std::atomic<int> center{0},slope{0},drift{0},variation{0};
         std::atomic<int64_t> curveStart{-1},curveEnd{-1};
         std::array<std::atomic<int>,skellytune::classic::TargetCurve::count> knots{};
+        std::atomic<int64_t> vibratoStart{-1},vibratoEnd{-1};
+        std::atomic<int> vibratoRate{55},vibratoDepth{0};
         skellytune::classic::NoteContour load() const noexcept{
             skellytune::classic::NoteContour c{anchor.load(),center.load(),slope.load(),drift.load(),variation.load()};
             c.curve.start=curveStart.load();c.curve.end=curveEnd.load();
             for(size_t i=0;i<knots.size();++i)c.curve.cents[i]=knots[i].load();
+            c.vibrato={vibratoStart.load(),vibratoEnd.load(),vibratoRate.load(),vibratoDepth.load()};
             return c;
         }
         void store(skellytune::classic::NoteContour c) noexcept{
             anchor.store(c.anchorMs);center.store(c.centerCents);slope.store(c.slopeCentsPerSec);drift.store(c.drift);variation.store(c.variation);
             curveStart.store(c.curve.start);curveEnd.store(c.curve.end);
             for(size_t i=0;i<knots.size();++i)knots[i].store(c.curve.cents[i]);
+            vibratoStart.store(c.vibrato.start);vibratoEnd.store(c.vibrato.end);vibratoRate.store(c.vibrato.rateTenths);vibratoDepth.store(c.vibrato.depth);
         }
     };
     struct AtomicRecord{std::atomic<int64_t> start{-1},end{-1};std::atomic<int> note{-1},speed{-1},strength{100},cents{0},formant{-13};AtomicContour contour;};

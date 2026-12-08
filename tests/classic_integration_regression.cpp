@@ -148,14 +148,14 @@ int main(){
             for(int i=0;i<n;i+=block){float* a[]={signal.data()+i};engine->process(a,1,std::min(block,n-i),nullptr,1000.*i/fs);}
             need(engine->getLatencySamples()==delay,"contour latency");return signal;
         };
-        auto contourMeasure=[&](const std::vector<float>& a){
+        auto contourMeasure=[&](const std::vector<float>& a,double hz=5.){
             double old=-1.,sx=0.,sy=0.,sxx=0.,sxy=0.,si=0.,co=0.;std::vector<std::pair<double,double>> points;
             for(int i=1;i<n;++i){need(std::isfinite(a[i])&&std::abs(a[i])<1.f,"contour output safety");
                 if(a[i-1]<=0&&a[i]>0){const double now=(i-1-double(a[i-1])/(a[i]-a[i-1]))/fs;
                     if(old>=0&&now-old>.003&&now-old<.006&&now>.3&&now<1.8){const double t=(now+old)*.5,c=1200.*std::log2(1./(now-old)/220.);points.push_back({t,c});sx+=t;sy+=c;sxx+=t*t;sxy+=t*c;}old=now;}}
             const double samples=double(points.size());need(samples>250,"insufficient contour output pitch");
             const double slope=(sxy-sx*sy/samples)/(sxx-sx*sx/samples);
-            for(auto [t,c]:points){const double r=c-sy/samples-slope*(t-sx/samples);si+=r*std::sin(tau*5.*t);co+=r*std::cos(tau*5.*t);}
+            for(auto [t,c]:points){const double r=c-sy/samples-slope*(t-sx/samples);si+=r*std::sin(tau*hz*t);co+=r*std::cos(tau*hz*t);}
             return std::pair{slope,2.*std::hypot(si,co)/samples};
         };
         for(int mode=0;mode<4;++mode){const int drift=(mode&1)?100:0,variation=(mode&2)?100:0;
@@ -174,6 +174,17 @@ int main(){
         need(std::abs(measuredCurve.first-100.)<5.&&measuredCurve.second<6.,"drawn curve audible ramp");
         need(std::abs(measuredCurve.first-otherCurve.first)<.5,"drawn curve block stability");
         std::cout<<"Drawn target slope "<<measuredCurve.first<<" cents/s\n";
+        // An independent generated rate/depth must change measured output
+        // pitch on a steady input, not merely draw an oscillating UI trace.
+        for(int rateTenths:{40,70}){
+            curve={};curve.vibrato={0,2000,rateTenths,50};
+            const auto a=drawRender(127),b=drawRender(512);
+            const auto measured=contourMeasure(a,rateTenths*.1),other=contourMeasure(b,rateTenths*.1);
+            const auto wrong=contourMeasure(a,rateTenths==40?7.:4.);
+            need(std::abs(measured.second-50.)<6.&&wrong.second<8.,"generated vibrato rate and depth");
+            need(std::abs(measured.second-other.second)<.5,"generated vibrato block stability");
+            std::cout<<"Generated vibrato "<<rateTenths*.1<<" Hz measured "<<measured.second<<" cents\n";
+        }
         std::sort(times.begin(),times.end());
         std::cout<<fs<<" Hz native delay "<<delay<<" samples / "<<1000.*delay/fs<<" ms; Classic max parity error "<<maxError<<"; edited pitch "<<pitch<<" Hz; callback p99 "<<times[size_t((times.size()-1)*.99)]<<" ms\n";
         // Same pitch correction with the established wide formant stage active.

@@ -92,6 +92,18 @@ int main(){
     need(curves.read(curveRead,curveRev)&&curveRead.editAt(200).contour==drawn,"curve coherent publication");
     auto bad=drawn;bad.curve.cents[3]=201;need(!curves.add({600,700,57,-1,100,0,-13,bad}),"curve bounds");
     need(curves.undo()&&curves.redo(),"curve undo redo");
+    Contour generated;generated.vibrato={100,1100,50,50};
+    need(generated.acceptable()&&generated.active()&&!generated.valid(),"generated vibrato independent of capture");
+    need(std::abs(generated.offset(150,5700)-50.)<1.e-9&&generated.offset(100,5700)==0.&&generated.offset(1100,5700)==0.,"generated depth, clock and fades");
+    generated.curve={100,1100,{25,25,25,25,25,25,25,25,25}};
+    need(std::abs(generated.offset(150,5700)-75.)<1.e-9,"generated vibrato combines with curve");
+    Store vibration;need(vibration.add({100,1100,57,0,100,0,-13,generated}),"vibrato saved");
+    need(vibration.splitAt(500)&&vibration.writerSnapshot().editAt(600).contour==generated,"vibrato split retains original phase");
+    need(vibration.joinAt(200)&&vibration.undo()&&vibration.redo(),"vibrato history");
+    Store::Snapshot vibRead;uint64_t vibRev=~uint64_t{0};
+    need(vibration.read(vibRead,vibRev)&&vibRead.editAt(600).contour==generated,"vibrato atomic snapshot");
+    auto invalidVib=generated;invalidVib.vibrato.rateTenths=91;
+    need(!vibration.add({1200,1500,57,0,100,0,-13,invalidVib}),"vibrato rate bounds");
     Store full;for(int i=0;i<Store::capacity;++i)need(full.add({i*100,i*100+50,60}),"fill graph");
     need(!full.add({10000,10050,61})&&full.writerSnapshot().count==Store::capacity,"no eviction");
     need(full.add({0,50,62})&&full.writerSnapshot().count==Store::capacity,"replace at capacity");

@@ -250,6 +250,7 @@ public:
                 for(int st=-12;st<=12;st+=3)formant.addItem(730+st,juce::String(st)+" st",true,correction.formant==st);
                 menu.addSubMenu("Note retune",speed);menu.addSubMenu("Note strength",strength);
                 menu.addSubMenu("Fine pitch",fine);menu.addSubMenu("Note formant",formant);
+                addVibratoMenu(menu,correction.contour.vibrato,true);
                 if(model.valid()){
                     juce::PopupMenu drift,variation;
                     for(int pct:{0,25,50,75,100}){drift.addItem(800+pct,juce::String(pct)+"%",true,correction.contour.drift==pct);variation.addItem(1000+pct,juce::String(pct)+"%",true,correction.contour.variation==pct);}
@@ -263,8 +264,12 @@ public:
             menu.addItem(5,"Fit recent capture",count>0);
             menu.addItem(4,"Clear captured pitch history",bool(onClearCapture));
             auto safe=juce::Component::SafePointer<PitchGraphView>(this);
-            menu.showMenuAsync(juce::PopupMenu::Options().withTargetComponent(this).withTargetScreenArea({e.getScreenX(),e.getScreenY(),1,1}),[safe,stamp,target,correction,model](int action) mutable {
-                if(!safe)return;
+            menu.showMenuAsync(juce::PopupMenu::Options().withTargetComponent(this).withTargetScreenArea({e.getScreenX(),e.getScreenY(),1,1}),[safe,stamp,target,correction,model,saved](int action) mutable {
+                if(!safe||!action)return;
+                const auto original=correction;
+                if((action>=1&&action<=3)&&(!safe->held||!safe->hostClock||!safe->getEdit||saved<0||safe->getEdit(saved)!=original)){
+                    safe->showResult(false,"","Note changed; reopen edit menu");return;
+                }
                 if(action==1)safe->showResult(safe->onSplit&&safe->onSplit(stamp),"Split saved edit","Cannot split: minimum 30 ms per part or edit limit reached");
                 if(action==2)safe->showResult(safe->onJoin&&safe->onJoin(stamp),"Joined adjacent edits","Join requires adjacent edits with identical settings");
                 if(action==3)safe->showResult(safe->onErase&&safe->onErase(stamp),"Edit erased","No edit to erase");
@@ -274,19 +279,23 @@ public:
                 if(action==9&&safe->onGroup){Store::Snapshot before,after;before.count=after.count=1;before.records[0]=after.records[0]=correction;after.records[0].contour.curve={};
                     const bool ok=safe->held&&safe->hostClock&&safe->onGroup(before,after);safe->selectedSaved=false;safe->showResult(ok,"Target curve cleared","Note changed; reopen edit menu");}
                 if(action==8)safe->selectVisibleNotes();
-                if(action==7||(action>=100&&action<=201)||(action>=300&&action<=400)||(action>=500&&action<=600)||action==700||(action>=718&&action<=742)||(action>=800&&action<=900)||(action>=1000&&action<=1100)){
+                if(action==7||(action>=100&&action<=201)||(action>=300&&action<=400)||(action>=500&&action<=600)||action==700||(action>=718&&action<=742)||(action>=800&&action<=900)||(action>=1000&&action<=1100)||isVibratoAction(action)){
                     if(action==100)correction.speedMs=-1;
                     else if(action>=101&&action<=201)correction.speedMs=action-101;
                     else if(action>=300&&action<=400)correction.strength=action-300;
                     else if(action>=500&&action<=600)correction.cents=action-550;
                     else if(action==700)correction.formant=-13;
                     else if(action>=718&&action<=742)correction.formant=action-730;
-                    else if(action>=800&&action<=900&&model.valid()){const auto curve=correction.contour.curve;correction.contour=model;correction.contour.curve=curve;correction.contour.drift=action-800;}
-                    else if(action>=1000&&action<=1100&&model.valid()){const auto curve=correction.contour.curve;correction.contour=model;correction.contour.curve=curve;correction.contour.variation=action-1000;}
-                    if(safe->onEdit&&safe->hostClock){
-                        const bool ok=safe->onEdit(correction);
+                    else if(action>=800&&action<=900&&model.valid()){const auto curve=correction.contour.curve;const auto vibrato=correction.contour.vibrato;correction.contour=model;correction.contour.curve=curve;correction.contour.vibrato=vibrato;correction.contour.drift=action-800;}
+                    else if(action>=1000&&action<=1100&&model.valid()){const auto curve=correction.contour.curve;const auto vibrato=correction.contour.vibrato;correction.contour=model;correction.contour.curve=curve;correction.contour.vibrato=vibrato;correction.contour.variation=action-1000;}
+                    else if(isVibratoAction(action)&&!applyVibratoAction(correction,action)){safe->showResult(false,"","Vibrato requires a note of at least 30 ms");return;}
+                    if(safe->held&&safe->hostClock&&safe->onGroup){
+                        Store::Snapshot before,after;before.count=after.count=1;before.records[0]=original;
+                        if(saved<0)before.records[0].targetMidi=-1;
+                        after.records[0]=correction;
+                        const bool ok=safe->onGroup(before,after);
                         if(ok){safe->dragSegment=target;safe->dragCorrection=correction;safe->selectedSaved=true;safe->selected=-1;safe->status.clear();safe->repaint();}
-                        else safe->showResult(false,"","Unchanged or edit limit reached");
+                        else safe->showResult(false,"","Unchanged, stale or overlapping edit");
                     }
                 }
             });return;
@@ -350,6 +359,7 @@ public:
             if(selectedSaved&&dragCorrection.cents!=0)info+="  |  Fine "+juce::String(dragCorrection.cents)+"c";
             if(selectedSaved&&dragCorrection.formant!=-13)info+="  |  Formant "+juce::String(dragCorrection.formant)+"st";
             if(selectedSaved&&dragCorrection.contour.curve.valid())info+="  |  Curve";
+            if(selectedSaved&&dragCorrection.contour.vibrato.active())info+="  |  Vib "+juce::String(dragCorrection.contour.vibrato.rateTenths*.1,1)+" Hz / "+juce::String(dragCorrection.contour.vibrato.depth)+"c";
             if(selectedSaved&&dragCorrection.contour.valid()&&(dragCorrection.contour.drift||dragCorrection.contour.variation))info+="  |  Drift "+juce::String(dragCorrection.contour.drift)+"%  Var "+juce::String(dragCorrection.contour.variation)+"%";
             if(stats.frames){const int cents=juce::roundToInt(100.*(stats.center-target)-(selectedSaved?dragCorrection.cents:0));
                 info+="  |  Input "+juce::String(cents>=0?"+":"")+juce::String(cents)+"c  |  Spread "+juce::String(juce::roundToInt(stats.spreadCents))+"c";
@@ -392,11 +402,16 @@ public:
         if(dragging&&dragTarget!=dragSegment.note)drawBlock(dragSegment.start,dragSegment.end,float(dragTarget)+dragCorrection.cents*.01f,true,true);
         // Programmed curve is separate from the measured input and output traces.
         const auto drawCurve=[&](Record r,bool preview){
-            const auto& c=r.contour.curve;if(!c.valid())return;
+            const auto& c=r.contour.curve;const auto& v=r.contour.vibrato;if(!c.valid()&&!v.active())return;
             const double begin=std::max(r.startMs*.001,viewEnd-windowSeconds()),end=std::min(r.endMs*.001,viewEnd);
             if(end<=begin)return;
-            juce::Path path;const auto add=[&](double time,bool first){const float yy=y(float(r.targetMidi+(r.cents+c.at(time*1000.))*.01));if(first)path.startNewSubPath(x(time),yy);else path.lineTo(x(time),yy);};
-            add(begin,true);for(int i=0;i<c.count;++i){const double t=(c.start+(c.end-c.start)*double(i)/(c.count-1))*.001;if(t>begin&&t<end)add(t,false);}add(end,false);
+            juce::Path path;const auto add=[&](double time,bool first){const float yy=y(float(r.targetMidi+(r.cents+c.at(time*1000.)+v.at(time*1000.))*.01));if(first)path.startNewSubPath(x(time),yy);else path.lineTo(x(time),yy);};
+            add(begin,true);
+            if(v.active()){
+                const int points=juce::jlimit(2,512,int(std::ceil((end-begin)*v.rateTenths*2.4)));
+                for(int i=1;i<points;++i)add(begin+(end-begin)*i/points,false);
+            }else for(int i=0;i<c.count;++i){const double t=(c.start+(c.end-c.start)*double(i)/(c.count-1))*.001;if(t>begin&&t<end)add(t,false);}
+            add(end,false);
             g.setColour(juce::Colour(0xfff3c87a).withAlpha(preview?1.f:.85f));g.strokePath(path,juce::PathStrokeType(1.6f*s));
         };
         if(hostClock&&getEdit)for(int i=0;i<Store::capacity;++i){const auto r=getEdit(i);if(r.valid()&&(!curveDrawing||r!=curveOriginal))drawCurve(r,false);}
@@ -428,6 +443,20 @@ private:
         if(group.count<Store::capacity){groupRaw[size_t(group.count)]=raw;group.records[size_t(group.count++)]=r;++groupRevision;status.clear();}
         else showResult(false,"","48-note selection limit");
     }
+    static bool isVibratoAction(int action) noexcept{return (action>=1200&&action<=1300)||(action>=1430&&action<=1490);}
+    static bool applyVibratoAction(Record& r,int action) noexcept {
+        auto& v=r.contour.vibrato;
+        if(!v.valid()){if(action==1200)return true;if(r.endMs-r.startMs<30)return false;v={r.startMs,r.endMs,55,0};}
+        if(action>=1200&&action<=1300)v.depth=action-1200;
+        else if(action>=1430&&action<=1490)v.rateTenths=action-1400;
+        return true;
+    }
+    static void addVibratoMenu(juce::PopupMenu& menu,skellytune::classic::NoteVibrato v,bool checked){
+        juce::PopupMenu depth,rate;
+        for(int c:{0,15,30,50,75,100})depth.addItem(1200+c,c==0?juce::String("Off"):juce::String(c)+" cents",true,checked&&v.depth==c);
+        for(int hz:{30,40,50,55,60,70,80,90})rate.addItem(1400+hz,juce::String(hz*.1,1)+" Hz",true,checked&&v.rateTenths==hz);
+        menu.addSubMenu("Generated vibrato depth",depth);menu.addSubMenu("Generated vibrato rate",rate);
+    }
     void showGroupMenu(const juce::MouseEvent& e){
         juce::PopupMenu menu,pitch,speed,strength,fine,formant;
         for(int st:{-5,-2,-1,1,2,5})pitch.addItem(20+st,juce::String(st>0?"+":"")+juce::String(st)+" st");
@@ -438,7 +467,7 @@ private:
         const bool enabled=hostClock&&bool(onGroup);
         menu.addItem(2,"Pin selection",enabled&&std::any_of(groupRaw.begin(),groupRaw.begin()+group.count,[](bool raw){return raw;}));
         menu.addSubMenu("Transpose selection",pitch,enabled);menu.addSubMenu("Retune selection",speed,enabled);
-        menu.addSubMenu("Strength selection",strength,enabled);menu.addSubMenu("Fine pitch selection",fine,enabled);menu.addSubMenu("Formant selection",formant,enabled);menu.addSeparator();menu.addItem(3,"Select visible notes",enabled);menu.addItem(1,"Clear selection");
+        menu.addSubMenu("Strength selection",strength,enabled);menu.addSubMenu("Fine pitch selection",fine,enabled);menu.addSubMenu("Formant selection",formant,enabled);addVibratoMenu(menu,{},false);menu.addSeparator();menu.addItem(3,"Select visible notes",enabled);menu.addItem(1,"Clear selection");
         auto safe=juce::Component::SafePointer<PitchGraphView>(this);const auto revision=groupRevision;
         menu.showMenuAsync(juce::PopupMenu::Options().withTargetComponent(this).withTargetScreenArea({e.getScreenX(),e.getScreenY(),1,1}),[safe,revision](int action){
             if(!safe||!action||safe->groupRevision!=revision||!safe->held)return;
@@ -454,6 +483,7 @@ private:
                 else if(action>=500&&action<=600)r.cents=action-550;
                 else if(action==700)r.formant=-13;
                 else if(action>=718&&action<=742)r.formant=action-730;
+                else if(isVibratoAction(action)){if(!applyVibratoAction(r,action)){safe->showResult(false,"","All selected notes must support vibrato");return;}}
                 else return;
             }
             if(safe->applySelection(next))safe->repaint();

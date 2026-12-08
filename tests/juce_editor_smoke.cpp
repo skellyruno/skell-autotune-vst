@@ -1143,7 +1143,11 @@ static int runSmoke(int argc, char** argv)
     pitchGraph->push(220,220,0,1,440,.2f,.03f,20000,true);
     if(pitchGraph->voicedSamples()!=frozen)return 124;
     skellytune::classic::NoteContour savedContour{10350,5900,40,75,25};savedContour.curve={10100,10600,{-50,-25,0,25,50,25,0,-25,-50}};
+    savedContour.vibrato={10100,10600,70,30};
     if(!processor.addGraphEdit({10100,10600,59,35,50,25,-6,savedContour}))return 125;
+    {const auto image=pitchGraph->createComponentSnapshot(pitchGraph->getLocalBounds(),true);
+        juce::FileOutputStream stream(outputDir.getChildFile("skellytune-graph-vibrato.png"));juce::PNGImageFormat png;
+        if(!image.isValid()||!stream.openedOk()||!png.writeImageToStream(image,stream))return 239;}
     juce::MemoryBlock saved;processor.getStateInformation(saved);
     auto restoredStorage=std::make_unique<HumHouseVocalTuneProcessor>();auto& restored=*restoredStorage;restored.setStateInformation(saved.getData(),int(saved.getSize()));
     const auto recalled=restored.graphEdit(skelly::PitchEditTimeline::kCapacity-1);
@@ -1153,7 +1157,7 @@ static int runSmoke(int argc, char** argv)
     auto legacyState=juce::ValueTree::fromXml(*legacyTree);
     auto legacyNotes=legacyState.getChildWithName("GRAPH_EDITS");
     legacyNotes.removeProperty("version",nullptr);
-    for(auto note:legacyNotes){note.removeProperty("speedMs",nullptr);note.removeProperty("strength",nullptr);note.removeProperty("cents",nullptr);note.removeProperty("formant",nullptr);for(const auto* property:{"contourAnchor","contourCenter","contourSlope","driftRetention","variationRetention"})note.removeProperty(property,nullptr);note.removeProperty("curveStart",nullptr);note.removeProperty("curveEnd",nullptr);for(int k=0;k<skellytune::classic::TargetCurve::count;++k)note.removeProperty(juce::Identifier("curve"+juce::String(k)),nullptr);}
+    for(auto note:legacyNotes){note.removeProperty("speedMs",nullptr);note.removeProperty("strength",nullptr);note.removeProperty("cents",nullptr);note.removeProperty("formant",nullptr);for(const auto* property:{"contourAnchor","contourCenter","contourSlope","driftRetention","variationRetention","vibratoStart","vibratoEnd","vibratoRate","vibratoDepth"})note.removeProperty(property,nullptr);note.removeProperty("curveStart",nullptr);note.removeProperty("curveEnd",nullptr);for(int k=0;k<skellytune::classic::TargetCurve::count;++k)note.removeProperty(juce::Identifier("curve"+juce::String(k)),nullptr);}
     juce::MemoryBlock legacyBytes;juce::AudioProcessor::copyXmlToBinary(*legacyState.createXml(),legacyBytes);
     restored.setStateInformation(legacyBytes.getData(),int(legacyBytes.getSize()));
     const auto legacyEdit=restored.graphEdit(skelly::PitchEditTimeline::kCapacity-1);
