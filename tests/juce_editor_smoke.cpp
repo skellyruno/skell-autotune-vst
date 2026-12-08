@@ -287,10 +287,11 @@ static int runSmoke(int argc, char** argv)
     // Exercise the exact production popup content (not a mockup), including
     // all 12 pitch-class callbacks, enharmonic label switches and clear.
     auto* picker=dynamic_cast<humtune::RootKeyPicker*>(root);
-    if(!picker||scaleCombo->getNumItems()!=9)return 165;
-    const juce::StringArray expectedScales{"Major","Minor","Chromatic","Major Pentatonic","Minor Pentatonic","Blues","Dorian","Phrygian","None"};
+    if(!picker||scaleCombo->getNumItems()!=8)return 165;
+    const juce::StringArray expectedScales{"Major","Minor","Chromatic","Major Pentatonic","Minor Pentatonic","Blues","Phrygian","None"};
     for(int i=0;i<expectedScales.size();++i)
         if(scaleCombo->getItemText(i)!=expectedScales[i])return 166;
+    if(scaleCombo->getItemId(6)!=8||humtune::RootKeyPicker::isVisibleScale(6)||!humtune::RootKeyPicker::isVisibleScale(7))return 174;
     const auto oldSize=editor->getLocalBounds();
     for(const int width:{420,700}){
         editor->setSize(width,juce::roundToInt(width*640./700.));
@@ -314,6 +315,7 @@ static int runSmoke(int argc, char** argv)
             if(!image.isValid()||!file.openedOk()||!format.writeImageToStream(image,file))return 170;
             for(int pc=0;pc<12;++pc){
                 grid->noteButton(pc).onClick();
+                if(!grid->noteButton(pc).getToggleState())return 175;
                 if(picker->getSelectedId()!=pc+1||processor.getAPVTS().getRawParameterValue("rootNote")->load()!=float(pc))return 171;
             }
             grid->clearButton().onClick();
@@ -325,7 +327,7 @@ static int runSmoke(int argc, char** argv)
     }
     editor->setSize(oldSize.getWidth(),oldSize.getHeight());
     for(auto* note:piano)if(note->getToggleState())return 173;
-    std::cout<<"PASS eight exposed scales, production key grid, both spellings and all pitch-class callbacks\n";
+    std::cout<<"PASS seven exposed scales, production key grid, both spellings and all pitch-class callbacks\n";
 
     struct Scene { int width; int height; int theme; const char* name; };
     constexpr std::array<Scene, 5> scenes{{

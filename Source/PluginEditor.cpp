@@ -188,8 +188,8 @@ HumHouseVocalTuneEditor::HumHouseVocalTuneEditor(HumHouseVocalTuneProcessor &p)
   speedKnob.onValueChange();
   humanizeKnob.onValueChange();
 
-  // Expose Major through Phrygian only. Do not change persisted scale IDs.
-  for (int i = 0; i < humtune::RootKeyPicker::visibleScaleCount; ++i)
+  // Expose only the requested seven scales, without renumbering persisted IDs.
+  for (int i : humtune::RootKeyPicker::visibleScales)
     scaleBox.addItem(humtune::ScaleQuantizer::name(i), i + 1);
   scaleBox.addSeparator();
   scaleBox.addItem("None",1000);
@@ -201,7 +201,7 @@ HumHouseVocalTuneEditor::HumHouseVocalTuneEditor(HumHouseVocalTuneProcessor &p)
       applyScaleFromControls();return;
     }
     const int scaleIndex = scaleBox.getSelectedId() - 1;
-    if (scaleIndex < 0 || scaleIndex >= humtune::RootKeyPicker::visibleScaleCount)
+    if (!humtune::RootKeyPicker::isVisibleScale(scaleIndex))
       return;
     auto &state = proc.getAPVTS();
     if (scaleIndex < 3) {
@@ -412,13 +412,13 @@ int HumHouseVocalTuneEditor::currentRoot() const {
 }
 
 void HumHouseVocalTuneEditor::refreshScaleReadout(int scale) {
-  if(scale>=humtune::RootKeyPicker::visibleScaleCount){
+  if(scale>=0&&!humtune::RootKeyPicker::isVisibleScale(scale)){
     const juce::String name=humtune::ScaleQuantizer::name(scale);
     scaleBox.setText("Legacy: "+name,juce::dontSendNotification);
     scaleBox.setTooltip("Restored legacy scale: "+name+". Choose a current scale to replace it.");
   }else{
     scaleBox.setSelectedId(scale+1,juce::dontSendNotification);
-    scaleBox.setTooltip("Choose a scale from Major through Phrygian. None clears the scale.");
+    scaleBox.setTooltip("Choose one of the seven available scales. None clears the scale.");
   }
 }
 
