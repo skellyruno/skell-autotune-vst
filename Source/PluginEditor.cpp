@@ -458,7 +458,7 @@ void HumHouseVocalTuneEditor::applyAppearance() {
   appearanceButton.setTooltip("Cycle theme: " + juce::StringArray{"Graphite","Steel","Forest","Bronze","Red"}[appearanceTheme]);
   sendLookAndFeelChange();
   orb.repaint();
-  graph.setAccent(lnf.palette.accentBright);
+  graph.setAccent(appearanceTheme==1?lnf.palette.accentBright:lnf.palette.orbTint);
   graph.setMaterial(lnf.palette.graphBackground,lnf.palette.edge);
   repaint();
 }

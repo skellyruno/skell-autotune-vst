@@ -44,8 +44,9 @@ public:
     }
     void syncCapture(const humtune::graph::Capture& source,int64_t hostMs,bool /*playing*/) {
         if(hostMs>=0){
+            const bool hadClock=hostClock;const int oldCursor=playheadPixel();
             clock=hostMs*.001;hostClock=true;
-            if(held){if(hostMs!=lastHost)repaint();lastHost=hostMs;return;}
+            if(held){if(!hadClock||oldCursor!=playheadPixel())repaint();lastHost=hostMs;return;}
             if(axes.time)viewEnd=clock;
             const bool changed=source.read(captured,captureRevision);
             if(changed){
@@ -59,7 +60,14 @@ public:
             lastHost=hostMs;
         }
     }
-    void setMaterial(juce::Colour b,juce::Colour e){background=b;edge=e;repaint();}
+    void setMaterial(juce::Colour b,juce::Colour e){
+        background=b;edge=e;gridCache={};
+        for(auto* button:{&holdButton,&liveButton,&undoButton,&redoButton}){
+            button->panel=background.interpolatedWith(edge,.32f);button->edge=edge;button->text=labelColour();button->repaint();
+        }
+        repaint();
+    }
+    unsigned gridRasterBuilds() const noexcept{return gridBuildCount;}
     void setAccent(juce::Colour c){accent=c;for(auto* button:{&holdButton,&liveButton,&undoButton,&redoButton}){button->accent=c;button->repaint();}repaint();}
     void setHeld(bool value){held=value;if(value)axes.hold();else{axes.live();anchored=false;viewEnd=clock;}dragging=false;selected=-1;status.clear();holdButton.setButtonText(held?"HELD":"HOLD");holdButton.setToggleState(held,juce::dontSendNotification);repaint();}
     bool isHeld() const noexcept{return held;}
@@ -176,46 +184,40 @@ public:
         g.setColour(accent);g.setFont(juce::Font(juce::FontOptions(16*s).withStyle("Bold")));
         g.drawText("GRAPH",header.removeFromLeft(77*s),juce::Justification::centredLeft);
         header.removeFromRight(4*juce::jmax(35,juce::roundToInt(54*s))+13);
-        g.setColour(juce::Colour(0xffa7b6ac));g.setFont(juce::Font(juce::FontOptions(juce::jmax(9.f,11*s))));
+        g.setColour(labelColour());g.setFont(juce::Font(juce::FontOptions(juce::jmax(9.f,11*s))));
         g.drawFittedText(hostClock?"DAW TIME":"LIVE ANALYSIS",header.toNearestInt(),juce::Justification::centredLeft,1);
         auto footer=b.removeFromBottom(31*s);
         const auto& segs=makeSegments();
-        juce::String info=hostClock?"Drag note to retune  /  Right-click edit tools  /  Ctrl-wheel zoom":"Play in DAW to enable edits  /  Silver: input  /  Green: estimated output";
+        juce::String info=hostClock?"Drag note to retune  /  Right-click edit tools  /  Ctrl-wheel zoom":"Play in DAW to enable edits  /  Silver: input  /  Colour: estimated output";
         if(dragging||(selected>=0&&size_t(selected)<segs.second)){const auto& n=dragging?dragSegment:segs.first[size_t(selected)];
             info=juce::MidiMessage::getMidiNoteName(dragging?dragTarget:n.note,true,true,4)+"  |  "+juce::String(juce::roundToInt((n.end-n.start)*1000))+" ms"+(hostClock?"  |  Drag to edit":"  |  Live analysis only");}
         if(getWidth()<480&&status.isEmpty()&&!dragging&&selected<0)
             info=hostClock?"Drag: pitch  |  Right-click: edit  |  Ctrl-wheel: zoom":"Play a vocal in the DAW to capture notes";
         if(status.isNotEmpty())info=status;
-        g.setFont(juce::Font(juce::FontOptions(juce::jmax(9.5f,11.f*s))));g.setColour(juce::Colour(0xffa7b6ac));g.drawFittedText(info,footer.toNearestInt(),juce::Justification::centredLeft,2,.83f);
+        g.setFont(juce::Font(juce::FontOptions(juce::jmax(10.5f,11.5f*s))));g.setColour(labelColour());g.drawFittedText(info,footer.toNearestInt(),juce::Justification::centredLeft,2,.83f);
         auto timeAxis=b.removeFromTop(18*s);auto lanes=b.removeFromLeft(39*s);const auto plot=b.reduced(1);
-        timeAxis.removeFromLeft(39*s);g.setFont(juce::Font(juce::FontOptions(juce::jmax(9.f,10*s))));
-        for(int tick=0;tick<=4;++tick){
-            const double age=windowSeconds()*tick/4.;const float px=timeAxis.getRight()-tick*timeAxis.getWidth()/4.f;
-            const float labelWidth=juce::jmax(48.f,60*s);
+        timeAxis.removeFromLeft(39*s);g.setFont(juce::Font(juce::FontOptions(juce::jmax(10.5f,11*s))));
+        const int ticks=juce::jlimit(2,4,int(timeAxis.getWidth()/75.f));
+        for(int tick=0;tick<=ticks;++tick){
+            const double age=windowSeconds()*tick/ticks;const float px=timeAxis.getRight()-tick*timeAxis.getWidth()/float(ticks);
+            if(hostClock&&viewEnd-age<0.)continue;
+            const float labelWidth=std::min(timeAxis.getWidth(),juce::jmax(54.f,64*s));
             auto label=juce::Rectangle<float>(juce::jlimit(timeAxis.getX(),timeAxis.getRight()-labelWidth,px-labelWidth*.5f),timeAxis.getY(),labelWidth,timeAxis.getHeight());
-            g.setColour(juce::Colour(0xff829187));
-            g.drawText(hostClock?juce::String(juce::jmax(0.,viewEnd-age),1)+"s":tick==0?juce::String("NOW"):juce::String(-age,0)+"s",label.getIntersection(timeAxis),tick==0?juce::Justification::centredRight:tick==4?juce::Justification::centredLeft:juce::Justification::centred);
+            g.setColour(labelColour());
+            g.drawText(hostClock?juce::String(juce::jmax(0.,viewEnd-age),1)+"s":tick==0?juce::String("NOW"):juce::String(-age,0)+"s",label.getIntersection(timeAxis),tick==0?juce::Justification::centredRight:tick==ticks?juce::Justification::centredLeft:juce::Justification::centred);
         }
         if(plot.getWidth()<10||plot.getHeight()<10)return;
         const float row=plot.getHeight()/24.f;
         const auto y=[&](float m){return plot.getBottom()-(m-lowNote+.5f)*row;};
         const auto x=[&](double t){return plot.getRight()-float((viewEnd-t)/windowSeconds())*plot.getWidth();};
-        for(int m=lowNote;m<lowNote+24;++m){
-            const bool black=m%12==1||m%12==3||m%12==6||m%12==8||m%12==10;
-            auto line=juce::Rectangle<float>(plot.getX(),y(float(m))-.5f*row,plot.getWidth(),row);
-            g.setColour(juce::Colour(black?0xff0a100d:0xff131b16).interpolatedWith(background,.45f));g.fillRect(line);
-            g.setColour(juce::Colour(0xff27332a).interpolatedWith(edge,.35f));g.drawHorizontalLine(juce::roundToInt(line.getBottom()),plot.getX(),plot.getRight());
-            g.setFont(juce::Font(juce::FontOptions(juce::jlimit(8.f,11.f,row*.77f))));g.setColour(juce::Colour(0xffa7b6ac));
-            g.drawText(juce::MidiMessage::getMidiNoteName(m,true,true,4),juce::Rectangle<float>(lanes.getX(),line.getY(),lanes.getWidth()-3,line.getHeight()),juce::Justification::centredRight);
-        }
+        paintGrid(g,lanes,plot,s);
         juce::Graphics::ScopedSaveState clip(g);g.reduceClipRegion(plot.toNearestInt());
-        for(int t=0;t<=12;++t){g.setColour(juce::Colour(0xff26362b));g.drawVerticalLine(juce::roundToInt(plot.getRight()-t*plot.getWidth()/12.f),plot.getY(),plot.getBottom());}
         auto drawBlock=[&](double start,double end,int note,bool chosen,bool edited){
             if(end<viewEnd-windowSeconds()||start>viewEnd)return;
             if(note<lowNote||note>=lowNote+24)return;
             const float l=x(std::max(start,viewEnd-windowSeconds())),rr=x(std::min(end,viewEnd));
             auto block=juce::Rectangle<float>(l,y(float(note))-.38f*row,std::max(2.f,rr-l),.76f*row);
-            const auto colour=edited?accent:juce::Colour(0xffa3b5a9);
+            const auto colour=edited?accent:labelColour().interpolatedWith(edge,.2f);
             g.setColour(colour.withAlpha(chosen?.48f:edited?.32f:.20f));g.fillRoundedRectangle(block,2.5f*s);
             g.setColour(colour.withAlpha(chosen?.92f:edited?.80f:.48f));g.drawRoundedRectangle(block,2.5f*s,.8f);
         };
@@ -238,9 +240,50 @@ public:
         g.setColour(juce::Colour(0xffd9e2db));g.strokePath(raw,juce::PathStrokeType(1.25f*s));
         g.setColour(accent);g.strokePath(estimated,juce::PathStrokeType(1.1f*s));
         if(hostClock&&clock>=viewEnd-windowSeconds()&&clock<=viewEnd){g.setColour(accent.withAlpha(.45f));g.drawVerticalLine(juce::roundToInt(x(clock)),plot.getY(),plot.getBottom());}
-        if(voicedSamples()==0){g.setColour(juce::Colour(0xffa7b6ac));g.drawText("Play a vocal to capture pitch",plot,juce::Justification::centred);}
+        if(voicedSamples()==0){g.setColour(labelColour());g.drawText("Play a vocal to capture pitch",plot,juce::Justification::centred);}
     }
 private:
+    juce::Colour labelColour() const noexcept{return juce::Colour(0xffe6e8e6).interpolatedWith(edge,.18f);}
+    int playheadPixel() const noexcept {
+        if(!hostClock||clock<viewEnd-windowSeconds()||clock>viewEnd)return -1;
+        const auto plot=plotBounds();
+        return juce::roundToInt(plot.getRight()-float((viewEnd-clock)/windowSeconds())*plot.getWidth());
+    }
+    void drawGrid(juce::Graphics& g,juce::Rectangle<float> lanes,juce::Rectangle<float> plot,float s) const {
+        const float row=plot.getHeight()/24.f;
+        const auto dark=background.darker(.12f),light=background.interpolatedWith(edge,.18f);
+        const auto lineColour=background.interpolatedWith(edge,.5f);
+        g.setFont(juce::Font(juce::FontOptions(juce::jlimit(9.5f,12.f,row*.84f))));
+        for(int m=lowNote;m<lowNote+24;++m){
+            const bool black=m%12==1||m%12==3||m%12==6||m%12==8||m%12==10;
+            const float y=plot.getBottom()-(m-lowNote+1.f)*row;
+            auto lane=juce::Rectangle<float>(plot.getX(),y,plot.getWidth(),row);
+            g.setColour(black?dark:light);g.fillRect(lane);
+            g.setColour(m%12==0?edge.withAlpha(.9f):lineColour);g.drawHorizontalLine(juce::roundToInt(lane.getBottom()),plot.getX(),plot.getRight());
+            g.setColour(labelColour());
+            g.drawText(juce::MidiMessage::getMidiNoteName(m,true,true,4),juce::Rectangle<float>(lanes.getX(),y,lanes.getWidth()-3,lane.getHeight()),juce::Justification::centredRight);
+        }
+        juce::Graphics::ScopedSaveState clip(g);g.reduceClipRegion(plot.toNearestInt());
+        g.setColour(lineColour);
+        for(int t=0;t<=12;++t)g.drawVerticalLine(juce::roundToInt(plot.getRight()-t*plot.getWidth()/12.f),plot.getY(),plot.getBottom());
+        (void)s;
+    }
+    void paintGrid(juce::Graphics& g,juce::Rectangle<float> lanes,juce::Rectangle<float> plot,float s){
+        // Cache static lane artwork at 1x; high-DPI rendering stays vector sharp.
+        const auto bounds=lanes.getUnion(plot).getSmallestIntegerContainer();
+        const float scale=g.getInternalContext().getPhysicalPixelScaleFactor();
+        if(std::abs(scale-1.f)>.01f||bounds.getWidth()*bounds.getHeight()>2000000){drawGrid(g,lanes,plot,s);return;}
+        if(!gridCache.isValid()||gridCacheBounds!=bounds||cachedLowNote!=lowNote){
+            gridCache=juce::Image(juce::Image::ARGB,bounds.getWidth(),bounds.getHeight(),true);
+            juce::Graphics layer(gridCache);layer.setOrigin(-bounds.getX(),-bounds.getY());drawGrid(layer,lanes,plot,s);
+            gridCacheBounds=bounds;cachedLowNote=lowNote;++gridBuildCount;
+        }
+        g.drawImageAt(gridCache,bounds.getX(),bounds.getY());
+    }
+    juce::Image gridCache;
+    juce::Rectangle<int> gridCacheBounds;
+    int cachedLowNote=-1;
+    unsigned gridBuildCount=0;
     struct Sample{double time=0;float pitch=-1,target=-1,cents=0;};
     using Segment=humtune::graph::Segment;
     const Sample& sampleAt(size_t i)const noexcept{return samples[(writeIndex+samples.size()-count+i)%samples.size()];}
@@ -268,14 +311,14 @@ private:
     Segment dragSegment;
     struct GraphButton : juce::TextButton {
         using juce::TextButton::TextButton;
-        juce::Colour accent{0xff39ff1a};
+        juce::Colour accent{0xff39ff1a},panel{0xff19221c},edge{0xff4e5d51},text{0xffdce6dd};
         void paintButton(juce::Graphics& g,bool over,bool down) override {
             const auto b=getLocalBounds().toFloat().reduced(.5f);
-            juce::ColourGradient fill(juce::Colour(0xff303a32),0,b.getY(),juce::Colour(0xff111813),0,b.getBottom(),false);
+            juce::ColourGradient fill(panel.interpolatedWith(juce::Colours::white,.12f),0,b.getY(),panel.darker(.25f),0,b.getBottom(),false);
             g.setGradientFill(fill);g.fillRoundedRectangle(b,3.f);
             if(down){g.setColour(juce::Colours::black.withAlpha(.3f));g.fillRoundedRectangle(b,3.f);}
-            const bool active=getToggleState();g.setColour(active||over?accent.withAlpha(.8f):juce::Colour(0xff4e5d51));g.drawRoundedRectangle(b,3.f,.8f);
-            g.setColour(active?accent:juce::Colour(0xffdce6dd));g.setFont(juce::Font(juce::FontOptions(juce::jmax(8.f,juce::jmin(12.f,getHeight()*.56f))).withStyle("Bold")));
+            const bool active=getToggleState();g.setColour(active||over?accent.withAlpha(.8f):edge);g.drawRoundedRectangle(b,3.f,.8f);
+            g.setColour(active?accent:text);g.setFont(juce::Font(juce::FontOptions(juce::jmax(8.f,juce::jmin(12.f,getHeight()*.56f))).withStyle("Bold")));
             g.drawFittedText(getButtonText(),getLocalBounds().reduced(2),juce::Justification::centred,1);
         }
     };

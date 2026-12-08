@@ -1100,6 +1100,47 @@ static int runSmoke(int argc, char** argv)
         juce::FileOutputStream stream(file);juce::PNGImageFormat png;
         if(!stream.openedOk()||!png.writeImageToStream(captured,stream))return 117;
     }
+    // Theme-cycle through the real graph and key-picker components, capturing
+    // all material families at the same size and identical captured history.
+    editor->setSize(700,640);
+    std::array<juce::Colour,5> graphPanels{},graphLanes{},graphButtons{};
+    for(int theme=0;theme<5;++theme){
+        for(int attempt=0;attempt<5&&processor.getUiTheme()!=theme;++attempt)cycleTheme->onClick();
+        if(processor.getUiTheme()!=theme)return 177;
+        const auto graphImage=pitchGraph->createComponentSnapshot(pitchGraph->getLocalBounds(),true);
+        if(!graphImage.isValid())return 178;
+        graphPanels[size_t(theme)]=graphImage.getPixelAt(2,2);
+        graphLanes[size_t(theme)]=graphImage.getPixelAt(50,graphImage.getHeight()-50);
+        auto* button=pitchGraph->getChildComponent(0);if(!button)return 179;
+        const auto buttonImage=button->createComponentSnapshot(button->getLocalBounds(),true);
+        if(!buttonImage.isValid())return 179;
+        graphButtons[size_t(theme)]=buttonImage.getPixelAt(6,6);
+        const auto builds=pitchGraph->gridRasterBuilds();
+        if(!pitchGraph->createComponentSnapshot(pitchGraph->getLocalBounds(),true).isValid()||pitchGraph->gridRasterBuilds()!=builds)return 180;
+        for(int earlier=0;earlier<theme;++earlier){
+            if(graphPanels[size_t(theme)]==graphPanels[size_t(earlier)]||graphButtons[size_t(theme)]==graphButtons[size_t(earlier)])return 181;
+        }
+        juce::FileOutputStream graphFile(outputDir.getChildFile("skellytune-graph-theme"+juce::String(theme)+".png"));
+        juce::PNGImageFormat format;
+        if(!graphFile.openedOk()||!format.writeImageToStream(graphImage,graphFile))return 182;
+        for(bool flats:{false,true}){
+            auto grid=picker->makeGrid([](int){});grid->selectSpelling(flats);
+            auto image=grid->createComponentSnapshot(grid->getLocalBounds(),true);
+            if(!image.isValid())return 183;
+            // Active tabs must not contain the former saturated green stripe.
+            const auto tab=grid->getChildComponent(flats?0:1)->getBounds().reduced(5,3);
+            for(int y=tab.getBottom()-4;y<tab.getBottom();++y)for(int x=tab.getX();x<tab.getRight();++x){
+                const auto pixel=image.getPixelAt(x,y);
+                if(pixel.getGreen()>180&&int(pixel.getGreen())-int(pixel.getRed())>80&&int(pixel.getGreen())-int(pixel.getBlue())>80)return 184;
+            }
+            juce::FileOutputStream keyFile(outputDir.getChildFile("skellytune-key-theme"+juce::String(theme)+(flats?"-flats.png":"-sharps.png")));
+            if(!keyFile.openedOk()||!format.writeImageToStream(image,keyFile))return 185;
+        }
+    }
+    picker->setFlats(false);
+    // Restore the prior Forest benchmark material to compare with old reports.
+    for(int attempt=0;attempt<5&&processor.getUiTheme()!=2;++attempt)cycleTheme->onClick();
+    std::cout<<"PASS graph and picker theme snapshots, no tab underline, static grid reuse\n";
     std::cout<<"PASS live graph from real processor readbacks, "<<pitchGraph->voicedSamples()<<" voiced samples\n";
     // Measure actual graph snapshots with full bounded history, not a
     // fabricated UI mockup. Capture values here are synthetic stress input.
