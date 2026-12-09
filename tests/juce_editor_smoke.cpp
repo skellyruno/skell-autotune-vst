@@ -1192,7 +1192,11 @@ static int runSmoke(int argc, char** argv)
     if(!pitchGraph->onGroup||!pitchGraph->onGroup(beforeGroup,afterGroup))return 197;
     if(processor.graphEdit(skelly::PitchEditTimeline::kCapacity-2)!=afterGroup.records[0]||processor.graphEdit(skelly::PitchEditTimeline::kCapacity-1)!=afterGroup.records[1])return 198;
     if(!processor.undoGraphEdit()||processor.graphEdit(skelly::PitchEditTimeline::kCapacity-2)!=groupA||processor.graphEdit(skelly::PitchEditTimeline::kCapacity-1)!=groupB)return 199;
-    if(!processor.redoGraphEdit()||!processor.eraseGraphEdit(10300)||!processor.eraseGraphEdit(11200))return 200;
+    // Reset the original selected edits through the production graph callback.
+    // A stale selection cannot erase newer edits; undo restores the whole group.
+    if(!processor.redoGraphEdit()||pitchGraph->resetSelectionCorrections())return 251;
+    if(!processor.undoGraphEdit()||!pitchGraph->resetSelectionCorrections()||pitchGraph->selectedGroupCount()!=0||processor.graphEdit(skelly::PitchEditTimeline::kCapacity-1).valid())return 252;
+    if(!processor.undoGraphEdit()||processor.graphEdit(skelly::PitchEditTimeline::kCapacity-2)!=groupA||processor.graphEdit(skelly::PitchEditTimeline::kCapacity-1)!=groupB||!processor.redoGraphEdit())return 253;
     std::cout<<"PASS native multi-note selection, atomic group callback and group history\n";
     pitchGraph->setHeld(false);pitchGraph->setHeld(true);
     if(!processor.addGraphEdit(groupA))return 201;
@@ -1200,6 +1204,9 @@ static int runSmoke(int argc, char** argv)
     pitchGraph->setHeld(false);pitchGraph->setHeld(true);
     pitchGraph->toggleSavedSelection(10.3,57);pitchGraph->toggleSavedSelection(12.3,60);
     if(pitchGraph->selectedGroupCount()!=2)return 202;
+    // Mixed selection resets only saved corrections, not measured pitch.
+    if(!pitchGraph->resetSelectionCorrections()||processor.graphEdit(skelly::PitchEditTimeline::kCapacity-1).valid()||!processor.undoGraphEdit())return 254;
+    pitchGraph->toggleSavedSelection(10.3,57);pitchGraph->toggleSavedSelection(12.3,60);
     if(!pitchGraph->pinSelection()||!processor.graphEdit(skelly::PitchEditTimeline::kCapacity-1).valid())return 203;
     const auto pinned=processor.graphEdit(skelly::PitchEditTimeline::kCapacity-1);
     if(pinned.targetMidi!=60||!processor.undoGraphEdit()||processor.graphEdit(skelly::PitchEditTimeline::kCapacity-1)!=groupA)return 204;

@@ -70,6 +70,24 @@ int main(){
     need(groups.replaceGroup(original,updated),"atomic group apply");
     auto groupState=groups.writerSnapshot();need(groupState.count==2&&groupState.editAt(150).targetMidi==59&&groupState.editAt(350).targetMidi==61&&groupState.editAt(150).contour==model&&groupState.editAt(150).formant==-6,"group preserves settings");
     need(!groups.replaceGroup(original,updated),"stale group rejected");
+    {
+        auto reset=std::make_unique<Store>();const Store::Record keep{500,600,64};
+        reset->restore(updated);need(reset->add(keep),"group reset fixture");
+        const auto before=reset->writerSnapshot();
+        auto stale=updated;stale.records[1].strength=0;
+        need(!reset->eraseGroup(stale)&&reset->writerSnapshot().count==3&&reset->writerSnapshot().editAt(150)==updated.records[0],"stale reset is all-or-nothing");
+        auto duplicate=updated;duplicate.records[1]=duplicate.records[0];
+        need(!reset->eraseGroup(duplicate),"duplicate reset rejected");
+        need(reset->eraseGroup(updated)&&reset->writerSnapshot().count==1&&reset->writerSnapshot().records[0]==keep,"atomic reset retains unrelated correction");
+        Store::Snapshot published;uint64_t seen=~uint64_t{0};
+        need(reset->read(published,seen)&&published.count==1&&published.records[0]==keep,"reset published coherently");
+        need(reset->undo()&&reset->writerSnapshot().count==before.count&&reset->writerSnapshot().records==before.records,"one undo restores all settings and order");
+        need(reset->redo()&&reset->writerSnapshot().count==1&&!reset->eraseGroup(updated),"redo and stale repeat");
+        Store::Snapshot legacy;legacy.count=2;legacy.records[0]={100,400,57};legacy.records[1]={200,300,59};reset->restore(legacy);
+        Store::Snapshot hidden;hidden.count=1;hidden.records[0]=legacy.records[1];
+        need(!reset->eraseGroup(hidden)&&reset->writerSnapshot().records==legacy.records,"legacy overlap cannot expose hidden correction");
+        need(!reset->eraseGroup({}),"empty reset rejected");
+    }
     need(groups.undo()&&groups.writerSnapshot().editAt(150)==first&&groups.writerSnapshot().editAt(350)==second,"one undo restores group");
     auto invalid=updated;invalid.records[1].targetMidi=108;
     need(!groups.replaceGroup(original,invalid)&&groups.writerSnapshot().editAt(150)==first,"invalid last member rolls back first");
@@ -161,6 +179,14 @@ int main(){
     std::vector<Frame> vibrato;for(int i=0;i<120;++i)vibrato.push_back({.015*i,60.f+.66f*float(std::sin(6.28318530718*5.*.015*i))});
     const auto vibratoNotes=humtune::graph::segment<32>(vibrato.size(),[&](size_t i){return vibrato[i];});
     need(vibratoNotes.second==1&&vibratoNotes.first[0].note==60,"vibrato must not fragment into short notes");
+    for(double hz:{4.,5.,6.,7.}){
+        std::vector<Frame> wide;for(int i=0;i<160;++i)wide.push_back({.015*i,60.f+.85f*float(std::sin(6.28318530718*hz*.015*i))});
+        const auto notes=humtune::graph::segment<32>(wide.size(),[&](size_t i){return wide[i];});
+        need(notes.second==1&&notes.first[0].note==60,"wide vibrato must remain one editable note");
+    }
+    std::vector<Frame> semitone;for(int i=0;i<40;++i)semitone.push_back({.015*i,i<12?60.f:61.f});
+    const auto semitoneNotes=humtune::graph::segment<32>(semitone.size(),[&](size_t i){return semitone[i];});
+    need(semitoneNotes.second==2&&semitoneNotes.first[1].note==61&&std::abs(semitoneNotes.first[1].start-.1725)<1.e-9,"true adjacent step preserves boundary");
     humtune::graph::Capture capture;std::vector<humtune::graph::Capture::Frame> history;uint64_t cursor=~uint64_t{0};
     capture.push(1000,220,220,0,.95f,440,.2f);capture.push(1015,247,247,0,.95f,440,.2f);
     capture.push(2000,330,330,0,.95f,440,.2f);capture.push(1000,440,440,0,.95f,440,.2f);

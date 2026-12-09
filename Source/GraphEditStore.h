@@ -78,6 +78,27 @@ public:
         }
         return commit(next);
     }
+    // An empty replacement is an explicit reset of saved corrections only.
+    // Validate every expected record before mutating history; overlapping
+    // legacy edits are rejected rather than revealing hidden corrections.
+    bool eraseGroup(const Snapshot& originals) noexcept {
+        if(originals.count<1||originals.count>capacity)return false;
+        std::array<bool,capacity> remove{};
+        for(int i=0;i<originals.count;++i){const auto old=originals.records[size_t(i)];
+            if(!acceptable(old))return false;
+            int slot=-1;
+            for(int j=0;j<current.count;++j){const auto& r=current.records[size_t(j)];
+                if(r.startMs>=old.endMs||r.endMs<=old.startMs)continue;
+                if(r!=old||slot>=0||remove[size_t(j)])return false;
+                slot=j;
+            }
+            if(slot<0)return false;
+            remove[size_t(slot)]=true;
+        }
+        Snapshot next;
+        for(int i=0;i<current.count;++i)if(!remove[size_t(i)])append(next,current.records[size_t(i)]);
+        return commit(next);
+    }
     bool eraseAt(int64_t at) noexcept {
         const int i=find(at);if(i<0)return false;auto next=current;
         for(int j=i;j+1<next.count;++j)next.records[size_t(j)]=next.records[size_t(j+1)];

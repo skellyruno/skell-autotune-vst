@@ -671,7 +671,7 @@ bool HumHouseVocalTuneProcessor::addGraphEdit(humtune::GraphEditStore::Record ed
     updateHostDisplay(juce::AudioProcessor::ChangeDetails{}.withNonParameterStateChanged(true));return true;
 }
 bool HumHouseVocalTuneProcessor::replaceGraphGroup(const humtune::GraphEditStore::Snapshot& originals,const humtune::GraphEditStore::Snapshot& replacements){
-    {const juce::ScopedLock lock(editWriter);if(!pitchEdits.replaceGroup(originals,replacements))return false;}
+    {const juce::ScopedLock lock(editWriter);if(!(replacements.count==0?pitchEdits.eraseGroup(originals):pitchEdits.replaceGroup(originals,replacements)))return false;}
     updateHostDisplay(juce::AudioProcessor::ChangeDetails{}.withNonParameterStateChanged(true));return true;
 }
 bool HumHouseVocalTuneProcessor::undoGraphEdit(){

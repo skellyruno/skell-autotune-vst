@@ -169,6 +169,16 @@ public:
         group=next;groupRaw.fill(false);++groupRevision;status.clear();return true;
     }
     bool pinSelection(){return applySelection(group);}
+    // Reset only saved corrections. Captured notes and unselected edits
+    // remain intact, and the whole reset is one undoable transaction.
+    bool resetSelectionCorrections(){
+        if(!held||!hostClock||!onGroup||dragging||curveDrawing||overviewDragging)return false;
+        Store::Snapshot expected;
+        for(int i=0;i<group.count;++i)if(!groupRaw[size_t(i)])
+            expected.records[size_t(expected.count++)]=group.records[size_t(i)];
+        if(expected.count==0||!onGroup(expected,{}))return false;
+        clearGroup();selected=-1;selectedSaved=false;status.clear();repaint();return true;
+    }
     // Select only the visible pitch/time range. Saved edits take precedence;
     // never silently truncate a dense selection or include a hidden overlap.
     bool selectVisibleNotes(){
@@ -539,12 +549,13 @@ private:
         const bool enabled=hostClock&&bool(onGroup);
         menu.addItem(2,"Pin selection",enabled&&std::any_of(groupRaw.begin(),groupRaw.begin()+group.count,[](bool raw){return raw;}));
         menu.addSubMenu("Transpose selection",pitch,enabled);menu.addSubMenu("Retune selection",speed,enabled);
-        menu.addSubMenu("Strength selection",strength,enabled);menu.addSubMenu("Fine pitch selection",fine,enabled);menu.addSubMenu("Formant selection",formant,enabled);addVibratoMenu(menu,{},false);menu.addSeparator();menu.addItem(3,"Select visible notes",enabled);menu.addItem(1,"Clear selection");
+        menu.addSubMenu("Strength selection",strength,enabled);menu.addSubMenu("Fine pitch selection",fine,enabled);menu.addSubMenu("Formant selection",formant,enabled);addVibratoMenu(menu,{},false);menu.addSeparator();menu.addItem(4,"Reset saved corrections",enabled&&std::any_of(groupRaw.begin(),groupRaw.begin()+group.count,[](bool raw){return !raw;}));menu.addItem(3,"Select visible notes",enabled);menu.addItem(1,"Clear selection");
         auto safe=juce::Component::SafePointer<PitchGraphView>(this);const auto revision=groupRevision,epoch=++menuEpoch;
         menu.showMenuAsync(juce::PopupMenu::Options().withTargetComponent(this).withTargetScreenArea(screenArea),[safe,revision,epoch](int action){
             if(!safe||!action||safe->groupRevision!=revision||safe->menuEpoch!=epoch||!safe->held)return;
             if(action==1){safe->clearGroup();safe->status.clear();safe->repaint();return;}
             if(action==3){safe->selectVisibleNotes();return;}
+            if(action==4){safe->showResult(safe->resetSelectionCorrections(),"Saved corrections reset; Undo restores them","Selection changed; select notes again");return;}
             auto next=safe->group;
             for(int i=0;i<next.count;++i){auto& r=next.records[size_t(i)];
                 if(action==2)continue;
