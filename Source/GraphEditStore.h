@@ -6,6 +6,8 @@
 #include <cmath>
 #include <cstdint>
 #include <algorithm>
+#include <limits>
+#include <memory>
 
 namespace humtune {
 // Writer is serialized by the processor's existing editWriter. The audio
@@ -21,7 +23,7 @@ public:
         bool operator==(const Record&) const noexcept=default;
         bool valid() const noexcept {return skelly::PitchEditRecord{startMs,endMs,targetMidi}.valid();}
     };
-    static constexpr int capacity=skelly::PitchEditTimeline::kCapacity;
+    static constexpr int capacity=96; // OG owns its capacity; shared legacy timeline unchanged.
     static constexpr int historyCapacity=32;
     struct Snapshot {
         std::array<Record,capacity> records{};
@@ -39,6 +41,29 @@ public:
             for(int i=0;i<count;++i){const auto& r=records[size_t(i)];for(auto boundary:{r.startMs,r.endMs})if(double(boundary)>now&&double(boundary)<next)next=double(boundary);}
             return std::clamp(int(std::ceil((next-blockMs)*rate/1000.-offset-1.e-7)),1,remaining);
         }
+    };
+    // Cache the exact interval between edit boundaries. Stable playback avoids
+    // rescanning all edits on every tiny host block, including legacy overlaps.
+    // The processor invalidates on each newly published snapshot.
+    struct PlaybackCursor {
+        void invalidate() noexcept {valid=false;}
+        Record resolve(const Snapshot& s,double ms) noexcept {
+            if(!std::isfinite(ms)||ms<0.){invalidate();return {};}
+            if(valid&&ms>=lower&&ms<upper)return record;
+            lower=-std::numeric_limits<double>::infinity();upper=std::numeric_limits<double>::infinity();record={};
+            for(int i=0;i<s.count;++i){const auto& r=s.records[size_t(i)];
+                for(auto boundary:{r.startMs,r.endMs}){const double t=double(boundary);if(t<=ms)lower=std::max(lower,t);else upper=std::min(upper,t);}
+                if(ms>=r.startMs&&ms<r.endMs)record=r;
+            }
+            valid=true;return record;
+        }
+        int framesUntilBoundary(double blockMs,int offset,int remaining,double rate) const noexcept {
+            if(!valid||remaining<=0||blockMs<0.||!std::isfinite(blockMs)||!std::isfinite(rate)||rate<=0.)return remaining;
+            const double next=std::min(upper,blockMs+double(offset+remaining)*1000./rate);
+            return std::clamp(int(std::ceil((next-blockMs)*rate/1000.-offset-1.e-7)),1,remaining);
+        }
+    private:
+        Record record{};double lower=0.,upper=0.;bool valid=false;
     };
     static bool acceptable(Record r) noexcept{return skelly::PitchEditTimeline::acceptable({r.startMs,r.endMs,r.targetMidi})&&r.targetMidi>=24&&r.targetMidi<=107&&r.speedMs>=-1&&r.speedMs<=100&&r.strength>=0&&r.strength<=100&&r.cents>=-50&&r.cents<=50&&r.formant>=-13&&r.formant<=12&&r.contour.acceptable();}
     // All writer methods are called under the processor's writer lock.
@@ -124,8 +149,8 @@ public:
         Snapshot next;for(int j=0;j<current.count;++j)if(j!=i&&j!=other)append(next,current.records[size_t(j)]);
         append(next,merged);return commit(next);
     }
-    bool undo() noexcept {if(undoCount==0)return false;push(redoHistory,redoCount,current);current=undoHistory[size_t(--undoCount)];publish();return true;}
-    bool redo() noexcept {if(redoCount==0)return false;push(undoHistory,undoCount,current);current=redoHistory[size_t(--redoCount)];publish();return true;}
+    bool undo() noexcept {if(undoCount==0)return false;push(*redoHistory,redoCount,current);current=(*undoHistory)[size_t(--undoCount)];publish();return true;}
+    bool redo() noexcept {if(redoCount==0)return false;push(*undoHistory,undoCount,current);current=(*redoHistory)[size_t(--redoCount)];publish();return true;}
     // Preserve legacy saved record order (later wins), without creating undo history.
     void restore(Snapshot s) noexcept {Snapshot clean;for(int i=0;i<std::clamp(s.count,0,capacity);++i)if(acceptable(s.records[size_t(i)]))append(clean,s.records[size_t(i)]);current=clean;undoCount=redoCount=0;publish();}
     Snapshot writerSnapshot() const noexcept{return current;}
@@ -152,7 +177,7 @@ private:
     static bool equal(Record a,Record b) noexcept{return a.startMs==b.startMs&&a.endMs==b.endMs&&a.targetMidi==b.targetMidi&&a.speedMs==b.speedMs&&a.strength==b.strength&&a.cents==b.cents&&a.formant==b.formant&&a.contour==b.contour;}
     int find(int64_t at) const noexcept {for(int i=current.count-1;i>=0;--i){auto r=current.records[size_t(i)];if(at>=r.startMs&&at<r.endMs)return i;}return -1;}
     static void push(std::array<Snapshot,historyCapacity>& h,int& n,const Snapshot& s) noexcept {if(n==historyCapacity){for(int i=1;i<n;++i)h[size_t(i-1)]=h[size_t(i)];--n;}h[size_t(n++)]=s;}
-    bool commit(const Snapshot& next) noexcept {if(next.count==current.count&&std::equal(next.records.begin(),next.records.begin()+next.count,current.records.begin(),equal))return false;push(undoHistory,undoCount,current);redoCount=0;current=next;publish();return true;}
+    bool commit(const Snapshot& next) noexcept {if(next.count==current.count&&std::equal(next.records.begin(),next.records.begin()+next.count,current.records.begin(),equal))return false;push(*undoHistory,undoCount,current);redoCount=0;current=next;publish();return true;}
     void publish() noexcept {
         // Sequentially consistent atomics intentionally make the bounded
         // snapshot protocol portable. No spinning reader or realtime lock.
@@ -190,7 +215,9 @@ private:
     struct AtomicRecord{std::atomic<int64_t> start{-1},end{-1};std::atomic<int> note{-1},speed{-1},strength{100},cents{0},formant{-13};AtomicContour contour;};
     static_assert(std::atomic<int64_t>::is_always_lock_free&&std::atomic<int>::is_always_lock_free,"Graph requires lock-free native atomics");
     Snapshot current;
-    std::array<Snapshot,historyCapacity> undoHistory{},redoHistory{};
+    // Allocate the larger fixed undo buffers once, outside the callback.
+    using History=std::array<Snapshot,historyCapacity>;
+    std::unique_ptr<History> undoHistory=std::make_unique<History>(),redoHistory=std::make_unique<History>();
     int undoCount=0,redoCount=0;
     std::array<AtomicRecord,capacity> published{};
     std::atomic<int> publishedCount{0};std::atomic<uint64_t> revision{0};

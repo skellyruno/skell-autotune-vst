@@ -130,6 +130,7 @@ private:
     humtune::GraphEditStore pitchEdits;
     humtune::graph::Capture graphCapture;
     humtune::GraphEditStore::Snapshot audioGraphEdits;
+    humtune::GraphEditStore::PlaybackCursor audioGraphCursor;
     uint64_t audioGraphRevision=~uint64_t{0};
     juce::CriticalSection editWriter;
     std::atomic<int64_t> graphHostMs {-1};

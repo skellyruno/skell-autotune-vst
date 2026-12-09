@@ -162,6 +162,28 @@ int main(){
     // Legacy overlapping states retain newest-wins precedence and load without undo history.
     Store::Snapshot old;old.count=2;old.records[0]={100,500,57};old.records[1]={200,400,59};store.restore(old);
     need(!store.undo()&&store.read(audio,rev)&&audio.targetAt(300)==59,"legacy restore");
+    // The optimized callback cursor must agree exactly with the old scanner
+    // at fractional host clocks, overlapping legacy records and seek jumps.
+    {
+        Store::PlaybackCursor cursor;auto snapshot=full.writerSnapshot();
+        for(int rate:{44100,48000,96000,192000})for(int block:{1,32,127,512}){
+            cursor.invalidate();
+            for(double base:{0.,49.999,50.,99.99,999.95,9500.,400.,10000.}){
+                for(int offset=0;offset<block;){const double stamp=base+offset*1000./rate;
+                    need(cursor.resolve(snapshot,stamp)==snapshot.editAt(stamp),"cursor record parity");
+                    const int n=cursor.framesUntilBoundary(base,offset,block-offset,rate);
+                    need(n==snapshot.framesUntilBoundary(base,offset,block-offset,rate),"cursor boundary parity");offset+=n;}
+            }
+            cursor.invalidate();
+            for(double base:{99.99,100.,199.99,200.,399.99,400.,499.99,500.,200.,-1.}){
+                need(cursor.resolve(old,base)==old.editAt(base),"legacy overlap cursor parity");
+                need(cursor.framesUntilBoundary(base,0,block,rate)==old.framesUntilBoundary(base,0,block,rate),"legacy boundary parity");
+            }
+        }
+        cursor.invalidate();need(cursor.resolve(snapshot,25).targetMidi==62,"full snapshot cursor");
+        cursor.invalidate();need(cursor.resolve(old,25).targetMidi==-1,"new revision invalidates cursor");
+        static_assert(Store::capacity==96);
+    }
     // Hammer whole-state publication: an audio reader must never see a torn transaction.
     auto concurrentStorage=std::make_unique<Store>();auto& concurrent=*concurrentStorage;Store::Snapshot a,b;a.count=b.count=2;a.records[0]={100,200,57,5,25,0,-13,{150,5700,40,100,25}};a.records[1]={200,300,57,5,25,0,-13,{150,5700,40,100,25}};b.records[0]={100,200,59,75,100,0,-13,{250,5900,-40,0,100}};b.records[1]={200,300,59,75,100,0,-13,{250,5900,-40,0,100}};
     for(int j=0;j<2;++j){a.records[size_t(j)].contour.curve=denseContour.curve;b.records[size_t(j)].contour.curve=denseContour.curve;

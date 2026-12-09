@@ -1152,7 +1152,7 @@ static int runSmoke(int argc, char** argv)
         if(!image.isValid()||!stream.openedOk()||!png.writeImageToStream(image,stream))return 239;}
     juce::MemoryBlock saved;processor.getStateInformation(saved);
     auto restoredStorage=std::make_unique<HumHouseVocalTuneProcessor>();auto& restored=*restoredStorage;restored.setStateInformation(saved.getData(),int(saved.getSize()));
-    const auto recalled=restored.graphEdit(skelly::PitchEditTimeline::kCapacity-1);
+    const auto recalled=restored.graphEdit(humtune::GraphEditStore::capacity-1);
     if(recalled.targetMidi!=59||recalled.speedMs!=35||recalled.strength!=50||recalled.cents!=25||recalled.formant!=-6||recalled.contour!=savedContour)return 126;
     auto legacyTree=juce::AudioProcessor::getXmlFromBinary(saved.getData(),int(saved.getSize()));
     if(!legacyTree)return 190;
@@ -1162,13 +1162,25 @@ static int runSmoke(int argc, char** argv)
     for(auto note:legacyNotes){note.removeProperty("speedMs",nullptr);note.removeProperty("strength",nullptr);note.removeProperty("cents",nullptr);note.removeProperty("formant",nullptr);for(const auto* property:{"contourAnchor","contourCenter","contourSlope","driftRetention","variationRetention","vibratoStart","vibratoEnd","vibratoRate","vibratoDepth"})note.removeProperty(property,nullptr);note.removeProperty("curveStart",nullptr);note.removeProperty("curveEnd",nullptr);note.removeProperty("curvePoints",nullptr);for(int k=0;k<skellytune::classic::TargetCurve::capacity;++k)note.removeProperty(juce::Identifier("curveDense"+juce::String(k)),nullptr);for(int k=0;k<skellytune::classic::TargetCurve::count;++k)note.removeProperty(juce::Identifier("curve"+juce::String(k)),nullptr);}
     juce::MemoryBlock legacyBytes;juce::AudioProcessor::copyXmlToBinary(*legacyState.createXml(),legacyBytes);
     restored.setStateInformation(legacyBytes.getData(),int(legacyBytes.getSize()));
-    const auto legacyEdit=restored.graphEdit(skelly::PitchEditTimeline::kCapacity-1);
+    const auto legacyEdit=restored.graphEdit(humtune::GraphEditStore::capacity-1);
     if(legacyEdit.targetMidi!=59||legacyEdit.speedMs!=-1||legacyEdit.strength!=100||legacyEdit.cents!=0||legacyEdit.formant!=-13||legacyEdit.contour.active()||legacyEdit.contour.valid())return 191;
-    if(!processor.undoGraphEdit()||processor.graphEdit(skelly::PitchEditTimeline::kCapacity-1).valid())return 127;
-    if(!processor.redoGraphEdit()||processor.graphEdit(skelly::PitchEditTimeline::kCapacity-1).targetMidi!=59||processor.graphEdit(skelly::PitchEditTimeline::kCapacity-1).speedMs!=35||processor.graphEdit(skelly::PitchEditTimeline::kCapacity-1).strength!=50)return 132;
+    if(!processor.undoGraphEdit()||processor.graphEdit(humtune::GraphEditStore::capacity-1).valid())return 127;
+    if(!processor.redoGraphEdit()||processor.graphEdit(humtune::GraphEditStore::capacity-1).targetMidi!=59||processor.graphEdit(humtune::GraphEditStore::capacity-1).speedMs!=35||processor.graphEdit(humtune::GraphEditStore::capacity-1).strength!=50)return 132;
     if(!processor.splitGraphEdit(10300)||!processor.joinGraphEdit(10200))return 133;
-    if(!processor.eraseGraphEdit(10400)||processor.graphEdit(skelly::PitchEditTimeline::kCapacity-1).valid())return 134;
+    if(!processor.eraseGraphEdit(10400)||processor.graphEdit(humtune::GraphEditStore::capacity-1).valid())return 134;
     if(!processor.undoGraphEdit()||!processor.redoGraphEdit())return 135;
+    // Full-capacity APVTS state round-trip, including records above legacy 48.
+    {
+        using Store=humtune::GraphEditStore;
+        auto large=std::make_unique<HumHouseVocalTuneProcessor>();
+        auto roundTrip=std::make_unique<HumHouseVocalTuneProcessor>();
+        for(int i=0;i<Store::capacity;++i)
+            if(!large->addGraphEdit({i*100,i*100+80,48+i%24,i%101,50+i%51,i%51-25,i%25-12}))return 255;
+        juce::MemoryBlock bytes;large->getStateInformation(bytes);
+        roundTrip->setStateInformation(bytes.getData(),int(bytes.getSize()));
+        for(int i=0;i<Store::capacity;++i)
+            if(!large->graphEdit(i).valid()||roundTrip->graphEdit(i)!=large->graphEdit(i))return 256;
+    }
     std::cout<<"PASS native graph transaction, redo, split, join and erase\n";
     // Exercise production selection and processor callback, with an actual
     // native graph snapshot. This is component testing, not OS mouse input.
@@ -1190,13 +1202,13 @@ static int runSmoke(int argc, char** argv)
     humtune::GraphEditStore::Snapshot beforeGroup;beforeGroup.count=2;beforeGroup.records[0]=groupA;beforeGroup.records[1]=groupB;
     auto afterGroup=beforeGroup;afterGroup.records[0].strength=afterGroup.records[1].strength=25;
     if(!pitchGraph->onGroup||!pitchGraph->onGroup(beforeGroup,afterGroup))return 197;
-    if(processor.graphEdit(skelly::PitchEditTimeline::kCapacity-2)!=afterGroup.records[0]||processor.graphEdit(skelly::PitchEditTimeline::kCapacity-1)!=afterGroup.records[1])return 198;
-    if(!processor.undoGraphEdit()||processor.graphEdit(skelly::PitchEditTimeline::kCapacity-2)!=groupA||processor.graphEdit(skelly::PitchEditTimeline::kCapacity-1)!=groupB)return 199;
+    if(processor.graphEdit(humtune::GraphEditStore::capacity-2)!=afterGroup.records[0]||processor.graphEdit(humtune::GraphEditStore::capacity-1)!=afterGroup.records[1])return 198;
+    if(!processor.undoGraphEdit()||processor.graphEdit(humtune::GraphEditStore::capacity-2)!=groupA||processor.graphEdit(humtune::GraphEditStore::capacity-1)!=groupB)return 199;
     // Reset the original selected edits through the production graph callback.
     // A stale selection cannot erase newer edits; undo restores the whole group.
     if(!processor.redoGraphEdit()||pitchGraph->resetSelectionCorrections())return 251;
-    if(!processor.undoGraphEdit()||!pitchGraph->resetSelectionCorrections()||pitchGraph->selectedGroupCount()!=0||processor.graphEdit(skelly::PitchEditTimeline::kCapacity-1).valid())return 252;
-    if(!processor.undoGraphEdit()||processor.graphEdit(skelly::PitchEditTimeline::kCapacity-2)!=groupA||processor.graphEdit(skelly::PitchEditTimeline::kCapacity-1)!=groupB||!processor.redoGraphEdit())return 253;
+    if(!processor.undoGraphEdit()||!pitchGraph->resetSelectionCorrections()||pitchGraph->selectedGroupCount()!=0||processor.graphEdit(humtune::GraphEditStore::capacity-1).valid())return 252;
+    if(!processor.undoGraphEdit()||processor.graphEdit(humtune::GraphEditStore::capacity-2)!=groupA||processor.graphEdit(humtune::GraphEditStore::capacity-1)!=groupB||!processor.redoGraphEdit())return 253;
     std::cout<<"PASS native multi-note selection, atomic group callback and group history\n";
     pitchGraph->setHeld(false);pitchGraph->setHeld(true);
     if(!processor.addGraphEdit(groupA))return 201;
@@ -1205,11 +1217,11 @@ static int runSmoke(int argc, char** argv)
     pitchGraph->toggleSavedSelection(10.3,57);pitchGraph->toggleSavedSelection(12.3,60);
     if(pitchGraph->selectedGroupCount()!=2)return 202;
     // Mixed selection resets only saved corrections, not measured pitch.
-    if(!pitchGraph->resetSelectionCorrections()||processor.graphEdit(skelly::PitchEditTimeline::kCapacity-1).valid()||!processor.undoGraphEdit())return 254;
+    if(!pitchGraph->resetSelectionCorrections()||processor.graphEdit(humtune::GraphEditStore::capacity-1).valid()||!processor.undoGraphEdit())return 254;
     pitchGraph->toggleSavedSelection(10.3,57);pitchGraph->toggleSavedSelection(12.3,60);
-    if(!pitchGraph->pinSelection()||!processor.graphEdit(skelly::PitchEditTimeline::kCapacity-1).valid())return 203;
-    const auto pinned=processor.graphEdit(skelly::PitchEditTimeline::kCapacity-1);
-    if(pinned.targetMidi!=60||!processor.undoGraphEdit()||processor.graphEdit(skelly::PitchEditTimeline::kCapacity-1)!=groupA)return 204;
+    if(!pitchGraph->pinSelection()||!processor.graphEdit(humtune::GraphEditStore::capacity-1).valid())return 203;
+    const auto pinned=processor.graphEdit(humtune::GraphEditStore::capacity-1);
+    if(pinned.targetMidi!=60||!processor.undoGraphEdit()||processor.graphEdit(humtune::GraphEditStore::capacity-1)!=groupA)return 204;
     if(!processor.redoGraphEdit()||!processor.eraseGraphEdit(12300)||!processor.eraseGraphEdit(10300))return 205;
     std::cout<<"PASS native mixed captured and saved group pin/undo/redo\n";
 
@@ -1247,12 +1259,12 @@ static int runSmoke(int argc, char** argv)
         juce::FileOutputStream stream(outputDir.getChildFile("skellytune-graph-overview-held.png"));juce::PNGImageFormat png;
         if(!stream.openedOk()||!png.writeImageToStream(overviewImage,stream))return 211;
     }
-    const auto curveNote=processor.graphEdit(skelly::PitchEditTimeline::kCapacity-1);
+    const auto curveNote=processor.graphEdit(humtune::GraphEditStore::capacity-1);
     if(!pitchGraph->beginCurve(curveNote,false))return 212;
     pitchGraph->drawCurvePoint(double(curveNote.startMs),curveNote.targetMidi-.5);
     pitchGraph->drawCurvePoint(double(curveNote.endMs),curveNote.targetMidi+.5);
     if(!pitchGraph->finishCurve())return 213;
-    const auto curveSaved=processor.graphEdit(skelly::PitchEditTimeline::kCapacity-1);
+    const auto curveSaved=processor.graphEdit(humtune::GraphEditStore::capacity-1);
     if(!curveSaved.contour.curve.valid()||curveSaved.contour.curve.points!=33||curveSaved.contour.curve.cents.front()!=-50||curveSaved.contour.curve.cents[32]!=50||curveSaved.contour.curve.cents[16]!=0)return 214;
     {const auto image=pitchGraph->createComponentSnapshot(pitchGraph->getLocalBounds(),true);juce::FileOutputStream stream(outputDir.getChildFile("skellytune-graph-drawn-curve.png"));juce::PNGImageFormat png;if(!stream.openedOk()||!png.writeImageToStream(image,stream))return 215;}
     juce::TextButton* inspectorEdit=nullptr;
@@ -1264,7 +1276,7 @@ static int runSmoke(int argc, char** argv)
     const int zoomLow=pitchGraph->lowestVisiblePitch();
     if(curveNote.targetMidi<zoomLow||curveNote.targetMidi>=zoomLow+6)return 241;
     {const auto image=pitchGraph->createComponentSnapshot(pitchGraph->getLocalBounds(),true);juce::FileOutputStream stream(outputDir.getChildFile("skellytune-graph-pitch-zoom.png"));juce::PNGImageFormat png;if(!image.isValid()||!stream.openedOk()||!png.writeImageToStream(image,stream))return 242;}
-    if(processor.graphEdit(skelly::PitchEditTimeline::kCapacity-1)!=curveSaved||!pitchGraph->zoomPitchTo(24,.5))return 243;
+    if(processor.graphEdit(humtune::GraphEditStore::capacity-1)!=curveSaved||!pitchGraph->zoomPitchTo(24,.5))return 243;
     auto controls=pitchGraph->createNoteInspector();if(!controls)return 245;
     // Exercise real relative-mode widgets, including switching back to absolute
     // mode (which deliberately clears staged changes).
@@ -1274,10 +1286,10 @@ static int runSmoke(int argc, char** argv)
     controls->setField(0,17);controls->setField(1,63);controls->setField(4,67);
     {const auto image=controls->createComponentSnapshot(controls->getLocalBounds(),true);juce::FileOutputStream stream(outputDir.getChildFile("skellytune-graph-note-inspector.png"));juce::PNGImageFormat png;if(!image.isValid()||!stream.openedOk()||!png.writeImageToStream(image,stream))return 246;}
     if(!controls->apply())return 247;
-    const auto controlled=processor.graphEdit(skelly::PitchEditTimeline::kCapacity-1);
+    const auto controlled=processor.graphEdit(humtune::GraphEditStore::capacity-1);
     if(controlled.speedMs!=17||controlled.strength!=63||controlled.contour.vibrato.rateTenths!=67||controlled.contour.curve!=curveSaved.contour.curve)return 248;
-    if(controls->apply()||!processor.undoGraphEdit()||processor.graphEdit(skelly::PitchEditTimeline::kCapacity-1)!=curveSaved)return 249;
-    if(!processor.undoGraphEdit()||processor.graphEdit(skelly::PitchEditTimeline::kCapacity-1)!=curveNote)return 216;
+    if(controls->apply()||!processor.undoGraphEdit()||processor.graphEdit(humtune::GraphEditStore::capacity-1)!=curveSaved)return 249;
+    if(!processor.undoGraphEdit()||processor.graphEdit(humtune::GraphEditStore::capacity-1)!=curveNote)return 216;
     pitchGraph->setHeld(false);
     std::cout<<"PASS native level overview navigation, cache reuse and target curve transaction\n";
     // Theme-cycle through the real graph and key-picker components, capturing

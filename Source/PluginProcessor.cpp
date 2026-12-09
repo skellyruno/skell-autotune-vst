@@ -378,14 +378,14 @@ void HumHouseVocalTuneProcessor::processBlock (juce::AudioBuffer<float>& buffer,
         }
     }
     const double editClock=playing?hostMs:-1.;
-    pitchEdits.read(audioGraphEdits,audioGraphRevision);
+    if(pitchEdits.read(audioGraphEdits,audioGraphRevision))audioGraphCursor.invalidate();
     const int channels=buffer.getNumChannels(), frames=buffer.getNumSamples();
     graphCapture.beginBlock(hostMs,frames,graphSampleRate,on&&playing&&channels>=1&&channels<=2);
     if(channels>=1&&channels<=2)for(int offset=0;offset<frames;){
         const double stamp=editClock<0?-1.:editClock+offset*1000./graphSampleRate;
-        const auto edit=audioGraphEdits.editAt(stamp);
+        const auto edit=audioGraphCursor.resolve(audioGraphEdits,stamp);
         engine.setManualCorrection(edit.targetMidi,edit.speedMs,edit.strength,edit.cents,edit.formant,edit.contour);
-        const int count=audioGraphEdits.framesUntilBoundary(editClock,offset,frames-offset,graphSampleRate);
+        const int count=audioGraphCursor.framesUntilBoundary(editClock,offset,frames-offset,graphSampleRate);
         float* segment[]={buffer.getWritePointer(0,offset),channels==2?buffer.getWritePointer(1,offset):nullptr};
         engine.process(segment,channels,count,on&&playing&&hostMs>=0?&graphCapture:nullptr,stamp);offset+=count;
     }
@@ -610,7 +610,7 @@ void HumHouseVocalTuneProcessor::setStateInformation (const void* data, int size
         {
             const juce::ScopedLock lock(editWriter);humtune::GraphEditStore::Snapshot snapshot;
             const auto edits=restored.getChildWithName("GRAPH_EDITS");
-            for(int i=0;i<std::min(edits.getNumChildren(),skelly::PitchEditTimeline::kCapacity);++i){
+            for(int i=0;i<std::min(edits.getNumChildren(),humtune::GraphEditStore::capacity);++i){
                 const auto item=edits.getChild(i);
                 humtune::GraphEditStore::Record record{static_cast<juce::int64>(item.getProperty("start",-1)),
                     static_cast<juce::int64>(item.getProperty("end",-1)),static_cast<int>(item.getProperty("midi",-1)),

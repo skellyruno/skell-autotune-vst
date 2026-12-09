@@ -191,11 +191,11 @@ public:
             if(next.count>=Store::capacity)return false;
             rawFlags[size_t(next.count)]=raw;next.records[size_t(next.count++)]=r;return true;
         };
-        for(int i=0;i<Store::capacity;++i){const auto r=getEdit(i);if(Store::acceptable(r)&&!append(r,false)){showResult(false,"","Selection exceeds 48 notes or contains overlaps");return false;}}
+        for(int i=0;i<Store::capacity;++i){const auto r=getEdit(i);if(Store::acceptable(r)&&!append(r,false)){showResult(false,"","Selection exceeds 96 notes or contains overlaps");return false;}}
         const auto& segs=makeSegments();
         for(size_t i=humtune::graph::firstIntersecting(segs,viewEnd-windowSeconds());i<segs.second;++i){
             const auto& n=segs.first[i];if(n.start>=viewEnd)break;
-            const auto r=recordFor(n);if(visible(r)&&rawAvailable(r)&&!append(r,true)){showResult(false,"","Selection exceeds 48 notes or contains overlaps");return false;}
+            const auto r=recordFor(n);if(visible(r)&&rawAvailable(r)&&!append(r,true)){showResult(false,"","Selection exceeds 96 notes or contains overlaps");return false;}
         }
         if(next.count==0){showResult(false,"","No editable notes visible");return false;}
         group=next;groupRaw=rawFlags;++groupRevision;selected=-1;selectedSaved=false;dragging=false;status.clear();repaint();return true;
@@ -262,7 +262,7 @@ public:
         const int note=noteAt(e.position.y,plot);
         // Prioritize visible saved targets over raw detector blocks.
         if(hostClock&&getEdit){
-            const int i=humtune::graph::savedHit(skelly::PitchEditTimeline::kCapacity,getEdit,int64_t(std::floor(at*1000.)),note);
+            const int i=humtune::graph::savedHit(Store::capacity,getEdit,int64_t(std::floor(at*1000.)),note);
             if(i>=0){const auto saved=getEdit(i);
                 dragSegment={saved.startMs*.001,saved.endMs*.001,saved.targetMidi,2};dragCorrection=saved;
                 dragTarget=saved.targetMidi;dragStartY=e.position.y;dragging=true;selectedSaved=true;repaint();return;}
@@ -364,11 +364,12 @@ public:
             const float l=x(std::max(start,viewEnd-windowSeconds())),rr=x(std::min(end,viewEnd));
             auto block=juce::Rectangle<float>(l,y(float(note))-.38f*row,std::max(2.f,rr-l),.76f*row);
             const auto colour=edited?accent:labelColour().interpolatedWith(edge,.2f);
-            g.setColour(colour.withAlpha(chosen?.48f:edited?.32f:.20f));g.fillRoundedRectangle(block,2.5f*s);
+            juce::ColourGradient noteFace(colour.withAlpha(chosen?.49f:edited?.36f:.24f),0,block.getY(),colour.withAlpha(chosen?.36f:edited?.23f:.14f),0,block.getBottom(),false);
+            g.setGradientFill(noteFace);g.fillRoundedRectangle(block,2.5f*s);
             g.setColour(colour.withAlpha(chosen?.92f:edited?.80f:.48f));g.drawRoundedRectangle(block,2.5f*s,.8f);
         };
         for(size_t i=humtune::graph::firstIntersecting(segs,viewEnd-windowSeconds());i<segs.second;++i){const auto& n=segs.first[i];if(n.start>viewEnd)break;drawBlock(n.start,n.end,n.note,int(i)==selected||groupContains(recordFor(n),true),false);}
-        if(hostClock&&getEdit)for(int i=0;i<skelly::PitchEditTimeline::kCapacity;++i){const auto e=getEdit(i);if(e.valid())drawBlock(e.startMs*.001,e.endMs*.001,float(e.targetMidi)+e.cents*.01f,(selectedSaved&&e.targetMidi==dragSegment.note&&std::abs(e.startMs*.001-dragSegment.start)<.0005&&std::abs(e.endMs*.001-dragSegment.end)<.0005)||groupContains(e),true);}
+        if(hostClock&&getEdit)for(int i=0;i<Store::capacity;++i){const auto e=getEdit(i);if(e.valid())drawBlock(e.startMs*.001,e.endMs*.001,float(e.targetMidi)+e.cents*.01f,(selectedSaved&&e.targetMidi==dragSegment.note&&std::abs(e.startMs*.001-dragSegment.start)<.0005&&std::abs(e.endMs*.001-dragSegment.end)<.0005)||groupContains(e),true);}
         if(dragging&&dragTarget!=dragSegment.note)drawBlock(dragSegment.start,dragSegment.end,float(dragTarget)+dragCorrection.cents*.01f,true,true);
         // Programmed curve is separate from the measured input and output traces.
         const auto drawCurve=[&](Record r,bool preview){
@@ -411,7 +412,7 @@ private:
         for(int i=0;i<group.count;++i)if(groupRaw[size_t(i)]==raw&&group.records[size_t(i)]==r){for(int j=i;j+1<group.count;++j){group.records[size_t(j)]=group.records[size_t(j+1)];groupRaw[size_t(j)]=groupRaw[size_t(j+1)];}--group.count;++groupRevision;status.clear();return;}
         for(int i=0;i<group.count;++i){const auto old=group.records[size_t(i)];if(old.startMs<r.endMs&&old.endMs>r.startMs){showResult(false,"","Overlapping notes cannot be grouped");return;}}
         if(group.count<Store::capacity){groupRaw[size_t(group.count)]=raw;group.records[size_t(group.count++)]=r;++groupRevision;status.clear();}
-        else showResult(false,"","48-note selection limit");
+        else showResult(false,"","96-note selection limit");
     }
     static bool isVibratoAction(int action) noexcept{return (action>=1200&&action<=1300)||(action>=1430&&action<=1490);}
     static bool applyVibratoAction(Record& r,int action) noexcept {
@@ -466,7 +467,7 @@ private:
     }
     void showNoteMenu(double at,int pitch,juce::Rectangle<int> screenArea){
             const auto stamp=at>=0.?int64_t(std::floor(at*1000.)):-1;
-            const int saved=hostClock&&getEdit?humtune::graph::savedHit(skelly::PitchEditTimeline::kCapacity,getEdit,stamp,pitch):-1;
+            const int saved=hostClock&&getEdit?humtune::graph::savedHit(Store::capacity,getEdit,stamp,pitch):-1;
             const auto& segs=makeSegments();const int raw=humtune::graph::noteHit(segs,at,pitch);
             Segment target;Record correction;
             if(saved>=0){correction=getEdit(saved);target={correction.startMs*.001,correction.endMs*.001,correction.targetMidi,2};}
@@ -651,16 +652,16 @@ private:
     }
     void drawGrid(juce::Graphics& g,juce::Rectangle<float> lanes,juce::Rectangle<float> plot,float s) const {
         const float row=plot.getHeight()/float(pitchRows);
-        const auto dark=background.darker(.12f),light=background.interpolatedWith(edge,.18f);
-        const auto lineColour=background.interpolatedWith(edge,.5f);
+        const auto dark=background.darker(.19f),light=background.interpolatedWith(edge,.12f);
+        const auto lineColour=background.interpolatedWith(edge,.34f);
         g.setFont(juce::Font(juce::FontOptions(juce::jlimit(9.5f,12.f,row*.84f))));
         for(int m=lowNote;m<lowNote+pitchRows;++m){
             const bool black=m%12==1||m%12==3||m%12==6||m%12==8||m%12==10;
             const float y=plot.getBottom()-(m-lowNote+1.f)*row;
             auto lane=juce::Rectangle<float>(plot.getX(),y,plot.getWidth(),row);
             g.setColour(black?dark:light);g.fillRect(lane);
-            g.setColour(m%12==0?edge.withAlpha(.9f):lineColour);g.drawHorizontalLine(juce::roundToInt(lane.getBottom()),plot.getX(),plot.getRight());
-            g.setColour(labelColour());
+            g.setColour(m%12==0?edge.withAlpha(.96f):lineColour);g.drawHorizontalLine(juce::roundToInt(lane.getBottom()),plot.getX(),plot.getRight());
+            g.setColour(m%12==0?labelColour():labelColour().withAlpha(.83f));
             if(row>=10.f||m%12==0)g.drawText(juce::MidiMessage::getMidiNoteName(m,!flatLabels,true,4),juce::Rectangle<float>(lanes.getX(),y,lanes.getWidth()-3,lane.getHeight()),juce::Justification::centredRight);
         }
         juce::Graphics::ScopedSaveState clip(g);g.reduceClipRegion(plot.toNearestInt());
@@ -717,7 +718,7 @@ private:
             juce::ColourGradient fill(panel.interpolatedWith(juce::Colours::white,.12f),0,b.getY(),panel.darker(.25f),0,b.getBottom(),false);
             g.setGradientFill(fill);g.fillRoundedRectangle(b,3.f);
             if(down){g.setColour(juce::Colours::black.withAlpha(.3f));g.fillRoundedRectangle(b,3.f);}
-            const bool active=getToggleState();g.setColour(active||over?accent.withAlpha(.8f):edge);g.drawRoundedRectangle(b,3.f,.8f);
+            const bool active=getToggleState();g.setColour(active||over||hasKeyboardFocus(true)?accent.withAlpha(.8f):edge);g.drawRoundedRectangle(b,3.f,.8f);
             g.setColour(active?accent:text);g.setFont(juce::Font(juce::FontOptions(juce::jmax(8.f,juce::jmin(12.f,getHeight()*.56f))).withStyle("Bold")));
             g.drawFittedText(getButtonText(),getLocalBounds().reduced(2),juce::Justification::centred,1);
         }

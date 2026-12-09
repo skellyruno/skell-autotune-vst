@@ -685,7 +685,7 @@ void HumHouseVocalTuneEditor::paintBackdrop(juce::Graphics &g) {
     g.fillRoundedRectangle(bounds.translated(0, 2), radius);
     juce::ColourGradient satin(fill.darker(.24f), bounds.getX(), bounds.getY(),
                                fill.darker(.10f), bounds.getX(), bounds.getBottom(), false);
-    satin.addColour(.09,fill.interpolatedWith(juce::Colours::white,.032f));
+    satin.addColour(.09,fill.interpolatedWith(juce::Colours::white,.022f));
     satin.addColour(.68,fill);
     g.setGradientFill(satin);
     g.fillRoundedRectangle(bounds, radius);
@@ -706,11 +706,12 @@ void HumHouseVocalTuneEditor::paintBackdrop(juce::Graphics &g) {
       juce::Graphics::ScopedSaveState clippedPanel(g);
       juce::Path clip;clip.addRoundedRectangle(bounds.reduced(1.f),radius-1.f);
       g.reduceClipRegion(clip);
-      g.setTiledImageFill(grain,0,0,.65f);g.fillPath(clip);
+      g.setTiledImageFill(grain,0,0,.50f);g.fillPath(clip);
     }
     g.setColour(juce::Colour(0xff050605));
     g.drawRoundedRectangle(bounds, radius, 1.5f);
-    g.setColour(juce::Colours::white.withAlpha(.08f));
+    juce::ColourGradient edgeLight(p.metalHigh.withAlpha(.17f),0,bounds.getY(),p.metalHigh.withAlpha(.035f),0,bounds.getBottom(),false);
+    g.setGradientFill(edgeLight);
     g.drawRoundedRectangle(bounds.reduced(1.25f),radius-1.f,.85f);
     g.setColour(juce::Colours::black.withAlpha(.32f));
     g.drawLine(bounds.getX()+radius,bounds.getY()+2.f,bounds.getRight()-radius,bounds.getY()+2.f,1.4f);
@@ -754,7 +755,7 @@ void HumHouseVocalTuneEditor::paintBackdrop(juce::Graphics &g) {
     juce::Graphics::ScopedSaveState surfaceState(g);
     juce::Path inset;inset.addRoundedRectangle(26.f,86.f,648.f,282.f,10.f);
     g.reduceClipRegion(inset);
-    juce::ColourGradient broadLight(p.metalHigh.withAlpha(.035f+.045f*p.materialMix),190,100,
+    juce::ColourGradient broadLight(p.metalHigh.withAlpha(.030f+.035f*p.materialMix),190,100,
         p.metalHigh.withAlpha(0.f),620,365,true);
     g.setGradientFill(broadLight);g.fillPath(inset);
     juce::ColourGradient falloff(juce::Colours::transparentBlack,350,175,

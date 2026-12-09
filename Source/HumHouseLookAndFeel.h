@@ -208,7 +208,7 @@ public:
     // Deep recessed travel groove and layered LED diffusion. Preserve the
     // actual unipolar/bipolar values; never illuminate an inactive segment.
     ring(start,end,juce::Colour(0xff050805),juce::jmax(2.2f,r*.089f));
-    ring(start,end,juce::Colour(0xff344039),juce::jmax(.85f,r*.025f));
+    ring(start,end,palette.metalLow.interpolatedWith(juce::Colour(0xff344039),.62f).withAlpha(.88f),juce::jmax(.85f,r*.025f));
     const float lo=juce::jmin(origin,angle),hi=juce::jmax(origin,angle);
     if(slider.isEnabled()) {
       ring(lo,hi,active.withAlpha(.045f),juce::jmax(1.2f,r*.075f),.821f);
@@ -427,7 +427,7 @@ public:
     g.drawVerticalLine(juce::roundToInt(face.getRight()-1.4f*scale),face.getY()+3*scale,lip.getY());
     g.setColour(juce::Colours::white.withAlpha(black?.12f:.19f));
     g.drawLine(face.getX()+2*scale,face.getY()+4*scale,face.getX()+2*scale,lip.getY()-2*scale,juce::jmax(.5f,.65f*scale));
-    g.setColour(juce::Colours::white.withAlpha(black ? .13f : .17f));
+    g.setColour(juce::Colours::white.withAlpha(black ? .16f : .21f));
     g.drawLine(face.getX() + 3 * scale, face.getY() + 2 * scale,
                face.getRight() - 3 * scale, face.getY() + 2 * scale, scale);
     g.setColour(juce::Colours::black.withAlpha(black ? .65f : .32f));
@@ -477,9 +477,10 @@ public:
     auto b = juce::Rectangle<float>(1, 1, w - 2.0f, h - 2.0f);
     juce::ColourGradient inset(juce::Colour(0xff111311).interpolatedWith(palette.bgSection,palette.materialMix),b.getX(),b.getY(),
         juce::Colour(0xff171918).interpolatedWith(palette.bgPanel,palette.materialMix),b.getX(),b.getBottom(),false);
-    inset.addColour(.28,juce::Colour(0xff232624).interpolatedWith(palette.bgSection,palette.materialMix));
+    inset.addColour(.18,juce::Colour(0xff232624).interpolatedWith(palette.bgSection,palette.materialMix));
+    inset.addColour(.72,juce::Colour(0xff151816).interpolatedWith(palette.bgPanel,palette.materialMix));
     g.setGradientFill(inset);g.fillRoundedRectangle(b, 5 * scale);
-    g.setColour(palette.metalHigh.withAlpha(.10f));
+    g.setColour(palette.metalHigh.withAlpha(.15f));
     g.drawRoundedRectangle(b.reduced(scale),4*scale,juce::jmax(.5f,.65f*scale));
     g.setColour((box.isMouseOver(true)||box.hasKeyboardFocus(true)) ? palette.accent.withAlpha(.75f) : juce::Colour(0xff080a09));
     g.drawRoundedRectangle(b, 5 * scale, juce::jmax(.7f,scale));
@@ -487,7 +488,7 @@ public:
     const float x = w - 14 * scale, y = h * .5f;
     p.startNewSubPath(x-3.5f*scale,y-1.5f*scale);
     p.lineTo(x,y+2.f*scale);p.lineTo(x+3.5f*scale,y-1.5f*scale);
-    g.setColour(box.isEnabled() ? palette.accent : palette.textDim);
+    g.setColour(box.isEnabled() ? palette.accent.withAlpha(box.isMouseOver(true)||box.hasKeyboardFocus(true)?1.f:.80f) : palette.textDim);
     g.strokePath(p,juce::PathStrokeType(juce::jmax(.9f,1.3f*scale),juce::PathStrokeType::curved,juce::PathStrokeType::rounded));
   }
   juce::Font getPopupMenuFont() override {
@@ -502,7 +503,8 @@ public:
   void drawPopupMenuBackground(juce::Graphics &g, int w, int h) override {
     g.fillAll(palette.surface);
     auto b = juce::Rectangle<float>(1, 1, w - 2.f, h - 2.f);
-    g.setColour(palette.surface);
+    juce::ColourGradient menuFace(palette.surface.brighter(.08f),0,b.getY(),palette.bgPanel,0,b.getBottom(),false);
+    g.setGradientFill(menuFace);
     g.fillRoundedRectangle(b, 8 * scale);
     g.setColour(palette.edge);
     g.drawRoundedRectangle(b, 8 * scale, scale);

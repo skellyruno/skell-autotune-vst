@@ -22,9 +22,9 @@ public:
             slider.textFromValueFunction=[this,i](double x){const int v=int(std::lround(x));const bool relative=relativeButton.getToggleState();if(!relative&&((i==0&&v==-1)||(i==3&&v==-13)))return juce::String("Global");const juce::String sign=relative&&v>0?"+":"";if(i==4)return sign+juce::String(v*.1,1)+" Hz";return sign+juce::String(v)+(i==0?" ms":i==1?"%":i==3?" st":" c");};
             slider.valueFromTextFunction=[this,i](const juce::String& s){if(!relativeButton.getToggleState()&&s.trim().equalsIgnoreCase("Global")&&(i==0||i==3))return double(InspectorPatch::minimum[size_t(i)]);return s.getDoubleValue()*(i==4?10.:1.);};
             slider.setValue(initial,juce::dontSendNotification);slider.setName(labels[i]);
-            slider.setColour(juce::Slider::trackColourId,accent.withAlpha(.75f));slider.setColour(juce::Slider::thumbColourId,accent);
+            slider.setColour(juce::Slider::trackColourId,accent.withAlpha(.64f));slider.setColour(juce::Slider::thumbColourId,accent);
             slider.setColour(juce::Slider::backgroundColourId,edge);slider.setColour(juce::Slider::textBoxTextColourId,text);
-            slider.setColour(juce::Slider::textBoxBackgroundColourId,background.darker(.2f));slider.setColour(juce::Slider::textBoxOutlineColourId,edge);
+            slider.setColour(juce::Slider::textBoxBackgroundColourId,background.darker(.35f));slider.setColour(juce::Slider::textBoxOutlineColourId,edge);
             slider.onValueChange=[this,i]{checks[size_t(i)].setToggleState(true,juce::dontSendNotification);message.clear();repaint();};
             addAndMakeVisible(check);addAndMakeVisible(slider);
         }
@@ -49,7 +49,13 @@ public:
         auto buttons=b.removeFromBottom(28);applyButton.setBounds(buttons.removeFromRight(86));buttons.removeFromRight(6);cancelButton.setBounds(buttons.removeFromRight(76));
     }
     void paint(juce::Graphics& g) override{
-        g.fillAll(background);g.setColour(edge);g.drawRoundedRectangle(getLocalBounds().toFloat().reduced(.5f),4.f,1.f);
+        g.fillAll(background);
+        const auto bounds=getLocalBounds().toFloat().reduced(.5f);
+        juce::ColourGradient face(background.interpolatedWith(edge,.10f),0,bounds.getY(),background.darker(.10f),0,bounds.getBottom(),false);
+        g.setGradientFill(face);g.fillRoundedRectangle(bounds,4.f);
+        g.setColour(edge);g.drawRoundedRectangle(bounds,4.f,1.f);
+        g.setColour(edge.withAlpha(.45f));g.drawHorizontalLine(53,12.f,float(getWidth()-12));
+        for(int i=1;i<InspectorPatch::fields;++i)g.drawHorizontalLine(89+i*32,12.f,float(getWidth()-12));
         g.setColour(accent);g.setFont(juce::Font(juce::FontOptions(15.f).withStyle("Bold")));g.drawText(juce::String(original.count)+ (original.count==1?" NOTE":" NOTES")+"  /  INSPECTOR",12,9,getWidth()-24,21,juce::Justification::centredLeft);
         g.setColour(text);g.setFont(juce::Font(juce::FontOptions(11.5f)));g.drawFittedText(relativeButton.getToggleState()?"Apply equal offsets; preserve differences.":"Only checked settings are applied. Drag or type a value.",12,30,getWidth()-24,20,juce::Justification::centredLeft,1);
         if(message.isNotEmpty()){g.setColour(juce::Colour(0xffeac184));g.drawFittedText(message,12,279,getWidth()-24,14,juce::Justification::centredLeft,1);}
