@@ -209,6 +209,21 @@ int main(){
     std::vector<Frame> semitone;for(int i=0;i<40;++i)semitone.push_back({.015*i,i<12?60.f:61.f});
     const auto semitoneNotes=humtune::graph::segment<32>(semitone.size(),[&](size_t i){return semitone[i];});
     need(semitoneNotes.second==2&&semitoneNotes.first[1].note==61&&std::abs(semitoneNotes.first[1].start-.1725)<1.e-9,"true adjacent step preserves boundary");
+    // A repeated syllable with measured silence is not one sustained note.
+    // High-energy unvoiced frames are ambiguous detector dropouts, not silence.
+    struct LeveledFrame{double time;float pitch,level;};
+    for(int gap:{1,2,3,4})for(bool quiet:{false,true}){
+        std::vector<LeveledFrame> phrase;
+        for(int i=0;i<16+gap;++i){const bool missing=i>=8&&i<8+gap;
+            phrase.push_back({.015*i,missing?-1.f:60.f,missing?(quiet?.001f:.1f):.2f});}
+        auto notes=humtune::graph::segment<32>(phrase.size(),[&](size_t i){return phrase[i];});
+        const bool split=(quiet&&gap>=3)||gap>=4;
+        need(notes.second==(split?2u:1u),"repeated syllable silence vs detector dropout");
+        if(split)need(notes.first[0].note==60&&notes.first[1].note==60&&
+                      std::abs(notes.first[0].end-.1125)<1.e-8&&
+                      std::abs(notes.first[1].start-(8+gap)*.015+.0075)<1.e-8,
+                      "rearticulation retains measured gap boundaries");
+    }
     humtune::graph::Capture capture;std::vector<humtune::graph::Capture::Frame> history;uint64_t cursor=~uint64_t{0};
     capture.push(1000,220,220,0,.95f,440,.2f);capture.push(1015,247,247,0,.95f,440,.2f);
     capture.push(2000,330,330,0,.95f,440,.2f);capture.push(1000,440,440,0,.95f,440,.2f);
