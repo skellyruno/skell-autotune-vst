@@ -78,6 +78,9 @@ if(SKELLYTUNE_CLASSIC_TESTS_ONLY)
     add_test(NAME graph_capture_transport_regression COMMAND graph_capture_transport_regression)
     add_executable(resonance_formant_regression tests/resonance_formant_regression.cpp)
     add_test(NAME resonance_formant_regression COMMAND resonance_formant_regression)
+    # Offline research only: no timing resynthesis is linked into the VST3.
+    add_executable(offline_timing_regression experiments/offline_timing_regression.cpp)
+    add_test(NAME offline_timing_regression COMMAND offline_timing_regression)
     return()
 endif()
 

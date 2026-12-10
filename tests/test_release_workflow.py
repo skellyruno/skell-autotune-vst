@@ -19,6 +19,14 @@ class ReleaseWorkflowContractTests(unittest.TestCase):
             r"(?m)^\s+pluginval-version:\s*v2\.0\.0-beta3\s*$",
         )
 
+    def test_windows_pluginval_does_not_depend_on_unzip(self):
+        self.assertIn("Expand-Archive -LiteralPath $zip", WORKFLOW)
+        self.assertIn("releases/download/v2.0.0-beta3/pluginval_Windows.zip", WORKFLOW)
+        self.assertIn("pluginval-path: ${{ steps.pluginval-setup.outputs.path }}", WORKFLOW)
+        self.assertIn("strictness-level: 5", WORKFLOW)
+        self.assertLess(WORKFLOW.index("Prepare pinned Windows pluginval"),
+                        WORKFLOW.index("Validate VST3 with pluginval strictness 5"))
+
     def test_windows_release_build_waits_for_offline_dsp_gate_before_publish(self):
         build = re.search(
             r"(?ms)^  build:\n(.*?)(?=^  [a-zA-Z0-9_-]+:\n|\Z)",

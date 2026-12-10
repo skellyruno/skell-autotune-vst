@@ -238,6 +238,23 @@ jobs:
           if-no-files-found: warn
           retention-days: 30
 
+      # Git for Windows runners do not always ship the unzip command used
+      # by the upstream composite action. Use native extraction instead.
+      - name: Prepare pinned Windows pluginval
+        id: pluginval-setup
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $dir = Join-Path $env:RUNNER_TEMP 'skelly-pluginval-v2.0.0-beta3'
+          New-Item -ItemType Directory -Force -Path $dir | Out-Null
+          $zip = Join-Path $dir 'pluginval.zip'
+          Invoke-WebRequest -Uri 'https://github.com/Tracktion/pluginval/releases/download/v2.0.0-beta3/pluginval_Windows.zip' -OutFile $zip
+          Expand-Archive -LiteralPath $zip -DestinationPath $dir -Force
+          $exe = @(Get-ChildItem -LiteralPath $dir -Filter pluginval.exe -File -Recurse)
+          if ($exe.Count -ne 1) { throw 'Expected exactly one extracted pluginval.exe' }
+          $path = $exe[0].FullName.Replace('\', '/')
+          "path=$path" >> $env:GITHUB_OUTPUT
+
       - name: Validate VST3 with pluginval strictness 5
         uses: Tracktion/pluginval/validate@v2.0.0-beta3
         with:
@@ -247,6 +264,7 @@ jobs:
           args: --skip-gui-tests
           report-dir: reports/pluginval
           pluginval-version: v2.0.0-beta3
+          pluginval-path: ${{ steps.pluginval-setup.outputs.path }}
 
       - name: Upload pluginval report
         if: always()
