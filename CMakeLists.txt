@@ -81,6 +81,9 @@ if(SKELLYTUNE_CLASSIC_TESTS_ONLY)
     # Offline research only: no timing resynthesis is linked into the VST3.
     add_executable(offline_timing_regression experiments/offline_timing_regression.cpp)
     add_test(NAME offline_timing_regression COMMAND offline_timing_regression)
+    add_executable(classic_low_register_probe experiments/classic_low_register_probe.cpp)
+    target_link_libraries(classic_low_register_probe PRIVATE skellytune_classic)
+    add_test(NAME classic_low_register_probe COMMAND classic_low_register_probe)
     return()
 endif()
 
