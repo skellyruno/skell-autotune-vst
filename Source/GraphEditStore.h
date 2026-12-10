@@ -23,7 +23,7 @@ public:
         bool operator==(const Record&) const noexcept=default;
         bool valid() const noexcept {return skelly::PitchEditRecord{startMs,endMs,targetMidi}.valid();}
     };
-    static constexpr int capacity=96; // OG owns its capacity; shared legacy timeline unchanged.
+    static constexpr int capacity=192; // OG owns its capacity; shared legacy timeline unchanged.
     static constexpr int historyCapacity=32;
     struct Snapshot {
         std::array<Record,capacity> records{};

@@ -155,9 +155,9 @@ int main(){
     auto malformed=denseContour;malformed.curve.points=32;need(!malformed.acceptable(),"invalid point count rejected");
     auto unused=drawn;unused.curve.cents[10]=20;need(!unused.acceptable(),"unused legacy knots rejected");
     auto fullStorage=std::make_unique<Store>();auto& full=*fullStorage;for(int i=0;i<Store::capacity;++i)need(full.add({i*100,i*100+50,60}),"fill graph");
-    need(!full.add({10000,10050,61})&&full.writerSnapshot().count==Store::capacity,"no eviction");
+    need(!full.add({Store::capacity*100,Store::capacity*100+50,61})&&full.writerSnapshot().count==Store::capacity,"no eviction");
     need(full.add({0,50,62})&&full.writerSnapshot().count==Store::capacity,"replace at capacity");
-    Store::Snapshot fullExpected,fullNext;fullExpected.count=fullNext.count=2;fullExpected.records[0]=full.writerSnapshot().editAt(25);fullExpected.records[1]={10000,10050,-1};fullNext.records[0]=fullExpected.records[0];fullNext.records[0].strength=25;fullNext.records[1]={10000,10050,60};
+    Store::Snapshot fullExpected,fullNext;fullExpected.count=fullNext.count=2;fullExpected.records[0]=full.writerSnapshot().editAt(25);fullExpected.records[1]={Store::capacity*100,Store::capacity*100+50,-1};fullNext.records[0]=fullExpected.records[0];fullNext.records[0].strength=25;fullNext.records[1]={Store::capacity*100,Store::capacity*100+50,60};
     need(!full.replaceGroup(fullExpected,fullNext)&&full.writerSnapshot().editAt(25).strength==100,"mixed capacity failure rolls back existing change");
     // Legacy overlapping states retain newest-wins precedence and load without undo history.
     Store::Snapshot old;old.count=2;old.records[0]={100,500,57};old.records[1]={200,400,59};store.restore(old);
@@ -182,7 +182,7 @@ int main(){
         }
         cursor.invalidate();need(cursor.resolve(snapshot,25).targetMidi==62,"full snapshot cursor");
         cursor.invalidate();need(cursor.resolve(old,25).targetMidi==-1,"new revision invalidates cursor");
-        static_assert(Store::capacity==96);
+        static_assert(Store::capacity==192);
     }
     // Hammer whole-state publication: an audio reader must never see a torn transaction.
     auto concurrentStorage=std::make_unique<Store>();auto& concurrent=*concurrentStorage;Store::Snapshot a,b;a.count=b.count=2;a.records[0]={100,200,57,5,25,0,-13,{150,5700,40,100,25}};a.records[1]={200,300,57,5,25,0,-13,{150,5700,40,100,25}};b.records[0]={100,200,59,75,100,0,-13,{250,5900,-40,0,100}};b.records[1]={200,300,59,75,100,0,-13,{250,5900,-40,0,100}};
@@ -259,6 +259,12 @@ int main(){
         need(capture.read(history,cursor)&&history.size()==humtune::graph::Capture::capacity,"full history retained");
         for(size_t i=1;i<history.size();++i)need(history[i-1].ms<history[i].ms,"capture chronological order");
     }
+    // Sparse far-away pages, generation reset and first-write publication.
+    capture.clear();need(capture.read(history,cursor)&&history.empty(),"clear sparse pages");
+    for(int64_t ms:{1,122881,245746})capture.push(ms,220,220,0,.95f,440,.2f);
+    need(capture.read(history,cursor)&&history.size()==3&&history.back().ms==245746,"sparse pages visible over four minutes");
+    capture.clear();capture.push(245746,440,440,0,.95f,440,.3f);
+    need(capture.read(history,cursor)&&history.size()==1&&history[0].pitch==69,"new epoch ignores old pages");
     humtune::graph::PaintCache<1024> paintCache;
     std::vector<Frame> longHistory;
     for(int i=0;i<8192;++i)longHistory.push_back({.015*i,i%43==0?-1.f:float(55+(i/12)%17)+.1f*std::sin(i*.21f)});
@@ -285,7 +291,7 @@ int main(){
     for(size_t i=0;i<humtune::graph::Capture::capacity;++i)
         denseFrames.push_back({.015*i,float(60+2*((i/2)%2))});
     const auto& notes=dense.segments(denseFrames.size(),[&](size_t i){return denseFrames[i];});
-    need(notes.second==denseFrames.size()/2&&notes.first[notes.second-1].end>122.8,"retain entire dense note history");
+    need(notes.second==denseFrames.size()/2&&notes.first[notes.second-1].end>humtune::graph::Capture::windowSeconds-.08,"retain entire dense note history");
     for(int i=0;i<5000;++i){const double start=.025*i;size_t expected=0;
         while(expected<notes.second&&notes.first[expected].end<start)++expected;
         need(expected==humtune::graph::firstIntersecting(notes,start),"visible segment lookup parity");}
@@ -326,10 +332,10 @@ int main(){
     need(!noteStats(sparseTrend.size(),[&](size_t i){return sparseTrend[i];},0.,4.1).contour.valid(),"sparse capture cannot create contour");
     const auto focus=focusWindow(10.,10.2,0.,30.);
     need(focus.seconds==.5&&std::abs(focus.end-10.35)<1.e-9,"focus short note with context");
-    const auto fit=focusWindow(0.,122.88,0.,122.88);
-    need(fit.seconds==123.&&fit.end==122.88,"fit bounded capture history");
+    const auto fit=focusWindow(0.,Capture::windowSeconds,0.,Capture::windowSeconds);
+    need(fit.seconds==Capture::maxViewSeconds&&fit.end==Capture::windowSeconds,"fit bounded capture history");
     const auto sparse=focusWindow(0.,600.,0.,600.);
-    need(sparse.seconds==123.&&sparse.end==600.,"fit recent portion of sparse capture");
+    need(sparse.seconds==Capture::maxViewSeconds&&sparse.end==600.,"fit recent portion of sparse capture");
     std::cout<<"PASS note statistics, focused navigation and full capture fit\n";
     std::cout<<"PASS independent navigation, exact hit priority and legacy overlap targeting\n";
     std::cout<<"PASS dense history and visible segment lookup\n";

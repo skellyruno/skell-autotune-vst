@@ -71,7 +71,7 @@ if(SKELLYTUNE_CLASSIC_TESTS_ONLY)
     target_link_libraries(graph_edit_regression PRIVATE skellytune_classic Threads::Threads)
     # Large fixed snapshots in the test harness; production stack is unchanged.
     if(MSVC)
-        target_link_options(graph_edit_regression PRIVATE /STACK:4194304)
+        target_link_options(graph_edit_regression PRIVATE /STACK:8388608)
     endif()
     add_test(NAME graph_edit_regression COMMAND graph_edit_regression)
     add_executable(graph_capture_transport_regression tests/graph_capture_transport_regression.cpp)

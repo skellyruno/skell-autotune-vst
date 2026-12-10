@@ -133,7 +133,7 @@ public:
             if(!held)setHeld(true);
             const double anchor=timeAt(e.position.x,plotBounds());
             const double fraction=juce::jlimit(0.,1.,double(plotBounds().getRight()-e.position.x)/std::max(1.f,plotBounds().getWidth()));
-            timeWindow=std::clamp(windowSeconds()*std::exp(-double(d.deltaY)*1.2),.5,123.);
+            timeWindow=std::clamp(windowSeconds()*std::exp(-double(d.deltaY)*1.2),.5,humtune::graph::Capture::maxViewSeconds);
             const auto oldest=count?sampleAt(0).time:clock;
             const auto newest=count?std::max(clock,sampleAt(count-1).time):clock;
             viewEnd=humtune::graph::boundedEnd(anchor+fraction*timeWindow,oldest,newest,timeWindow);
@@ -191,11 +191,11 @@ public:
             if(next.count>=Store::capacity)return false;
             rawFlags[size_t(next.count)]=raw;next.records[size_t(next.count++)]=r;return true;
         };
-        for(int i=0;i<Store::capacity;++i){const auto r=getEdit(i);if(Store::acceptable(r)&&!append(r,false)){showResult(false,"","Selection exceeds 96 notes or contains overlaps");return false;}}
+        for(int i=0;i<Store::capacity;++i){const auto r=getEdit(i);if(Store::acceptable(r)&&!append(r,false)){showResult(false,"","Selection exceeds 192 notes or contains overlaps");return false;}}
         const auto& segs=makeSegments();
         for(size_t i=humtune::graph::firstIntersecting(segs,viewEnd-windowSeconds());i<segs.second;++i){
             const auto& n=segs.first[i];if(n.start>=viewEnd)break;
-            const auto r=recordFor(n);if(visible(r)&&rawAvailable(r)&&!append(r,true)){showResult(false,"","Selection exceeds 96 notes or contains overlaps");return false;}
+            const auto r=recordFor(n);if(visible(r)&&rawAvailable(r)&&!append(r,true)){showResult(false,"","Selection exceeds 192 notes or contains overlaps");return false;}
         }
         if(next.count==0){showResult(false,"","No editable notes visible");return false;}
         group=next;groupRaw=rawFlags;++groupRevision;selected=-1;selectedSaved=false;dragging=false;status.clear();repaint();return true;
@@ -412,7 +412,7 @@ private:
         for(int i=0;i<group.count;++i)if(groupRaw[size_t(i)]==raw&&group.records[size_t(i)]==r){for(int j=i;j+1<group.count;++j){group.records[size_t(j)]=group.records[size_t(j+1)];groupRaw[size_t(j)]=groupRaw[size_t(j+1)];}--group.count;++groupRevision;status.clear();return;}
         for(int i=0;i<group.count;++i){const auto old=group.records[size_t(i)];if(old.startMs<r.endMs&&old.endMs>r.startMs){showResult(false,"","Overlapping notes cannot be grouped");return;}}
         if(group.count<Store::capacity){groupRaw[size_t(group.count)]=raw;group.records[size_t(group.count++)]=r;++groupRevision;status.clear();}
-        else showResult(false,"","96-note selection limit");
+        else showResult(false,"","192-note selection limit");
     }
     static bool isVibratoAction(int action) noexcept{return (action>=1200&&action<=1300)||(action>=1430&&action<=1490);}
     static bool applyVibratoAction(Record& r,int action) noexcept {

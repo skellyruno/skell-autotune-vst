@@ -1337,12 +1337,12 @@ static int runSmoke(int argc, char** argv)
     // Measure actual graph snapshots with full bounded history, not a
     // fabricated UI mockup. Capture values here are synthetic stress input.
     auto history=std::make_unique<humtune::graph::Capture>();
-    for(int i=0;i<8192;++i){
+    for(int i=0;i<int(humtune::graph::Capture::capacity);++i){
         const float hz=220.f*std::exp2(float((i/12)%17)/12.f);
         history->push(i*15,hz,hz,0.f,.95f,440.f,.2f);
     }
     pitchGraph->setHeld(false);pitchGraph->clear();
-    pitchGraph->syncCapture(*history,122880,false);pitchGraph->setHeld(true);
+    pitchGraph->syncCapture(*history,humtune::graph::Capture::capacity*humtune::graph::Capture::bucketMs,false);pitchGraph->setHeld(true);
     editor->setSize(700,640);
     std::vector<double> graphPaint,graphSync;
     unsigned traceBuilds=0;
@@ -1356,7 +1356,7 @@ static int runSmoke(int argc, char** argv)
     }
     pitchGraph->setHeld(false);
     for(int i=0;i<40;++i){
-        const int ms=122880+i*15;
+        const int ms=int(humtune::graph::Capture::capacity*humtune::graph::Capture::bucketMs)+i*15;
         history->push(ms,220,220,0,.95f,440,.2f);
         auto start=std::chrono::steady_clock::now();pitchGraph->syncCapture(*history,ms,true);
         graphSync.push_back(std::chrono::duration<double,std::milli>(std::chrono::steady_clock::now()-start).count());

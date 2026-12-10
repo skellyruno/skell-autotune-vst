@@ -1,6 +1,7 @@
 #pragma once
 #include "GraphOverview.h"
 #include <algorithm>
+#include <array>
 #include <atomic>
 #include <cmath>
 #include <cstdint>
@@ -10,11 +11,13 @@
 namespace humtune::graph {
 // Processor-owned pitch telemetry, not an audio recording. A host-time
 // bucket is replaced on replay, so rewinding does not erase the whole take.
-// 8192 x 15 ms = 122.88 seconds of noncolliding capture. No callback allocation.
+// 16384 x 15 ms = 245.76 seconds of noncolliding capture. No callback allocation.
 class Capture {
 public:
     static constexpr int64_t bucketMs=15;
-    static constexpr size_t capacity=8192;
+    static constexpr size_t capacity=16384;
+    static constexpr double windowSeconds=double(capacity*bucketMs)*.001;
+    static constexpr double maxViewSeconds=246.;
     struct Frame {int64_t ms=-1;float pitch=-1,target=-1,cents=0,level=0;};
     Capture():slots(std::make_unique<Slot[]>(capacity)){}
     void clear() noexcept {epoch.fetch_add(1);revision.fetch_add(1);}
@@ -63,6 +66,9 @@ public:
         slot.seq.fetch_add(1);slot.ms.store(ms);slot.generation.store(generation);
         slot.pitch.store(valid?note:-1.f);slot.target.store(valid?midi(goal):-1.f);
         slot.cents.store(valid&&std::isfinite(cents)?cents:0.f);slot.level.store(lastPeak);slot.seq.fetch_add(1);
+        // A page becomes visible only after its first frame is published.
+        const auto page=(size_t(bucket)%capacity)/pageSize;
+        if(pageEpoch[page].load(std::memory_order_relaxed)!=generation)pageEpoch[page].store(generation);
         revision.fetch_add(1);
     }
     // Message thread only. Each returned frame is coherent; a frame being
@@ -70,10 +76,13 @@ public:
     bool read(std::vector<Frame>& dest,uint64_t& seen) const {
         const auto rev=revision.load();if(rev==seen)return false;
         const auto generation=epoch.load();dest.clear();dest.reserve(capacity);
-        for(size_t i=0;i<capacity;++i){const auto& s=slots[i];const auto seq=s.seq.load();
+        for(size_t page=0;page<pageEpoch.size();++page){
+            if(pageEpoch[page].load()!=generation)continue;
+            for(size_t i=page*pageSize;i<(page+1)*pageSize;++i){const auto& s=slots[i];const auto seq=s.seq.load();
             if(seq&1u||s.generation.load()!=generation)continue;
             Frame f{s.ms.load(),s.pitch.load(),s.target.load(),s.cents.load(),s.level.load()};
             if(s.seq.load()==seq&&f.ms>=0)dest.push_back(f);
+            }
         }
         if(epoch.load()!=generation){dest.clear();return false;}
         // Slot order is already chronological until the ring wraps. The
@@ -89,6 +98,9 @@ public:
     }
 private:
     struct Slot{std::atomic<uint64_t> seq{0},generation{0};std::atomic<int64_t> ms{-1};std::atomic<float> pitch{-1},target{-1},cents{0},level{0};};
+    static constexpr size_t pageSize=256;
+    static_assert(capacity%pageSize==0);
+    std::array<std::atomic<uint64_t>,capacity/pageSize> pageEpoch{};
     std::unique_ptr<Slot[]> slots;
     std::atomic<uint64_t> epoch{1},revision{0};
     double nextBlockMs=-1.,blockRate=0.;

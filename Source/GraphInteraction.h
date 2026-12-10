@@ -1,5 +1,6 @@
 #pragma once
 #include "GraphPaintCache.h"
+#include "GraphCapture.h"
 #include "NoteContour.h"
 #include <limits>
 
@@ -89,7 +90,7 @@ template<class SampleAt> NoteStats noteStats(size_t count,SampleAt at,double sta
 struct FocusWindow {double end=0.,seconds=3.;};
 inline FocusWindow focusWindow(double start,double end,double oldest,double newest) noexcept {
     if(!std::isfinite(start)||!std::isfinite(end)||end<start)return {newest,3.};
-    const double seconds=std::clamp((end-start)*1.25,.5,123.);
+    const double seconds=std::clamp((end-start)*1.25,.5,Capture::maxViewSeconds);
     const double requested=end-start>seconds?end:(start+end)*.5+seconds*.5;
     return {boundedEnd(requested,oldest,newest,seconds),seconds};
 }
