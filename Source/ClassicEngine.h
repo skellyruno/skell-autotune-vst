@@ -59,6 +59,7 @@ public:
         detected_.store(0.f);target_.store(-1);fineTargetHz_.store(0.f);confidence_.store(0.f);cents_.store(0.f);referenceReadback_.store(reference_);
         key_.reset();keySamples_=0;publishKey();
         prepared_=true;
+        refreshMask();
         configure();
         latency_=core_.actualDelaySamples();
         core_.reset();
@@ -90,10 +91,16 @@ public:
     }
     void process(float* const* io,int channels,int frames,graph::Capture* capture=nullptr,double startMs=-1.) {
         if(!prepared_||!io||channels<1||channels>2||frames<=0||!io[0]||(channels==2&&!io[1]))return;
-        configure();
+        // Establish the scale and reference before calculating block policy.
+        // The actual core parameters are applied once per 128-sample chunk.
+        refreshMask();
+        referenceReadback_.store(reference_,std::memory_order_relaxed);
         const bool pitchActive=activeMask_!=0||manualMidi_>=0;
         const bool formantActive=std::abs(formant_)>1.e-5f||std::abs(effectiveFormant())>1.e-5f;
         const bool wet=enabled_&&(pitchActive||formantActive);
+        const auto capacity=dry_[0].size();
+        const auto delay=size_t(latency_);
+        const float pitchTarget=pitchActive?1.f:0.f,targetGain=wet?1.f:0.f;
         for(int offset=0;offset<frames;){
             const int count=std::min(128,frames-offset);
             float* q[2]{io[0]+offset,channels==2?io[1]+offset:nullptr};
@@ -104,20 +111,19 @@ public:
             configure(startMs>=0.?startMs+offset*1000./rate_:-1.);
             core_.process(q,channels,count);
             for(int i=0;i<count;++i){
-                const auto capacity=dry_[0].size();
-                const auto read=(pos_+capacity-size_t(latency_))%capacity;
+                // Native delay is smaller than the prepared ring. Avoid a
+                // variable integer division in every sample of every instance.
+                const auto read=pos_>=delay?pos_-delay:capacity-(delay-pos_);
                 for(int c=0;c<channels;++c)dry_[size_t(c)][pos_]=raw[size_t(c)][size_t(i)];
                 // An empty piano mask is truly unpitched. Independent formant
                 // colour uses the latency-aligned dry signal, with a short
                 // blend when pitch correction is enabled or disabled.
-                const float pitchTarget=pitchActive?1.f:0.f;
                 pitchBlend_+=std::clamp(pitchTarget-pitchBlend_,-fadeStep_,fadeStep_);
                 const auto source=[&](int c){const float w=q[c][i],d=dry_[size_t(c)][read];
                     return pitchBlend_==1.f?w:pitchBlend_==0.f?d:d+(w-d)*pitchBlend_;};
                 const auto legacy=colour_.process(source(0),channels==2?source(1):source(0));
                 const auto y=wideColour_.process(legacy[0],legacy[1]);
                 q[0][i]=y[0];if(channels==2)q[1][i]=y[1];
-                const float targetGain=wet?1.f:0.f;
                 fade_+=std::clamp(targetGain-fade_,-fadeStep_,fadeStep_);
                 for(int c=0;c<channels;++c){
                     const float d=dry_[size_t(c)][read],w=std::isfinite(q[c][i])?q[c][i]:d;
@@ -150,9 +156,11 @@ public:
 private:
     static float unit(float v) noexcept {return std::clamp(std::isfinite(v)?v:0.f,0.f,1.f);}
     float effectiveFormant() const noexcept{return manualFormant_==-13?wideFormant_:float(manualFormant_);}
-    void configure(double contourClock=-1.) {
+    void refreshMask() noexcept {
         const auto notes=custom_?mask_:ScaleQuantizer::approximateMask(scale_,root_);
         activeMask_=0;for(int i=0;i<12;++i)if(notes[size_t(i)])activeMask_|=uint16_t(1u<<i);
+    }
+    void configure(double contourClock=-1.) {
         snap::Params p;
         p.mode=0;p.latencyMs=0.;p.mask=activeMask_;p.refHz=reference_;
         p.manualMidi=manualMidi_;p.manualCents=manualCents_;p.contour=manualContour_;p.contourClockMs=contourClock;
