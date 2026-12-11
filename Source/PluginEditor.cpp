@@ -219,10 +219,9 @@ HumHouseVocalTuneEditor::HumHouseVocalTuneEditor(HumHouseVocalTuneProcessor &p)
   rangeBox.addItem("Soprano", 5);
   rangeBox.addItem("Alto / Tenor", 3);
   rangeBox.addItem("Low Male", 2);
-  rangeBox.addItem("Deep Bass", 6);
   rangeBox.setTextWhenNothingSelected("-");
   rangeBox.setTooltip(
-      "Soprano: 180 Hz; Alto/Tenor: 100 Hz; Low Male: 80 Hz; Deep Bass: 40 Hz. A new "
+      "Soprano: 180 Hz; Alto/Tenor: 100 Hz; Low Male: 80 Hz. A new "
       "selection uses "
       "its own range.");
   rangeBox.setName("Voice range");
@@ -232,7 +231,7 @@ HumHouseVocalTuneEditor::HumHouseVocalTuneEditor(HumHouseVocalTuneProcessor &p)
       static_cast<int>(proc.getAPVTS().getRawParameterValue("range")->load()):-1);
   rangeBox.onChange = [this] {
     const int choice = rangeBox.getSelectedId() - 1;
-    if (choice != 1 && choice != 2 && choice != 4 && choice != 5)
+    if (choice != 1 && choice != 2 && choice != 4)
       return;
     auto *parameter = proc.getAPVTS().getParameter("range");
     parameter->beginChangeGesture();
@@ -388,8 +387,15 @@ void HumHouseVocalTuneEditor::setupKnob(juce::Slider &knob,
 
 void HumHouseVocalTuneEditor::refreshVoiceType(int voice) {
   lastDisplayedVoice = voice;
+  rangeBox.setTooltip(voice==5?
+      "Legacy extended Low Male range retained from this project or host automation.":
+      "Soprano: 180 Hz; Alto/Tenor: 100 Hz; Low Male: 80 Hz. A new selection uses its own range.");
   if(voice<0)rangeBox.setSelectedId(0,juce::dontSendNotification);
-  else if (voice == 1 || voice == 2 || voice == 4 || voice == 5)
+  // Preserve the existing range-5 state and automation, but fold its
+  // display into Low Male. Refresh must never write a host parameter.
+  else if (voice == 5)
+    rangeBox.setSelectedId(2, juce::dontSendNotification);
+  else if (voice == 1 || voice == 2 || voice == 4)
     rangeBox.setSelectedId(voice + 1, juce::dontSendNotification);
   else
     rangeBox.setText("Legacy range " + juce::String(voice + 1),

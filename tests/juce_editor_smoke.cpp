@@ -298,7 +298,7 @@ static int runSmoke(int argc, char** argv)
     // Exercise the exact production popup content (not a mockup), including
     // all 12 pitch-class callbacks, enharmonic label switches and clear.
     auto* picker=dynamic_cast<humtune::RootKeyPicker*>(root);
-    if(!picker||scaleCombo->getNumItems()!=8||voiceCombo->getNumItems()!=4)return 165;
+    if(!picker||scaleCombo->getNumItems()!=8||voiceCombo->getNumItems()!=3)return 165;
     const juce::StringArray expectedScales{"Major","Minor","Chromatic","Major Pentatonic","Minor Pentatonic","Blues","Phrygian","Custom"};
     for(int i=0;i<expectedScales.size();++i)
         if(scaleCombo->getItemText(i)!=expectedScales[i])return 166;
@@ -780,20 +780,31 @@ static int runSmoke(int argc, char** argv)
     keyCombo->setSelectedId(3,juce::sendNotificationSync);
     if(!processor.usesCustomScale()||!piano[0]->getToggleState()||piano[1]->getToggleState())return 228;
     keyCombo->setSelectedId(1,juce::sendNotificationSync);
-    // Deep Bass exposes the existing 40 Hz range without changing IDs or defaults.
-    voiceCombo->setSelectedId(6,juce::sendNotificationSync);
-    if(voiceCombo->getText()!="Deep Bass"||processor.getAPVTS().getRawParameterValue("range")->load()!=5.f||
-       processor.getAPVTS().getRawParameterValue("rangeProtection")->load()!=0.f)return 257;
+    // Old range-5 projects keep the exact state and DSP; the selector
+    // displays Low Male without exposing a fourth choice or writing state.
     {
-        juce::MemoryBlock state;processor.getStateInformation(state);
+        auto legacy=std::make_unique<HumHouseVocalTuneProcessor>();
+        auto* rangeParam=legacy->getAPVTS().getParameter("range");
+        rangeParam->setValueNotifyingHost(rangeParam->convertTo0to1(5.f));
+        legacy->getAPVTS().getParameter("rangeProtection")->setValueNotifyingHost(0.f);
+        legacy->chooseSelection(HumHouseVocalTuneProcessor::VoiceSelected,true);
+        juce::MemoryBlock state;legacy->getStateInformation(state);
         auto restored=std::make_unique<HumHouseVocalTuneProcessor>();
         restored->setStateInformation(state.getData(),int(state.getSize()));
-        if(restored->getAPVTS().getRawParameterValue("range")->load()!=5.f||
+        std::unique_ptr<juce::AudioProcessorEditor> legacyEditor(restored->createEditor());
+        if(!legacyEditor)return 258;
+        juce::ComboBox* legacyRange=nullptr;
+        for(int i=0;i<legacyEditor->getNumChildComponents();++i){auto* child=legacyEditor->getChildComponent(i);
+            if(child->getName()=="Voice range")legacyRange=dynamic_cast<juce::ComboBox*>(child);}
+        if(!legacyRange||legacyRange->getNumItems()!=3||legacyRange->getSelectedId()!=2||
+           restored->getAPVTS().getRawParameterValue("range")->load()!=5.f||
            restored->getAPVTS().getRawParameterValue("rangeProtection")->load()!=0.f||
            !restored->hasSelection(HumHouseVocalTuneProcessor::VoiceSelected))return 258;
     }
     voiceCombo->setSelectedId(2,juce::sendNotificationSync);
-    if(!processor.hasSelection(HumHouseVocalTuneProcessor::VoiceSelected)||voiceCombo->getNumItems()!=4)return 163;
+    if(!processor.hasSelection(HumHouseVocalTuneProcessor::VoiceSelected)||voiceCombo->getNumItems()!=3||
+       processor.getAPVTS().getRawParameterValue("range")->load()!=1.f||
+       processor.getAPVTS().getRawParameterValue("rangeProtection")->load()!=0.f)return 163;
     scaleCombo->setSelectedId(1,juce::sendNotificationSync);
     auto* toggle=dynamic_cast<juce::ToggleButton*>(power);if(!toggle)return 224;
     PitchGraphView* graphView=nullptr;for(int i=0;i<editor->getNumChildComponents();++i)if(auto* pg=dynamic_cast<PitchGraphView*>(editor->getChildComponent(i)))graphView=pg;
@@ -820,17 +831,24 @@ static int runSmoke(int argc, char** argv)
         const int width=combo->popupWidth();int y=0;
         std::vector<std::unique_ptr<juce::PopupMenu::CustomComponent>> rows;
         for(int i=0;i<combo->getNumItems();++i){auto row=combo->makeRow(i,width);y+=row->getHeight();rows.push_back(std::move(row));}
-        juce::Image menu(juce::Image::ARGB,width,y,true);juce::Graphics graphics(menu);
-        graphics.fillAll(combo->findColour(juce::PopupMenu::backgroundColourId));y=0;
-        // Detached custom rows are not visible yet; paint the actual row code
-        // directly instead of capturing an invisible component's empty image.
-        for(auto& row:rows){
-            juce::Image shot(juce::Image::ARGB,width,row->getHeight(),true);
-            juce::Graphics rowGraphics(shot);row->paint(rowGraphics);
-            bool ink=false;for(int py=0;py<shot.getHeight()&&!ink;++py)for(int px=0;px<shot.getWidth();++px)
-                if(shot.getPixelAt(px,py).getAlpha()>0){ink=true;break;}
-            if(!ink)return 230;
-            graphics.drawImageAt(shot,0,y);y+=row->getHeight();
+        // Use CPU-backed surfaces and finish painting before reading pixels.
+        // Native GPU images may not expose completed drawing while Graphics
+        // is alive. Test visible foreground contrast rather than alpha alone.
+        const auto background=combo->findColour(juce::PopupMenu::backgroundColourId).withAlpha(1.f);
+        juce::Image menu(juce::Image::RGB,width,y,true,juce::SoftwareImageType{});
+        {
+            juce::Graphics graphics(menu);graphics.fillAll(background);y=0;
+            for(auto& row:rows){
+                juce::Image shot(juce::Image::RGB,width,row->getHeight(),true,juce::SoftwareImageType{});
+                {juce::Graphics rowGraphics(shot);rowGraphics.fillAll(background);row->paint(rowGraphics);}
+                int ink=0;
+                for(int py=0;py<shot.getHeight();++py)for(int px=0;px<shot.getWidth();++px){
+                    const auto c=shot.getPixelAt(px,py);
+                    if(std::abs(int(c.getRed())-background.getRed())+std::abs(int(c.getGreen())-background.getGreen())+std::abs(int(c.getBlue())-background.getBlue())>48)++ink;
+                }
+                if(ink<5){std::cerr<<"FAIL blank selector row: "<<row->getName()<<"\n";return 230;}
+                graphics.drawImageAt(shot,0,y);y+=row->getHeight();
+            }
         }
         juce::FileOutputStream stream(outputDir.getChildFile(combo==scalePreview?"skellytune-scale-menu.png":"skellytune-input-menu.png"));juce::PNGImageFormat png;
         if(!stream.openedOk()||!png.writeImageToStream(menu,stream))return 231;
