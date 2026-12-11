@@ -1,48 +1,324 @@
-name: Build plugin artifacts
+name: Windows VST3 release package
 
 on:
   push:
-    branches: [main, master]
+    branches: [main, master, devin/1778052783-initial-plugin]
   pull_request:
   workflow_dispatch:
   release:
     types: [published]
 
-permissions:
-  contents: write
+permissions: {}
+
+concurrency:
+  group: skellytune-${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.ref != 'main' && github.event.pull_request.head.ref != 'master' && github.event.pull_request.head.ref != 'production' && !startsWith(github.event.pull_request.head.ref, 'release/') && github.event.pull_request.base.ref != 'production' && !startsWith(github.event.pull_request.base.ref, 'release/') }}
 
 jobs:
-  build:
-    name: Windows (VST3 + Standalone)
-    runs-on: windows-2022
+  classic-regression:
+    name: Active Classic DSP regression
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v6
+      - run: cmake -S . -B build-classic -DSKELLYTUNE_CLASSIC_TESTS_ONLY=ON -DCMAKE_BUILD_TYPE=Release
+      - run: cmake --build build-classic --parallel 2
+      - run: ctest --test-dir build-classic --output-on-failure
+  dsp-regression:
+    name: Offline DSP regression (Release)
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions: {}
+    steps:
+      - uses: actions/checkout@v6
+      - name: Configure offline DSP regressions
+        run: cmake -S . -B build-dsp -DSKELLYTUNE_DSP_TESTS_ONLY=ON -DCMAKE_BUILD_TYPE=Release
+      - name: Build offline DSP regression executables
+        run: cmake --build build-dsp --config Release --parallel 6
+      - name: Run offline DSP regressions
+        run: ctest --test-dir build-dsp -C Release --output-on-failure --parallel 6
 
+      - name: Report actual formant direction and fundamental invariance
+        run: ctest --test-dir build-dsp -C Release -V -R formant_direction_regression
+
+      # These synthetic callback timings are machine-dependent diagnostics,
+      # not audio quality or FL Studio CPU measurements. Do not gate releases
+      # on hard percentage thresholds from shared hosted runners.
+      - name: Record synthetic callback duty and p99 baseline
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p reports/cpu
+          csv=reports/cpu/synthetic-callback-2026-11-22.csv
+          echo "rate,block,low,formants,range,source_hz,latency,duty,p99_seconds,max_seconds,p99_deadline_fraction,max_deadline_fraction,late_callbacks,callbacks,peak,pitch_motion" > "$csv"
+          for config in \
+              "44100 127 0 0 2 3 1" \
+              "48000 128 0 0 2 3 1" \
+              "48000 128 1 0 2 3 1" \
+              "48000 128 0 1 2 3 1" \
+              "48000 128 1 1 2 3 1" \
+              "96000 512 1 0 2 3 1"; do
+            read -r rate block low formants range seconds pitchMotion <<< "$config"
+            ./build-dsp/realtime_stress_benchmark "$rate" "$block" "$low" "$formants" "$range" "$seconds" "$pitchMotion" | tail -n 1 >> "$csv"
+          done
+          cat "$csv"
+
+      - name: Upload synthetic CPU measurement CSV
+        if: always()
+        uses: actions/upload-artifact@v6
+        with:
+          name: SkellyTune-synthetic-callback-cpu
+          path: reports/cpu/*.csv
+          if-no-files-found: warn
+          retention-days: 30
+
+  blender-assets:
+    name: Bake original Blender 3D artwork
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/cache@v4
+        id: artwork-cache
+        with:
+          path: reports/blender
+          key: skellytune-blender-ubuntu24-v2-${{ hashFiles('scripts/bake_skellytune.py', 'scripts/dial_sculpt.py', 'scripts/anatomy_sculpt.py', 'scripts/rig3d_bake.py', 'scripts/rig3d_export.py', 'scripts/assemble_skellytune_atlas.py') }}
+      - name: Install offline asset authoring tools on cache miss
+        if: steps.artwork-cache.outputs.cache-hit != 'true'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends blender python3-pil
+      - name: Bake and validate original 3D artwork
+        if: steps.artwork-cache.outputs.cache-hit != 'true'
+        env:
+          SKELLY_BLENDER_NO_DENOISE: '1'
+        run: |
+          blender --version
+          blender -b -t 4 --python-exit-code 1 --python scripts/bake_skellytune.py -- reports/blender
+          /usr/bin/python3 scripts/assemble_skellytune_atlas.py reports/blender
+          blender -b -t 4 --python-exit-code 1 --python scripts/rig3d_bake.py -- reports/blender/rigs
+      - name: Test actual 3D geometry skinning and rasterization
+        run: |
+          mkdir -p reports/rig3d
+          c++ -O3 -std=c++20 -UNDEBUG -ISource tests/rig3d_regression.cpp -o reports/rig3d/regression
+          set -o pipefail
+          for stage in 00 04 08; do
+            case "$stage" in 00) h=0 ;; 04) h=0.5 ;; 08) h=1 ;; esac
+            reports/rig3d/regression "reports/blender/rigs/rig_${stage}.sk3d" "reports/rig3d/pose_${stage}_" "$h"
+          done | tee reports/rig3d/results.txt
+          c++ -O3 -std=c++20 -UNDEBUG -Wall -Wextra -Werror -ISource tests/morph_regression.cpp -o reports/rig3d/morph
+          reports/rig3d/morph reports/blender/rigs/rig_00.sk3d reports/blender/rigs/rig_08.sk3d reports/rig3d/morph_ | tee reports/rig3d/morph-results.txt
+      - name: Upload verified experimental 3D assets
+        uses: actions/upload-artifact@v6
+        with:
+          name: SkellyTune-Blender-rigs
+          path: reports/blender/rigs/*.sk3d
+          if-no-files-found: error
+      - name: Upload Blender armature projects and regression evidence
+        uses: actions/upload-artifact@v6
+        with:
+          name: SkellyTune-3D-armature-evidence
+          path: |
+            reports/blender/rigs/*.blend
+            reports/blender/rigs/rig_manifest.json
+            reports/rig3d/*.rgba
+            reports/rig3d/results.txt
+            reports/rig3d/morph-results.txt
+          if-no-files-found: error
+          retention-days: 30
+      - name: Upload authoring scripts for reproducible offline bake
+        if: always()
+        uses: actions/upload-artifact@v6
+        with:
+          name: SkellyTune-Blender-authoring-source
+          path: |
+            scripts/bake_skellytune.py
+            scripts/dial_sculpt.py
+            scripts/anatomy_sculpt.py
+            scripts/rig3d_bake.py
+            scripts/rig3d_export.py
+            scripts/assemble_skellytune_atlas.py
+          if-no-files-found: error
+      - name: Upload validated atlas
+        uses: actions/upload-artifact@v6
+        with:
+          name: SkellyTune-Blender-atlas
+          path: reports/blender/atlas.png
+          if-no-files-found: error
+      - name: Upload editable Blender scenes and render evidence
+        uses: actions/upload-artifact@v6
+        with:
+          name: SkellyTune-Blender-scenes
+          path: |
+            reports/blender/*.blend
+            reports/blender/atlas.json
+            reports/blender/body_*.png
+            reports/blender/head_*.png
+            reports/blender/orb.png
+            reports/blender/knob.png
+          if-no-files-found: error
+          retention-days: 30
+
+  build:
+    name: Windows x64 VST3
+    needs: [blender-assets, classic-regression]
+    runs-on: windows-2022
+    timeout-minutes: 60
+    permissions:
+      contents: read
     steps:
       - uses: actions/checkout@v6
 
-      - name: Configure
-        run: cmake -S . -B build -A x64
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.12'
 
-      - name: Build
-        run: cmake --build build --config Release -j
+      - name: Test release packaging and workflow contracts
+        run: python -m unittest discover -s tests -p "test_*.py" -v
 
-      - name: Package Windows zip
+      - name: Require owner-approved identity before public release assets
+        if: github.event_name == 'release'
+        run: python scripts/package_vst3.py --identity release/identity.json --check-release-approval
+
+      - name: Block public release until MetaTune linked-source licensing is approved
+        if: github.event_name == 'release'
+        run: exit 1
+
+      - name: Download validated Blender artwork
+        uses: actions/download-artifact@v4
+        with:
+          name: SkellyTune-Blender-atlas
+          path: Assets/Blender
+
+      - name: Download verified experimental armature assets for PR tests
+        if: github.event_name == 'pull_request'
+        uses: actions/download-artifact@v4
+        with:
+          name: SkellyTune-Blender-rigs
+          path: Assets/Blender
+
+      - name: Retrieve pinned Quick4 native QA headers
+        uses: actions/checkout@v6
+        with:
+          repository: skellyruno/quick4
+          ref: b0c9aebdb07f7aee6b9b76fb8e0b03b93e757547
+          path: .quick4
+          sparse-checkout: include/quick4
+          persist-credentials: false
+
+      - name: Configure Windows x64
+        run: cmake -S . -B build -A x64 -DSKELLYTUNE_REQUIRE_BLENDER_ASSETS=ON -DSKELLYTUNE_ENABLE_3D_RIG=${{ github.event_name == 'pull_request' && 'ON' || 'OFF' }} -DSKELLYTUNE_QUICK4_INCLUDE="$env:GITHUB_WORKSPACE/.quick4/include"
+
+      - name: Build VST3 target only
+        run: cmake --build build --config Release --target HumHouseVocalTune_VST3 --parallel 2
+
+      - name: Render genuine JUCE UI and verify retune knob direction
         shell: pwsh
         run: |
-          New-Item -ItemType Directory -Force -Path artifacts
-          $vst3 = "build\HumHouseVocalTune_artefacts\Release\VST3\SkellyTune.vst3"
-          if (-not (Test-Path $vst3)) { throw "SkellyTune VST3 bundle missing: $vst3" }
-          Compress-Archive -Path $vst3 -DestinationPath "artifacts\SkellyTune-Windows-x64.zip" -Force
+          cmake --build build --config Release --target skellytune_editor_smoke --parallel 2
+          $env:SKELLYTUNE_SOURCE_COMMIT = (git rev-parse HEAD)
+          & "build/Release/skellytune_editor_smoke.exe" "reports/ui"
+          $code = $LASTEXITCODE
+          Write-Host "Native editor exit code: $code"
+          if ($code -ne 0) { exit $code }
 
-      - name: Upload Windows artifacts
+      - name: Upload real editor screenshots
+        if: always()
         uses: actions/upload-artifact@v6
         with:
-          name: SkellyTune-Windows-x64
-          path: artifacts/*
+          name: SkellyTune-editor-screenshots
+          path: |
+            reports/ui/**/*.png
+            reports/ui/**/*.json
+            reports/ui/native-render-timing.csv
+          if-no-files-found: warn
+          retention-days: 30
+
+      # Git for Windows runners do not always ship the unzip command used
+      # by the upstream composite action. Use native extraction instead.
+      - name: Prepare pinned Windows pluginval
+        id: pluginval-setup
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $dir = Join-Path $env:RUNNER_TEMP 'skelly-pluginval-v2.0.0-beta3'
+          New-Item -ItemType Directory -Force -Path $dir | Out-Null
+          $zip = Join-Path $dir 'pluginval.zip'
+          Invoke-WebRequest -Uri 'https://github.com/Tracktion/pluginval/releases/download/v2.0.0-beta3/pluginval_Windows.zip' -OutFile $zip
+          Expand-Archive -LiteralPath $zip -DestinationPath $dir -Force
+          $exe = @(Get-ChildItem -LiteralPath $dir -Filter pluginval.exe -File -Recurse)
+          if ($exe.Count -ne 1) { throw 'Expected exactly one extracted pluginval.exe' }
+          $path = $exe[0].FullName.Replace('\', '/')
+          "path=$path" >> $env:GITHUB_OUTPUT
+
+      - name: Validate VST3 with pluginval strictness 5
+        uses: Tracktion/pluginval/validate@v2.0.0-beta3
+        with:
+          plugins: |
+            build/HumHouseVocalTune_artefacts/Release/VST3/SkellyTune.vst3
+          strictness-level: 5
+          args: --skip-gui-tests
+          report-dir: reports/pluginval
+          pluginval-version: v2.0.0-beta3
+          pluginval-path: ${{ steps.pluginval-setup.outputs.path }}
+
+      - name: Upload pluginval report
+        if: always()
+        uses: actions/upload-artifact@v6
+        with:
+          name: SkellyTune-pluginval-report
+          path: reports/pluginval/
+          if-no-files-found: warn
+          retention-days: 30
+
+      - name: Normalize metadata and create verified VST3 preview ZIP
+        shell: pwsh
+        run: >-
+          python scripts/package_vst3.py
+          --identity release/identity.json
+          --cmake CMakeLists.txt
+          --bundle build/HumHouseVocalTune_artefacts/Release/VST3/SkellyTune.vst3
+          --output artifacts/SkellyTune-Windows-x64.zip
+
+      # Owner authorized this engineering preview on PR #10 only.
+      # Public repository artifacts are accessible to other authenticated users.
+      # Commercial release and identity/licensing approval remain separate.
+      - name: Assemble matching preview source and license materials
+        if: ${{ github.event_name == 'pull_request' && github.event.pull_request.number == 10 && github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.head.ref == 'fix/skellytune-og-trusted-motion-20261122' && github.repository == 'skellyruno/skell-autotune-vst' }}
+        shell: pwsh
+        run: |
+          python scripts/prepare_preview_sources.py --build build --output artifacts/preview-source
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+      - name: Upload verified Windows VST3 preview
+        if: ${{ github.event_name == 'pull_request' && github.event.pull_request.number == 10 && github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.head.ref == 'fix/skellytune-og-trusted-motion-20261122' && github.repository == 'skellyruno/skell-autotune-vst' }}
+        uses: actions/upload-artifact@v6
+        with:
+          name: SkellyTune-Windows-VST3
+          path: artifacts/
+          if-no-files-found: error
           retention-days: 7
 
-      # ---------- Release assets ----------
-      - name: Attach release assets
-        if: github.event_name == 'release'
+  publish:
+    name: Attach owner-approved release assets
+    if: ${{ false }} # research-only MetaTune integration; release blocked
+    needs: [build, dsp-regression]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: SkellyTune-Windows-VST3
+          path: artifacts
+
+      - name: Attach VST3 ZIP and SHA-256 sidecar
         uses: softprops/action-gh-release@v2
         with:
           files: artifacts/*
+          fail_on_unmatched_files: true
+          generate_release_notes: false

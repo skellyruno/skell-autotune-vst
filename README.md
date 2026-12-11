@@ -1,32 +1,25 @@
-# SkellyTune 1.1.2 Beta 5
+# SkellyTune
 
-SkellyTune is a JUCE vocal pitch corrector with Standard and experimental Low Latency modes, formant preservation, and a compact editor. This version includes the 700 × 680 layout with A4 in the pitch readout, revised piano, smoother Standard pitch transitions, and an SSE2 pitch-detector optimization.
+**Skelly Audios · Real-time vocal pitch correction · Windows x64 VST3**
 
-Build the Windows VST3 and Standalone with Visual Studio and CMake:
+SkellyTune is a dedicated, low-latency vocal tuner powered by the Classic engine from SkellyTune Playground. It pairs a hardware-inspired automatic tuner with a DAW-synchronized pitch graph.
 
-```sh
-cmake -S . -B build -A x64
-cmake --build build --config RelWithDebInfo --parallel
-```
+## Features
 
-Run portable DSP checks:
+- Classic pitch correction at its native minimum delay (10 samples at 48 kHz, approximately 0.208 ms).
+- Retune, Humanize, selectable voice range, key, scale and an editable piano note mask.
+- Independent formant-envelope shifting from −12 to +12 semitones, with neutral at zero.
+- A4 reference: drag vertically, double-click to reset, or right-click for exact entry.
+- Four hardware material themes; click the Skelly emblem to cycle. Steel is the default. Reduced motion is available in Settings.
+- Settings → Graph: captured pitch, target, estimated correction and host-time note edits, with split/join, undo/redo, zoom and navigation.
+- Windows SkellKey same-session key/scale/A4 integration, without requiring a separate Hub.
 
-```sh
-cmake -S . -B build-dsp -DSKELLYTUNE_DSP_TESTS_ONLY=ON
-cmake --build build-dsp --config Release --parallel
-ctest --test-dir build-dsp -C Release --output-on-failure
-```
+## Engineering previews
 
-The full 60-test suite uses nine real-vocal regressions whose audio excerpts are supplied separately. CMake reports which tests require those local fixtures. The beta has known transition outliers on the G vocal and callback spikes during fast automation at 96 kHz / 64 samples.
-## Automatic SkellKey Send to Tune (Windows)
+See [the active development PR](https://github.com/skellyruno/skell-autotune-vst/pull/10) and its verified Windows workflow artifacts. Extract the engineering ZIP and install the `SkellyTune.vst3` bundle in your VST3 directory, then rescan your DAW. Preserve a known-good build before replacing it.
 
-Insert SkellKey and SkellyTune in your DAW, let SkellKey detect a key and
-click **SEND TO TUNE**. SkellyTune automatically receives Key, Major/Minor
-Scale and A4 through a built-in same-session SkellCore shared-memory link.
-**No Hub, Python, third-party app, internet or extra plugin control is needed.**
-Unconfirmed keys are not sent. The message-thread receiver updates the
-existing `rootNote`, `scaleType`, `scaleExtension` and `referenceFreq`
-automation parameters and keeps an explicitly customized 12-note piano mask
-untouched. Presets, plugin identity and audio-thread DSP are unchanged.
-Normal sender shutdown withdraws its announcement; crashes expire after five
-seconds. The optional legacy Hub remains available on non-Windows hosts.
+**Status:** Engineering preview. Commercial distribution approval and physical DAW validation are separate from CI. The graph stores pitch telemetry and note edits, not recorded audio; it is not an ARA editor. See [development and release notes](docs/DEVELOPMENT.md).
+
+## Development
+
+Requires C++20, CMake, Python 3, and pinned JUCE 8.0.4. See [build, test and Quick4 instructions](docs/DEVELOPMENT.md), [artwork authoring](docs/BLENDER_ARTWORK.md) and [historical engineering archive](docs/HISTORY.md). The exact Classic source recovery and notices are documented in [third_party/classic/PROVENANCE.md](third_party/classic/PROVENANCE.md).

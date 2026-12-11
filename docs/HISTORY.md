@@ -1,0 +1,47 @@
+# Historical engineering archive
+
+The current product is standalone SkellyTune Classic. Superseded research and UI journals were removed from the active working tree, not rewritten out of Git. The original files are available at [the last verified baseline](https://github.com/skellyruno/skell-autotune-vst/tree/8532f44ebcf4d37f66b2b047ea12056609e45ad2).
+
+The historical DSP implementations and their regression tests remain in the repository; the public release gate is unchanged.
+
+## Archived documents
+
+- [docs/ACTIVE_OG_SKELLYTUNE.md](https://github.com/skellyruno/skell-autotune-vst/blob/8532f44ebcf4d37f66b2b047ea12056609e45ad2/docs/ACTIVE_OG_SKELLYTUNE.md)
+- [docs/BRANCH_RECONCILIATION.md](https://github.com/skellyruno/skell-autotune-vst/blob/8532f44ebcf4d37f66b2b047ea12056609e45ad2/docs/BRANCH_RECONCILIATION.md)
+- [docs/BRAND_GREEN_AND_DIALS.md](https://github.com/skellyruno/skell-autotune-vst/blob/8532f44ebcf4d37f66b2b047ea12056609e45ad2/docs/BRAND_GREEN_AND_DIALS.md)
+- [docs/CERAMIC_DIALS_AND_RUNE_DEPTH.md](https://github.com/skellyruno/skell-autotune-vst/blob/8532f44ebcf4d37f66b2b047ea12056609e45ad2/docs/CERAMIC_DIALS_AND_RUNE_DEPTH.md)
+- [docs/CLEAN_OPTICS_FRAME_COST.md](https://github.com/skellyruno/skell-autotune-vst/blob/8532f44ebcf4d37f66b2b047ea12056609e45ad2/docs/CLEAN_OPTICS_FRAME_COST.md)
+- [docs/COMPACT_EDITOR_ANATOMY.md](https://github.com/skellyruno/skell-autotune-vst/blob/8532f44ebcf4d37f66b2b047ea12056609e45ad2/docs/COMPACT_EDITOR_ANATOMY.md)
+- [docs/COMPACT_PIANO_ORB.md](https://github.com/skellyruno/skell-autotune-vst/blob/8532f44ebcf4d37f66b2b047ea12056609e45ad2/docs/COMPACT_PIANO_ORB.md)
+- [docs/FINAL_HARDWARE_CRAFT_20261205.md](https://github.com/skellyruno/skell-autotune-vst/blob/8532f44ebcf4d37f66b2b047ea12056609e45ad2/docs/FINAL_HARDWARE_CRAFT_20261205.md)
+- [docs/FIXED_LIVE_LATENCY_20261204.md](https://github.com/skellyruno/skell-autotune-vst/blob/8532f44ebcf4d37f66b2b047ea12056609e45ad2/docs/FIXED_LIVE_LATENCY_20261204.md)
+- [docs/FL_STUDIO_FEEDBACK_GRAPH_PHASE1_20261206.md](https://github.com/skellyruno/skell-autotune-vst/blob/8532f44ebcf4d37f66b2b047ea12056609e45ad2/docs/FL_STUDIO_FEEDBACK_GRAPH_PHASE1_20261206.md)
+- [docs/HUMANIZE_SURFACE_STUDY.md](https://github.com/skellyruno/skell-autotune-vst/blob/8532f44ebcf4d37f66b2b047ea12056609e45ad2/docs/HUMANIZE_SURFACE_STUDY.md)
+- [docs/HUMANIZE_TRANSITION_OPACITY.md](https://github.com/skellyruno/skell-autotune-vst/blob/8532f44ebcf4d37f66b2b047ea12056609e45ad2/docs/HUMANIZE_TRANSITION_OPACITY.md)
+- [docs/MACHINED_DIALS_ENAMEL_BADGE_20261204.md](https://github.com/skellyruno/skell-autotune-vst/blob/8532f44ebcf4d37f66b2b047ea12056609e45ad2/docs/MACHINED_DIALS_ENAMEL_BADGE_20261204.md)
+- [docs/METATUNE25_INTEGRATION.md](https://github.com/skellyruno/skell-autotune-vst/blob/8532f44ebcf4d37f66b2b047ea12056609e45ad2/docs/METATUNE25_INTEGRATION.md)
+- [docs/OG_DSP_INVALID_HOP_2026-11-23.md](https://github.com/skellyruno/skell-autotune-vst/blob/8532f44ebcf4d37f66b2b047ea12056609e45ad2/docs/OG_DSP_INVALID_HOP_2026-11-23.md)
+- [docs/OG_FORMANT_DIRECTION_2026-11-23.md](https://github.com/skellyruno/skell-autotune-vst/blob/8532f44ebcf4d37f66b2b047ea12056609e45ad2/docs/OG_FORMANT_DIRECTION_2026-11-23.md)
+- [docs/OG_UI_2026-11-23_BLACK_CHASSIS_KNOBS.md](https://github.com/skellyruno/skell-autotune-vst/blob/8532f44ebcf4d37f66b2b047ea12056609e45ad2/docs/OG_UI_2026-11-23_BLACK_CHASSIS_KNOBS.md)
+- [docs/OG_UI_2026-11-23_HUMANIZE_FORMANT.md](https://github.com/skellyruno/skell-autotune-vst/blob/8532f44ebcf4d37f66b2b047ea12056609e45ad2/docs/OG_UI_2026-11-23_HUMANIZE_FORMANT.md)
+- [docs/OG_UI_2026-11-23_SURFACE_LIGHTNING.md](https://github.com/skellyruno/skell-autotune-vst/blob/8532f44ebcf4d37f66b2b047ea12056609e45ad2/docs/OG_UI_2026-11-23_SURFACE_LIGHTNING.md)
+- [docs/OG_UI_20_IMPROVEMENTS_20261122.md](https://github.com/skellyruno/skell-autotune-vst/blob/8532f44ebcf4d37f66b2b047ea12056609e45ad2/docs/OG_UI_20_IMPROVEMENTS_20261122.md)
+- [docs/OPTICAL_GLASS_ANATOMY_FINISH.md](https://github.com/skellyruno/skell-autotune-vst/blob/8532f44ebcf4d37f66b2b047ea12056609e45ad2/docs/OPTICAL_GLASS_ANATOMY_FINISH.md)
+- [docs/ORIGINAL_CERAMIC_DIALS_20261204.md](https://github.com/skellyruno/skell-autotune-vst/blob/8532f44ebcf4d37f66b2b047ea12056609e45ad2/docs/ORIGINAL_CERAMIC_DIALS_20261204.md)
+- [docs/OWNER_EMBLEM_ENGRAVED_DIALS_20261205.md](https://github.com/skellyruno/skell-autotune-vst/blob/8532f44ebcf4d37f66b2b047ea12056609e45ad2/docs/OWNER_EMBLEM_ENGRAVED_DIALS_20261205.md)
+- [docs/PREMIUM_UI_FINISH_20261205.md](https://github.com/skellyruno/skell-autotune-vst/blob/8532f44ebcf4d37f66b2b047ea12056609e45ad2/docs/PREMIUM_UI_FINISH_20261205.md)
+- [docs/REFERENCE_DARK_DIALS_20261205.md](https://github.com/skellyruno/skell-autotune-vst/blob/8532f44ebcf4d37f66b2b047ea12056609e45ad2/docs/REFERENCE_DARK_DIALS_20261205.md)
+- [docs/REFERENCE_SILVER_UI_20261205.md](https://github.com/skellyruno/skell-autotune-vst/blob/8532f44ebcf4d37f66b2b047ea12056609e45ad2/docs/REFERENCE_SILVER_UI_20261205.md)
+- [docs/RUNE_BOWL_VISUAL_REDESIGN.md](https://github.com/skellyruno/skell-autotune-vst/blob/8532f44ebcf4d37f66b2b047ea12056609e45ad2/docs/RUNE_BOWL_VISUAL_REDESIGN.md)
+- [docs/SKELLIERE_DIAL_TRIAL_20261204.md](https://github.com/skellyruno/skell-autotune-vst/blob/8532f44ebcf4d37f66b2b047ea12056609e45ad2/docs/SKELLIERE_DIAL_TRIAL_20261204.md)
+- [docs/SKELLYTUNE_GUNMETAL_DIALS_20261204.md](https://github.com/skellyruno/skell-autotune-vst/blob/8532f44ebcf4d37f66b2b047ea12056609e45ad2/docs/SKELLYTUNE_GUNMETAL_DIALS_20261204.md)
+- [docs/SKELL_CANONICAL_EMBLEM.md](https://github.com/skellyruno/skell-autotune-vst/blob/8532f44ebcf4d37f66b2b047ea12056609e45ad2/docs/SKELL_CANONICAL_EMBLEM.md)
+- [docs/SOLID_EMBLEM_ANATOMY_PASS.md](https://github.com/skellyruno/skell-autotune-vst/blob/8532f44ebcf4d37f66b2b047ea12056609e45ad2/docs/SOLID_EMBLEM_ANATOMY_PASS.md)
+- [docs/UI_POLISH_R4_20261204.md](https://github.com/skellyruno/skell-autotune-vst/blob/8532f44ebcf4d37f66b2b047ea12056609e45ad2/docs/UI_POLISH_R4_20261204.md)
+- [docs/UI_RELEASE_VISUAL_PASS.md](https://github.com/skellyruno/skell-autotune-vst/blob/8532f44ebcf4d37f66b2b047ea12056609e45ad2/docs/UI_RELEASE_VISUAL_PASS.md)
+- [docs/VISUAL_FINISH_AND_COMPACT_TYPE.md](https://github.com/skellyruno/skell-autotune-vst/blob/8532f44ebcf4d37f66b2b047ea12056609e45ad2/docs/VISUAL_FINISH_AND_COMPACT_TYPE.md)
+- [CODEX_HANDOFF.md](https://github.com/skellyruno/skell-autotune-vst/blob/8532f44ebcf4d37f66b2b047ea12056609e45ad2/CODEX_HANDOFF.md)
+- [CODEX_TASKS.md](https://github.com/skellyruno/skell-autotune-vst/blob/8532f44ebcf4d37f66b2b047ea12056609e45ad2/CODEX_TASKS.md)
+- [V39-STEREO-PHASE-LINK-RELEASE.md](https://github.com/skellyruno/skell-autotune-vst/blob/8532f44ebcf4d37f66b2b047ea12056609e45ad2/V39-STEREO-PHASE-LINK-RELEASE.md)
+- [JUCE-BUILD-FIX.md](https://github.com/skellyruno/skell-autotune-vst/blob/8532f44ebcf4d37f66b2b047ea12056609e45ad2/JUCE-BUILD-FIX.md)
+- [INCOMING-ONSET-NOTICES.md](https://github.com/skellyruno/skell-autotune-vst/blob/8532f44ebcf4d37f66b2b047ea12056609e45ad2/INCOMING-ONSET-NOTICES.md)
