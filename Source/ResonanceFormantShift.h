@@ -114,8 +114,14 @@ public:
             const float y=from+(to-from)*mix;output[0]=output[1]=std::isfinite(y)?y:input[0];
         }else{
             const float* l=history[0].data()+position;const float* r=history[1].data()+position;
-            const auto from=identity[active]?std::array<float,2>{input[0],input[1]}:dotStereo(coeff[active].data(),l,r,taps);
-            const auto to=!transition?from:identity[1-active]?std::array<float,2>{input[0],input[1]}:dotStereo(coeff[1-active].data(),l,r,taps);
+            std::array<float,2> from,to;
+            if(rate>=192000.&&transition&&!identity[active]&&!identity[1-active]){
+                const auto both=dotStereoPair(coeff[active].data(),coeff[1-active].data(),l,r,taps);
+                from=both[0];to=both[1];
+            }else{
+                from=identity[active]?std::array<float,2>{input[0],input[1]}:dotStereo(coeff[active].data(),l,r,taps);
+                to=!transition?from:identity[1-active]?std::array<float,2>{input[0],input[1]}:dotStereo(coeff[1-active].data(),l,r,taps);
+            }
             for(int c=0;c<2;++c){const float y=from[c]+(to[c]-from[c])*mix;output[c]=std::isfinite(y)?y:input[c];}
         }
         // Preserve the already tuned excitation during high-band-dominant
@@ -173,6 +179,26 @@ private:
         for(;i<n;++i){left+=a[i]*l[i];right+=a[i]*r[i];}return {left,right};
 #else
         return {dot(a,l,n),dot(a,r,n)};
+#endif
+    }
+    static std::array<std::array<float,2>,2> dotStereoPair(const float* a,const float* b,const float* l,const float* r,int n) noexcept {
+#if defined(__SSE2__) || defined(_M_X64)
+        __m128 al0=_mm_setzero_ps(),al1=al0,ar0=al0,ar1=al0,bl0=al0,bl1=al0,br0=al0,br1=al0;
+        int i=0;
+        for(;i+7<n;i+=8){
+            const auto l0=_mm_loadu_ps(l+i),l1=_mm_loadu_ps(l+i+4),r0=_mm_loadu_ps(r+i),r1=_mm_loadu_ps(r+i+4);
+            const auto a0=_mm_loadu_ps(a+i),a1=_mm_loadu_ps(a+i+4),b0=_mm_loadu_ps(b+i),b1=_mm_loadu_ps(b+i+4);
+            al0=_mm_add_ps(al0,_mm_mul_ps(a0,l0));al1=_mm_add_ps(al1,_mm_mul_ps(a1,l1));
+            ar0=_mm_add_ps(ar0,_mm_mul_ps(a0,r0));ar1=_mm_add_ps(ar1,_mm_mul_ps(a1,r1));
+            bl0=_mm_add_ps(bl0,_mm_mul_ps(b0,l0));bl1=_mm_add_ps(bl1,_mm_mul_ps(b1,l1));
+            br0=_mm_add_ps(br0,_mm_mul_ps(b0,r0));br1=_mm_add_ps(br1,_mm_mul_ps(b1,r1));
+        }
+        auto reduce=[](__m128 x0,__m128 x1){alignas(16) float x[8];_mm_store_ps(x,x0);_mm_store_ps(x+4,x1);return ((x[0]+x[1])+(x[2]+x[3]))+((x[4]+x[5])+(x[6]+x[7]));};
+        float al=reduce(al0,al1),ar=reduce(ar0,ar1),bl=reduce(bl0,bl1),br=reduce(br0,br1);
+        for(;i<n;++i){al+=a[i]*l[i];ar+=a[i]*r[i];bl+=b[i]*l[i];br+=b[i]*r[i];}
+        return {{{al,ar},{bl,br}}};
+#else
+        return {dotStereo(a,l,r,n),dotStereo(b,l,r,n)};
 #endif
     }
     void reset() noexcept {
