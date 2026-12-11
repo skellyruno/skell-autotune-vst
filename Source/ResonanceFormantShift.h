@@ -109,8 +109,14 @@ public:
         const float mix=transition?std::min(1.f,float(fadePosition+1)/fadeFrames):0.f;
         if(identical){
             const float* h=history[0].data()+position;
-            const float from=identity[active]?input[0]:dot(coeff[active].data(),h,taps);
-            const float to=!transition?from:identity[1-active]?input[0]:dot(coeff[1-active].data(),h,taps);
+            float from,to;
+            if(rate>=192000.&&transition&&!identity[active]&&!identity[1-active]){
+                const auto both=dotMonoPair(coeff[active].data(),coeff[1-active].data(),h,taps);
+                from=both[0];to=both[1];
+            }else{
+                from=identity[active]?input[0]:dot(coeff[active].data(),h,taps);
+                to=!transition?from:identity[1-active]?input[0]:dot(coeff[1-active].data(),h,taps);
+            }
             const float y=from+(to-from)*mix;output[0]=output[1]=std::isfinite(y)?y:input[0];
         }else{
             const float* l=history[0].data()+position;const float* r=history[1].data()+position;
@@ -199,6 +205,18 @@ private:
         return {{{al,ar},{bl,br}}};
 #else
         return {dotStereo(a,l,r,n),dotStereo(b,l,r,n)};
+#endif
+    }
+    static std::array<float,2> dotMonoPair(const float* a,const float* b,const float* h,int n) noexcept {
+#if defined(__SSE2__) || defined(_M_X64)
+        __m128 a0=_mm_setzero_ps(),a1=a0,b0=a0,b1=a0;int i=0;
+        for(;i+7<n;i+=8){const auto h0=_mm_loadu_ps(h+i),h1=_mm_loadu_ps(h+i+4);
+            a0=_mm_add_ps(a0,_mm_mul_ps(_mm_loadu_ps(a+i),h0));a1=_mm_add_ps(a1,_mm_mul_ps(_mm_loadu_ps(a+i+4),h1));
+            b0=_mm_add_ps(b0,_mm_mul_ps(_mm_loadu_ps(b+i),h0));b1=_mm_add_ps(b1,_mm_mul_ps(_mm_loadu_ps(b+i+4),h1));}
+        auto reduce=[](__m128 x0,__m128 x1){alignas(16) float x[8];_mm_store_ps(x,x0);_mm_store_ps(x+4,x1);return ((x[0]+x[1])+(x[2]+x[3]))+((x[4]+x[5])+(x[6]+x[7]));};
+        float aa=reduce(a0,a1),bb=reduce(b0,b1);for(;i<n;++i){aa+=a[i]*h[i];bb+=b[i]*h[i];}return {aa,bb};
+#else
+        return {dot(a,h,n),dot(b,h,n)};
 #endif
     }
     void reset() noexcept {

@@ -122,7 +122,7 @@ public:
         gridCache={};traceValid=false;repaint();return true;
     }
     void mouseWheelMove(const juce::MouseEvent& e,const juce::MouseWheelDetails& d)override{
-        if(dragging||curveDrawing||overviewDragging)return;
+        if(dragging||curveDrawing||overviewDragging||!std::isfinite(d.deltaY)||d.deltaY==0.f)return;
         if(e.mods.isAltDown()){
             const auto plot=plotBounds();if(plot.getHeight()<1||!std::isfinite(d.deltaY))return;
             const double f=double(plot.getBottom()-e.position.y)/plot.getHeight();
@@ -368,7 +368,12 @@ public:
             g.setGradientFill(noteFace);g.fillRoundedRectangle(block,2.5f*s);
             g.setColour(colour.withAlpha(chosen?.92f:edited?.80f:.48f));g.drawRoundedRectangle(block,2.5f*s,.8f);
         };
-        for(size_t i=humtune::graph::firstIntersecting(segs,viewEnd-windowSeconds());i<segs.second;++i){const auto& n=segs.first[i];if(n.start>viewEnd)break;drawBlock(n.start,n.end,n.note,int(i)==selected||groupContains(recordFor(n),true),false);}
+        for(size_t i=humtune::graph::firstIntersecting(segs,viewEnd-windowSeconds());i<segs.second;++i){
+            const auto& n=segs.first[i];if(n.start>viewEnd)break;
+            // Cull before constructing a record and searching the selection.
+            if(n.note<lowNote||n.note>=lowNote+pitchRows)continue;
+            drawBlock(n.start,n.end,n.note,int(i)==selected||(group.count>0&&groupContains(recordFor(n),true)),false);
+        }
         if(hostClock&&getEdit)for(int i=0;i<Store::capacity;++i){const auto e=getEdit(i);if(e.valid())drawBlock(e.startMs*.001,e.endMs*.001,float(e.targetMidi)+e.cents*.01f,(selectedSaved&&e.targetMidi==dragSegment.note&&std::abs(e.startMs*.001-dragSegment.start)<.0005&&std::abs(e.endMs*.001-dragSegment.end)<.0005)||groupContains(e),true);}
         if(dragging&&dragTarget!=dragSegment.note)drawBlock(dragSegment.start,dragSegment.end,float(dragTarget)+dragCorrection.cents*.01f,true,true);
         // Programmed curve is separate from the measured input and output traces.
@@ -626,10 +631,8 @@ private:
         traceValid=true;tracePlot=plot;traceEnd=viewEnd;traceWindow=window;traceLowNote=lowNote;++traceBuildCount;
         traceRaw.clear();traceGoal.clear();traceEstimated.clear();
         bool last=false,lastTarget=false;double previous=-1;
-        const size_t first=humtune::graph::firstVisible(count,[this](size_t i){return sampleAt(i);},viewEnd,windowSeconds());
-        for(size_t n=first;n<count;++n){const auto& p=sampleAt(n);
-            if(p.time>viewEnd)break;
-            if(viewEnd-p.time>windowSeconds())continue;
+        const auto span=humtune::graph::traceSpan(count,[this](size_t i){return sampleAt(i);},viewEnd,window);
+        for(size_t n=span.begin;n<span.end;++n){const auto& p=sampleAt(n);
             if(previous>=0&&skelly::graphDiscontinuity(int64_t(previous*1000.),int64_t(p.time*1000.)))last=lastTarget=false;
             previous=p.time;if(p.pitch<0){last=lastTarget=false;continue;}
             const float px=x(p.time),py=y(p.pitch),ey=y(p.pitch+p.cents*.01f);

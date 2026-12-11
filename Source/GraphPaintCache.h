@@ -31,6 +31,18 @@ template<class SampleAt> size_t firstVisible(size_t count,SampleAt at,double end
     while(lo<hi){const size_t mid=lo+(hi-lo)/2;if(end-at(mid).time>window)lo=mid+1;else hi=mid;}
     return lo;
 }
+// Include one neighbor on either side so a clipped trace reaches the
+// viewport edge. The renderer still breaks paths at unvoiced frames and seeks.
+struct TraceSpan {size_t begin=0,end=0;};
+template<class SampleAt> TraceSpan traceSpan(size_t count,SampleAt at,double end,double window) noexcept {
+    if(!count||!std::isfinite(end)||!std::isfinite(window)||window<=0.)return {};
+    const size_t first=firstVisible(count,at,end,window);
+    size_t lo=first,hi=count;
+    while(lo<hi){const size_t mid=lo+(hi-lo)/2;if(at(mid).time<=end)lo=mid+1;else hi=mid;}
+    // The entire viewport is before or after the captured data.
+    if(first==count||lo==0)return {};
+    return {first?first-1:0,lo<count?lo+1:lo};
+}
 // Sorted, non-overlapping note segments: locate the earliest intersection
 // with a viewport or hit-test window without walking the entire history.
 template<size_t Capacity> size_t firstIntersecting(const std::pair<std::array<Segment,Capacity>,size_t>& notes,double start) noexcept {

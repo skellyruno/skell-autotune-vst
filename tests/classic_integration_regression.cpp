@@ -48,6 +48,30 @@ int main(){
         for(int i=0;i<15;++i)h.tick(59,.95,dt,0.);
         need(h.cents==0.,"Humanize zero after release");
     }
+    // Short uncertainty must not reset Humanize; real phrase gaps must.
+    // Exercise different detector-hop clocks and abrupt automation, rather
+    // than assuming a fixed callback duration or integer sample rate.
+    for(double dt:{.001,.0027,.005,.010}){
+        skellytune::classic::HumanizeEnvelope h;
+        auto tick=[&](int note,double confidence,double amount){const double before=h.cents;
+            h.tick(note,confidence,dt,amount);
+            need(std::isfinite(h.cents)&&h.cents>=0.&&h.cents<=18.&&
+                 std::abs(h.cents-before)<=720.*dt+1.e-9,"Humanize bounded hop transition");};
+        for(int i=0;i<int(std::ceil(.65/dt));++i)tick(57,.95,1.);
+        need(h.cents==18.,"Humanize sustain at varying detector rates");
+        for(int i=0;i<int(std::floor(.030/dt));++i)tick(-1,.0,1.);
+        need(h.note==57&&h.cents==18.,"short unvoiced gap retains Humanize");
+        tick(57,.95,1.);need(h.cents==18.&&h.gap==0.,"short gap return");
+        for(int i=0;i<int(std::ceil(.090/dt));++i)tick(-1,.0,1.);
+        need(h.note==-1&&h.age==0.&&h.cents==0.,"phrase gap resets Humanize");
+        for(int i=0;i<int(std::floor(.080/dt));++i){tick(57,.95,1.);need(h.cents==0.,"same-note rearticulation receives onset protection");}
+        for(int i=0;i<int(std::ceil(.55/dt));++i)tick(57,.95,1.);
+        tick(57,.95,.5);need(h.cents<18.&&h.cents>=9.,"half Humanize automation slew");
+        for(int i=0;i<int(std::ceil(.030/dt));++i)tick(57,.95,.5);
+        need(h.cents==9.,"half Humanize settles");
+        for(int i=0;i<int(std::ceil(.030/dt));++i)tick(57,.95,0.);
+        need(h.cents==0.,"zero Humanize automation settles");
+    }
     skellytune::feedback::Signal signal;
     for(int i=0;i<30;++i)signal.update(220,246.94f,195,.95f,.15f,57,59,.03f,true);
     need(signal.direction>.8f&&signal.correction>.9f&&signal.locked>.6f,"orb pitch feedback");

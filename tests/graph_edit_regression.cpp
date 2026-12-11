@@ -324,6 +324,27 @@ int main(){
     need(pointerTime(50,0,100,10.,4.)==8.,"pointer time maps viewport");
     need(boundedEnd(-5.,10.,20.,3.)==13.&&boundedEnd(50.,10.,20.,3.)==20.,"pan clamps to captured extent");
     need(boundedEnd(0.,10.,11.,3.)==11.,"short history has valid pan bound");
+    // Trace clipping needs both bracketing observations, unlike selection and
+    // inspector queries which must remain strictly inside their interval.
+    std::vector<Frame> traceFrames{{0.,60.f},{.02,61.f},{.04,62.f},{.06,63.f},{.08,64.f}};
+    auto traceAt=[&](size_t i){return traceFrames[i];};
+    auto span=traceSpan(traceFrames.size(),traceAt,.055,.030);
+    need(span.begin==1&&span.end==4,"trace includes viewport neighbors");
+    span=traceSpan(traceFrames.size(),traceAt,.04,.02);
+    need(span.begin==0&&span.end==4,"trace exact boundary neighbors");
+    span=traceSpan(traceFrames.size(),traceAt,.035,.005);
+    need(span.begin==1&&span.end==3,"trace crosses a viewport with no interior observation");
+    need(traceSpan(traceFrames.size(),traceAt,.3,.1).end==0,"no trace after history");
+    need(traceSpan(traceFrames.size(),traceAt,-.1,.1).end==0,"no trace before history");
+    need(traceSpan(traceFrames.size(),traceAt,.04,0.).end==0,"invalid trace window");
+    for(int i=0;i<500;++i){const double end=.0002*i-.01,window=.001*(1+i%40),start=end-window;
+        size_t first=0,last=0;while(first<traceFrames.size()&&traceFrames[first].time<start)++first;
+        while(last<traceFrames.size()&&traceFrames[last].time<=end)++last;
+        const auto r=traceSpan(traceFrames.size(),traceAt,end,window);
+        if(first==traceFrames.size()||last==0)need(r.end==0,"outside trace span");
+        else need(r.begin==(first?first-1:0)&&r.end==std::min(last+1,traceFrames.size()),"trace span linear parity");
+    }
+
     std::pair<std::array<Segment,4>,size_t> boundary{};boundary.second=3;
     boundary.first[0]={0.,.1,60,6};boundary.first[1]={.1,.2,61,6};boundary.first[2]={.22,.3,62,5};
     need(noteHit(boundary,.105,60)==1,"actual interval outranks adjacent tolerance");
