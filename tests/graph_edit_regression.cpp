@@ -22,7 +22,17 @@ int main(){
     need(audio.framesUntilBoundary(199.25,0,128,48000)==36,"fractional clock boundary");
     need(store.undo()&&store.read(audio,rev)&&audio.count==1&&audio.targetAt(300)==57,"undo replacement");
     need(store.redo()&&store.read(audio,rev)&&audio.count==3&&audio.targetAt(300)==59,"redo replacement");
+    need(Store::canSplit({200,400,59},230,3)&&!Store::canSplit({200,400,59},229,3)&&
+         !Store::canSplit({200,400,59},371,3)&&!Store::canSplit({200,400,59},300,Store::capacity),"split menu eligibility");
     need(store.splitAt(300)&&store.read(audio,rev)&&audio.count==4,"split");
+    {const auto snap=store.writerSnapshot();int match=-1;
+        for(int i=0;i<snap.count;++i)if(snap.records[size_t(i)].startMs==200)match=i;
+        need(match>=0&&Store::joinPartner(snap,match)>=0,"join menu eligibility after split");
+        auto conflict=snap;conflict.records[size_t(conflict.count++)]={250,350,62};
+        need(Store::joinPartner(conflict,match)<0,"join menu rejects legacy overlap");
+        auto different=snap;different.records[size_t(Store::joinPartner(snap,match))].speedMs=50;
+        need(Store::joinPartner(different,match)<0,"join menu rejects different settings");
+    }
     need(store.joinAt(250)&&store.read(audio,rev)&&audio.count==3,"join");
     need(store.eraseAt(300)&&store.read(audio,rev)&&audio.targetAt(300)==-1,"erase without old hidden edit");
     need(store.undo()&&store.read(audio,rev)&&audio.targetAt(300)==59,"undo erase");

@@ -1238,6 +1238,38 @@ static int runSmoke(int argc, char** argv)
         juce::FileOutputStream stream(outputDir.getChildFile("skellytune-graph-group.png"));juce::PNGImageFormat png;
         if(!image.isValid()||!stream.openedOk()||!png.writeImageToStream(image,stream))return 196;
     }
+    // Render the exact menu builders with the editor's actual LookAndFeel.
+    // This is row-render evidence, not OS-level popup interaction.
+    auto captureGraphMenu=[&](const juce::PopupMenu& menu,const juce::String& filename){
+        auto& look=pitchGraph->getLookAndFeel();int width=0,height=0;
+        juce::PopupMenu::MenuItemIterator measure(menu);
+        while(measure.next()){const auto& item=measure.getItem();int w=0,h=0;
+            look.getIdealPopupMenuItemSize(item.text,item.isSeparator,0,w,h);width=std::max(width,w);height+=h;}
+        if(width<=0||height<=0)return false;
+        juce::Image image(juce::Image::RGB,width+4,height+4,true,juce::SoftwareImageType{});
+        {juce::Graphics g(image);look.drawPopupMenuBackground(g,image.getWidth(),image.getHeight());int y=2;
+            juce::PopupMenu::MenuItemIterator rows(menu);
+            while(rows.next()){const auto& item=rows.getItem();int w=0,h=0;look.getIdealPopupMenuItemSize(item.text,item.isSeparator,0,w,h);
+                const juce::Rectangle<int> area(2,y,width,h);
+                if(item.isSectionHeader)look.drawPopupMenuSectionHeader(g,area,item.text);
+                else look.drawPopupMenuItem(g,area,item.isSeparator,item.isEnabled,false,item.isTicked,bool(item.subMenu),item.text,{},item.image.get(),nullptr);
+                y+=h;}}
+        juce::FileOutputStream stream(outputDir.getChildFile(filename));juce::PNGImageFormat png;
+        return stream.openedOk()&&png.writeImageToStream(image,stream);
+    };
+    auto menuHas=[](const juce::PopupMenu& menu,int id,bool enabled){
+        juce::PopupMenu::MenuItemIterator it(menu,true);while(it.next()){const auto& item=it.getItem();if(item.itemID==id&&item.isEnabled==enabled)return true;}return false;
+    };
+    {
+        const auto groupMenu=pitchGraph->graphContextMenu(10.3,57);
+        const auto rawMenu=pitchGraph->graphContextMenu(12.3,60);
+        const auto blankMenu=pitchGraph->graphContextMenu(-1.,-100);
+        if(!menuHas(groupMenu,11,true)||!menuHas(groupMenu,2,false)||!menuHas(groupMenu,4,true)||
+           !menuHas(rawMenu,7,true)||!menuHas(rawMenu,11,true)||menuHas(blankMenu,11,true)||
+           !captureGraphMenu(groupMenu,"skellytune-graph-group-menu.png")||
+           !captureGraphMenu(rawMenu,"skellytune-graph-raw-menu.png")||
+           !captureGraphMenu(blankMenu,"skellytune-graph-view-menu.png"))return 259;
+    }
     humtune::GraphEditStore::Snapshot beforeGroup;beforeGroup.count=2;beforeGroup.records[0]=groupA;beforeGroup.records[1]=groupB;
     auto afterGroup=beforeGroup;afterGroup.records[0].strength=afterGroup.records[1].strength=25;
     if(!pitchGraph->onGroup||!pitchGraph->onGroup(beforeGroup,afterGroup))return 197;
@@ -1316,6 +1348,15 @@ static int runSmoke(int argc, char** argv)
     if(curveNote.targetMidi<zoomLow||curveNote.targetMidi>=zoomLow+6)return 241;
     {const auto image=pitchGraph->createComponentSnapshot(pitchGraph->getLocalBounds(),true);juce::FileOutputStream stream(outputDir.getChildFile("skellytune-graph-pitch-zoom.png"));juce::PNGImageFormat png;if(!image.isValid()||!stream.openedOk()||!png.writeImageToStream(image,stream))return 242;}
     if(processor.graphEdit(humtune::GraphEditStore::capacity-1)!=curveSaved||!pitchGraph->zoomPitchTo(24,.5))return 243;
+    {
+        const auto noteMenu=pitchGraph->graphContextMenu((curveSaved.startMs+curveSaved.endMs)*.0005,curveSaved.targetMidi);
+        const auto nearEdge=pitchGraph->graphContextMenu((curveSaved.startMs+1)*.001,curveSaved.targetMidi);
+        if(!menuHas(noteMenu,11,true)||!menuHas(noteMenu,9,true)||!menuHas(nearEdge,1,false)||
+           !captureGraphMenu(noteMenu,"skellytune-graph-note-menu.png"))return 260;
+        juce::PopupMenu::MenuItemIterator items(noteMenu);bool capturedQuick=false;
+        while(items.next()){const auto& item=items.getItem();if(item.text=="Quick settings"&&item.subMenu){capturedQuick=captureGraphMenu(*item.subMenu,"skellytune-graph-quick-menu.png");break;}}
+        if(!capturedQuick)return 261;
+    }
     auto controls=pitchGraph->createNoteInspector();if(!controls)return 245;
     // Exercise real relative-mode widgets, including switching back to absolute
     // mode (which deliberately clears staged changes).

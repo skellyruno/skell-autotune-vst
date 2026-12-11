@@ -251,13 +251,13 @@ public:
             else showResult(false,"","Select a non-overlapping note to draw its target curve");
             return;
         }
-        if(e.mods.isPopupMenu()&&group.count>0){showGroupMenu({e.getScreenX(),e.getScreenY(),1,1});return;}
+        if(e.mods.isPopupMenu()&&group.count>0&&groupHit(at,noteAt(e.position.y,plot))){showGroupMenu({e.getScreenX(),e.getScreenY(),1,1});return;}
         if(e.mods.isShiftDown()&&!e.mods.isPopupMenu()){
             toggleSavedSelection(at,noteAt(e.position.y,plot));
             repaint();return;
         }
         clearGroup();
-        if(e.mods.isPopupMenu()){showNoteMenu(at,noteAt(e.position.y,plot),{e.getScreenX(),e.getScreenY(),1,1});return;}
+        if(e.mods.isPopupMenu()){repaint();showNoteMenu(at,noteAt(e.position.y,plot),{e.getScreenX(),e.getScreenY(),1,1});return;}
         if(at<0.){repaint();return;}
         const int note=noteAt(e.position.y,plot);
         // Prioritize visible saved targets over raw detector blocks.
@@ -412,6 +412,13 @@ private:
         return true;
     }
     bool groupContains(Record r,bool raw=false) const noexcept {for(int i=0;i<group.count;++i)if(groupRaw[size_t(i)]==raw&&group.records[size_t(i)]==r)return true;return false;}
+    bool groupHit(double at,int pitch){
+        if(!hostClock||!getEdit||!std::isfinite(at)||at<0.||at>2147483.647)return false;
+        const int saved=humtune::graph::savedHit(Store::capacity,getEdit,int64_t(std::floor(at*1000.)),pitch);
+        if(saved>=0)return groupContains(getEdit(saved));
+        const auto& notes=makeSegments();const int raw=humtune::graph::noteHit(notes,at,pitch);
+        return raw>=0&&groupContains(recordFor(notes.first[size_t(raw)]),true);
+    }
     void toggleGroup(Record r,bool raw){
         if(!Store::acceptable(r))return;
         for(int i=0;i<group.count;++i)if(groupRaw[size_t(i)]==raw&&group.records[size_t(i)]==r){for(int j=i;j+1<group.count;++j){group.records[size_t(j)]=group.records[size_t(j+1)];groupRaw[size_t(j)]=groupRaw[size_t(j+1)];}--group.count;++groupRevision;status.clear();return;}
@@ -427,11 +434,11 @@ private:
         else if(action>=1430&&action<=1490)v.rateTenths=action-1400;
         return true;
     }
-    static void addVibratoMenu(juce::PopupMenu& menu,skellytune::classic::NoteVibrato v,bool checked){
+    static void addVibratoMenu(juce::PopupMenu& menu,skellytune::classic::NoteVibrato v,bool checked,bool enabled=true){
         juce::PopupMenu depth,rate;
         for(int c:{0,15,30,50,75,100})depth.addItem(1200+c,c==0?juce::String("Off"):juce::String(c)+" cents",true,checked&&v.depth==c);
         for(int hz:{30,40,50,55,60,70,80,90})rate.addItem(1400+hz,juce::String(hz*.1,1)+" Hz",true,checked&&v.rateTenths==hz);
-        menu.addSubMenu("Generated vibrato depth",depth);menu.addSubMenu("Generated vibrato rate",rate);
+        menu.addSubMenu("Vibrato depth",depth,enabled);menu.addSubMenu("Vibrato rate",rate,enabled);
     }
     juce::Rectangle<float> inspectorToolsBounds() const noexcept{
         const float s=zoom();auto footer=getLocalBounds().toFloat().reduced(10*s).removeFromBottom(44*s);
@@ -470,24 +477,52 @@ private:
         if(dragging||curveDrawing||overviewDragging)return;
         if(!held)setHeld(true);
         const auto area=toolsButton.getScreenBounds();
-        if(auto inspector=createNoteInspector()){auto& box=juce::CallOutBox::launchAsynchronously(std::move(inspector),area,nullptr);box.setDismissalMouseClicksAreAlwaysConsumed(true);return;}
+        if(launchInspector(area))return;
         if(group.count>0||selectedSaved||selected>=0){showResult(false,"","Selection changed; select notes again");return;}
         showNoteMenu(-1.,-100,area);
     }
-    void showNoteMenu(double at,int pitch,juce::Rectangle<int> screenArea){
-            const auto stamp=at>=0.?int64_t(std::floor(at*1000.)):-1;
-            const int saved=hostClock&&getEdit?humtune::graph::savedHit(Store::capacity,getEdit,stamp,pitch):-1;
-            const auto& segs=makeSegments();const int raw=humtune::graph::noteHit(segs,at,pitch);
-            Segment target;Record correction;
-            if(saved>=0){correction=getEdit(saved);target={correction.startMs*.001,correction.endMs*.001,correction.targetMidi,2};}
-            else if(raw>=0){target=segs.first[size_t(raw)];correction={int64_t(std::llround(target.start*1000.)),int64_t(std::llround(target.end*1000.)),target.note};}
-            // Reuse the originally stored trend after moving/splitting an edit.
-            // Capture is optional once the compact model has been saved.
-            const auto model=correction.contour.valid()?correction.contour:humtune::graph::noteStats(count,[this](size_t i){return sampleAt(i);},target.start,target.end).contour;
-            juce::PopupMenu menu;
-            if(saved>=0){menu.addItem(1,"Split here");menu.addItem(2,"Join with next (same settings)");menu.addItem(3,"Erase edit");menu.addSeparator();}
-            else if(raw>=0&&hostClock){menu.addItem(7,"Pin detected note to semitone",bool(onEdit)&&target.note>=24&&target.note<=107);menu.addSeparator();}
-            if(hostClock&&onEdit&&humtune::GraphEditStore::acceptable(correction)){
+    bool launchInspector(juce::Rectangle<int> area){
+        if(auto inspector=createNoteInspector()){
+            auto& box=juce::CallOutBox::launchAsynchronously(std::move(inspector),area,nullptr);
+            box.setDismissalMouseClicksAreAlwaysConsumed(true);return true;
+        }
+        return false;
+    }
+    struct NoteMenuContext {
+        int64_t stamp=-1;int saved=-1,raw=-1;humtune::graph::Segment target{};Record correction{};
+        skellytune::classic::NoteContour model{};bool editable=false,split=false,join=false;
+    };
+    NoteMenuContext noteMenuContext(double at,int pitch){
+        NoteMenuContext ctx;
+        if(std::isfinite(at)&&at>=0.&&at<=2147483.647)ctx.stamp=int64_t(std::floor(at*1000.));
+        ctx.saved=hostClock&&getEdit?humtune::graph::savedHit(Store::capacity,getEdit,ctx.stamp,pitch):-1;
+        const auto& segs=makeSegments();ctx.raw=humtune::graph::noteHit(segs,at,pitch);
+        if(ctx.saved>=0){ctx.correction=getEdit(ctx.saved);const auto& r=ctx.correction;ctx.target={r.startMs*.001,r.endMs*.001,r.targetMidi,2};}
+        else if(ctx.raw>=0){ctx.target=segs.first[size_t(ctx.raw)];ctx.correction=recordFor(ctx.target);}
+        ctx.editable=held&&hostClock&&bool(onGroup)&&Store::acceptable(ctx.correction)&&(ctx.saved>=0||(ctx.raw>=0&&rawAvailable(ctx.correction)));
+        if(ctx.editable){
+            const auto& r=ctx.correction;
+            ctx.model=r.contour.valid()?r.contour:humtune::graph::noteStats(count,[this](size_t i){return sampleAt(i);},ctx.target.start,ctx.target.end).contour;
+        }
+        if(ctx.saved>=0&&held&&hostClock&&getEdit){
+            Store::Snapshot edits;int index=-1;
+            for(int i=0;i<Store::capacity;++i){const auto r=getEdit(i);if(!r.valid())continue;if(i==ctx.saved)index=edits.count;edits.records[size_t(edits.count++)]=r;}
+            ctx.split=bool(onSplit)&&Store::canSplit(ctx.correction,ctx.stamp,edits.count);
+            ctx.join=bool(onJoin)&&Store::joinPartner(edits,index)>=0;
+        }
+        return ctx;
+    }
+    juce::PopupMenu buildNoteMenu(const NoteMenuContext& ctx){
+            const auto& correction=ctx.correction;const auto& model=ctx.model;
+            const int saved=ctx.saved,raw=ctx.raw;
+            juce::PopupMenu menu,quick;menu.setLookAndFeel(&getLookAndFeel());
+            if(saved>=0||raw>=0){
+                menu.addSectionHeader(saved>=0?"SAVED NOTE":"DETECTED NOTE");
+                menu.addItem(11,"Edit note settings...",ctx.editable);
+                if(saved>=0){menu.addItem(1,"Split here",ctx.split);menu.addItem(2,"Join with next",ctx.join);menu.addItem(3,"Erase correction",held&&hostClock&&bool(onErase));}
+                else menu.addItem(7,"Pin to semitone",ctx.editable);
+            }
+            if(ctx.editable){
                 juce::PopupMenu speed,strength,fine,formant;
                 speed.addItem(100,"Global retune",true,correction.speedMs<0);
                 for(int ms:{0,5,10,20,35,50,75,100})speed.addItem(101+ms,juce::String(ms)+" ms",true,correction.speedMs==ms);
@@ -495,27 +530,45 @@ private:
                 for(int cents:{-50,-25,-10,0,10,25,50})fine.addItem(550+cents,juce::String(cents)+" cents",true,correction.cents==cents);
                 formant.addItem(700,"Global formant",true,correction.formant==-13);
                 for(int st=-12;st<=12;st+=3)formant.addItem(730+st,juce::String(st)+" st",true,correction.formant==st);
-                menu.addSubMenu("Note retune",speed);menu.addSubMenu("Note strength",strength);
-                menu.addSubMenu("Fine pitch",fine);menu.addSubMenu("Note formant",formant);
-                addVibratoMenu(menu,correction.contour.vibrato,true);
+                quick.addSubMenu("Retune",speed);quick.addSubMenu("Strength",strength);
+                quick.addSubMenu("Fine pitch",fine);quick.addSubMenu("Formant",formant);
+                addVibratoMenu(quick,correction.contour.vibrato,true,correction.endMs-correction.startMs>=30);
                 if(model.valid()){
                     juce::PopupMenu drift,variation;
                     for(int pct:{0,25,50,75,100}){drift.addItem(800+pct,juce::String(pct)+"%",true,correction.contour.drift==pct);variation.addItem(1000+pct,juce::String(pct)+"%",true,correction.contour.variation==pct);}
-                    menu.addSubMenu("Preserve pitch drift",drift);menu.addSubMenu("Preserve pitch variation",variation);
+                    quick.addSubMenu("Keep drift",drift);quick.addSubMenu("Keep variation",variation);
                 }
-                menu.addSeparator();
+                menu.addSubMenu("Quick settings",quick);
             }
-            if(saved>=0&&correction.contour.curve.valid())menu.addItem(9,"Clear drawn target curve");
+            if(saved>=0&&correction.contour.curve.valid())menu.addItem(9,"Clear drawn curve",ctx.editable);
+            if(saved>=0||raw>=0)menu.addSeparator();
+            menu.addSectionHeader("GRAPH VIEW");
             if(saved>=0||raw>=0)menu.addItem(6,"Focus note");
-            menu.addItem(8,"Select visible notes",hostClock&&count>0);
+            menu.addItem(8,"Select visible notes",held&&hostClock&&count>0&&bool(onGroup));
             menu.addItem(5,"Fit recent capture",count>0);
             menu.addItem(10,"Reset pitch zoom",pitchRows!=24);
-            menu.addItem(4,"Clear captured pitch history",bool(onClearCapture));
+            menu.addSeparator();
+            menu.addItem(4,"Clear captured history",bool(onClearCapture)&&count>0);
+            return menu;
+    }
+    void showNoteMenu(double at,int pitch,juce::Rectangle<int> screenArea){
+            const auto ctx=noteMenuContext(at,pitch);
+            const auto stamp=ctx.stamp;const auto target=ctx.target;auto correction=ctx.correction;
+            const auto model=ctx.model;const int saved=ctx.saved,raw=ctx.raw;
+            auto menu=buildNoteMenu(ctx);
             auto safe=juce::Component::SafePointer<PitchGraphView>(this);const auto epoch=++menuEpoch;
-            menu.showMenuAsync(juce::PopupMenu::Options().withTargetComponent(this).withTargetScreenArea(screenArea),[safe,stamp,target,correction,model,saved,epoch](int action) mutable {
+            menu.showMenuAsync(juce::PopupMenu::Options().withTargetComponent(this).withTargetScreenArea(screenArea),[safe,stamp,target,correction,model,saved,raw,epoch,screenArea,editable=ctx.editable](int action) mutable {
                 if(!safe||!action||safe->menuEpoch!=epoch)return;
                 const auto original=correction;
-                if((action>=1&&action<=3)&&(!safe->held||!safe->hostClock||!safe->getEdit||saved<0||safe->getEdit(saved)!=original)){
+                if(action==11){
+                    if(!editable||!safe->held||!safe->hostClock)return;
+                    if(saved>=0&&(!safe->getEdit||safe->getEdit(saved)!=correction)){safe->showResult(false,"","Note changed; reopen edit menu");return;}
+                    safe->clearGroup();safe->selectedSaved=saved>=0;safe->selected=saved>=0?-1:raw;
+                    safe->dragCorrection=correction;safe->dragSegment=target;safe->repaint();
+                    if(!safe->launchInspector(screenArea))safe->showResult(false,"","Note changed; select it again");
+                    return;
+                }
+                if((action>=1&&action<=3)&&(!safe->held||!safe->hostClock||!safe->getEdit||saved<0||safe->getEdit(saved)!=original||humtune::graph::savedHit(Store::capacity,safe->getEdit,stamp,original.targetMidi)!=saved)){
                     safe->showResult(false,"","Note changed; reopen edit menu");return;
                 }
                 if(action==1)safe->showResult(safe->onSplit&&safe->onSplit(stamp),"Split saved edit","Cannot split: minimum 30 ms per part or edit limit reached");
@@ -524,11 +577,12 @@ private:
                 if(action==4&&safe->onClearCapture){safe->onClearCapture();safe->clear();safe->showResult(true,"Capture cleared; saved edits retained","");}
                 if(action==5&&safe->count)safe->focusInterval(safe->sampleAt(0).time,safe->sampleAt(safe->count-1).time,-1);
                 if(action==6)safe->focusInterval(target.start,target.end,target.note);
-                if(action==9&&safe->onGroup){Store::Snapshot before,after;before.count=after.count=1;before.records[0]=after.records[0]=correction;after.records[0].contour.curve={};
+                if(action==9&&editable&&safe->onGroup){Store::Snapshot before,after;before.count=after.count=1;before.records[0]=after.records[0]=correction;after.records[0].contour.curve={};
                     const bool ok=safe->held&&safe->hostClock&&safe->onGroup(before,after);safe->selectedSaved=false;safe->showResult(ok,"Target curve cleared","Note changed; reopen edit menu");}
                 if(action==8)safe->selectVisibleNotes();
                 if(action==10)safe->zoomPitchTo(24,.5);
                 if(action==7||(action>=100&&action<=201)||(action>=300&&action<=400)||(action>=500&&action<=600)||action==700||(action>=718&&action<=742)||(action>=800&&action<=900)||(action>=1000&&action<=1100)||isVibratoAction(action)){
+                    if(!editable)return;
                     if(action==100)correction.speedMs=-1;
                     else if(action>=101&&action<=201)correction.speedMs=action-101;
                     else if(action>=300&&action<=400)correction.strength=action-300;
@@ -549,20 +603,42 @@ private:
                 }
             });
     }
-    void showGroupMenu(juce::Rectangle<int> screenArea){
-        juce::PopupMenu menu,pitch,speed,strength,fine,formant;
-        for(int st:{-5,-2,-1,1,2,5})pitch.addItem(20+st,juce::String(st>0?"+":"")+juce::String(st)+" st");
+    juce::PopupMenu buildGroupMenu(){
+        juce::PopupMenu menu,quick,pitch,speed,strength,fine,formant;menu.setLookAndFeel(&getLookAndFeel());
+        for(int st:{-5,-2,-1,1,2,5}){
+            const bool inRange=std::all_of(group.records.begin(),group.records.begin()+group.count,[st](const auto& r){return r.targetMidi+st>=24&&r.targetMidi+st<=107;});
+            pitch.addItem(20+st,juce::String(st>0?"+":"")+juce::String(st)+" st",inRange);
+        }
         speed.addItem(100,"Global retune");for(int ms:{0,5,10,20,35,50,75,100})speed.addItem(101+ms,juce::String(ms)+" ms");
         for(int pct:{0,25,50,75,100})strength.addItem(300+pct,juce::String(pct)+"%");
         for(int c:{-50,-25,-10,0,10,25,50})fine.addItem(550+c,juce::String(c)+" cents");
         formant.addItem(700,"Global formant");for(int st=-12;st<=12;st+=3)formant.addItem(730+st,juce::String(st)+" st");
-        const bool enabled=hostClock&&bool(onGroup);
+        const bool enabled=held&&hostClock&&bool(onGroup)&&group.count>0;
+        menu.addSectionHeader(juce::String(group.count)+" NOTES SELECTED");
+        menu.addItem(11,"Edit selection settings...",enabled);
         menu.addItem(2,"Pin selection",enabled&&std::any_of(groupRaw.begin(),groupRaw.begin()+group.count,[](bool raw){return raw;}));
-        menu.addSubMenu("Transpose selection",pitch,enabled);menu.addSubMenu("Retune selection",speed,enabled);
-        menu.addSubMenu("Strength selection",strength,enabled);menu.addSubMenu("Fine pitch selection",fine,enabled);menu.addSubMenu("Formant selection",formant,enabled);addVibratoMenu(menu,{},false);menu.addSeparator();menu.addItem(4,"Reset saved corrections",enabled&&std::any_of(groupRaw.begin(),groupRaw.begin()+group.count,[](bool raw){return !raw;}));menu.addItem(3,"Select visible notes",enabled);menu.addItem(1,"Clear selection");
+        menu.addSubMenu("Transpose selection",pitch,enabled);
+        quick.addSubMenu("Retune",speed,enabled);quick.addSubMenu("Strength",strength,enabled);
+        quick.addSubMenu("Fine pitch",fine,enabled);quick.addSubMenu("Formant",formant,enabled);
+        const bool vibrato=enabled&&std::all_of(group.records.begin(),group.records.begin()+group.count,[](const auto& r){return r.endMs-r.startMs>=30;});
+        addVibratoMenu(quick,{},false,vibrato);menu.addSubMenu("Quick settings",quick,enabled);
+        menu.addItem(4,"Reset saved corrections",enabled&&std::any_of(groupRaw.begin(),groupRaw.begin()+group.count,[](bool raw){return !raw;}));
+        menu.addSeparator();menu.addSectionHeader("SELECTION");menu.addItem(3,"Select visible notes",enabled);menu.addItem(1,"Clear selection");
+        return menu;
+    }
+public:
+    // QA and the actual popup use identical builders, not a mock menu.
+    juce::PopupMenu graphContextMenu(double at,int pitch){
+        if(group.count>0&&groupHit(at,pitch))return buildGroupMenu();
+        return buildNoteMenu(noteMenuContext(at,pitch));
+    }
+private:
+    void showGroupMenu(juce::Rectangle<int> screenArea){
+        auto menu=buildGroupMenu();
         auto safe=juce::Component::SafePointer<PitchGraphView>(this);const auto revision=groupRevision,epoch=++menuEpoch;
-        menu.showMenuAsync(juce::PopupMenu::Options().withTargetComponent(this).withTargetScreenArea(screenArea),[safe,revision,epoch](int action){
+        menu.showMenuAsync(juce::PopupMenu::Options().withTargetComponent(this).withTargetScreenArea(screenArea),[safe,revision,epoch,screenArea](int action){
             if(!safe||!action||safe->groupRevision!=revision||safe->menuEpoch!=epoch||!safe->held)return;
+            if(action==11){if(!safe->launchInspector(screenArea))safe->showResult(false,"","Selection changed; select notes again");return;}
             if(action==1){safe->clearGroup();safe->status.clear();safe->repaint();return;}
             if(action==3){safe->selectVisibleNotes();return;}
             if(action==4){safe->showResult(safe->resetSelectionCorrections(),"Saved corrections reset; Undo restores them","Selection changed; select notes again");return;}

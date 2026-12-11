@@ -130,22 +130,32 @@ public:
         next.records[size_t(--next.count)]={};return commit(next);
     }
     bool splitAt(int64_t at) noexcept {
-        const int i=find(at);if(i<0||current.count==capacity)return false;
+        const int i=find(at);if(i<0||!canSplit(current.records[size_t(i)],at,current.count))return false;
         auto next=current;auto& r=next.records[size_t(i)];
-        if(at-r.startMs<30||r.endMs-at<30)return false;
         const Record right{at,r.endMs,r.targetMidi,r.speedMs,r.strength,r.cents,r.formant,r.contour};r.endMs=at;
         // Insert adjacent in the original precedence order, including old sessions.
         for(int j=next.count;j>i+1;--j)next.records[size_t(j)]=next.records[size_t(j-1)];
         next.records[size_t(i+1)]=right;++next.count;return commit(next);
     }
+    // Shared menu preflight and transaction rules: do not advertise joins
+    // which would fail or merge a different overlapping legacy edit.
+    static int joinPartner(const Snapshot& edits,int i) noexcept {
+        if(i<0||i>=edits.count||edits.count>capacity)return -1;
+        const auto a=edits.records[size_t(i)];int other=-1;
+        for(int j=0;j<edits.count;++j){const auto b=edits.records[size_t(j)];if(j!=i&&a.targetMidi==b.targetMidi&&a.speedMs==b.speedMs&&a.strength==b.strength&&a.cents==b.cents&&a.formant==b.formant&&a.contour==b.contour&&a.endMs==b.startMs){other=j;break;}}
+        if(other<0)return -1;
+        const auto b=edits.records[size_t(other)];const Record merged{a.startMs,b.endMs,a.targetMidi,a.speedMs,a.strength,a.cents,a.formant,a.contour};
+        if(!acceptable(merged))return -1;
+        for(int j=0;j<edits.count;++j){const auto r=edits.records[size_t(j)];if(j!=i&&j!=other&&r.startMs<merged.endMs&&r.endMs>merged.startMs)return -1;}
+        return other;
+    }
+    static bool canSplit(Record r,int64_t at,int count) noexcept {
+        return acceptable(r)&&count>=0&&count<capacity&&at>=r.startMs+30&&at<=r.endMs-30;
+    }
     bool joinAt(int64_t at) noexcept {
-        const int i=find(at);if(i<0)return false;const auto a=current.records[size_t(i)];int other=-1;
-        for(int j=0;j<current.count;++j){const auto b=current.records[size_t(j)];if(j!=i&&a.targetMidi==b.targetMidi&&a.speedMs==b.speedMs&&a.strength==b.strength&&a.cents==b.cents&&a.formant==b.formant&&a.contour==b.contour&&a.endMs==b.startMs){other=j;break;}}
-        if(other<0)return false;
-        const auto b=current.records[size_t(other)];const Record merged{a.startMs,b.endMs,a.targetMidi,a.speedMs,a.strength,a.cents,a.formant,a.contour};
-        if(!acceptable(merged))return false;
-        // Do not merge across a legacy overlapping record with different priority.
-        for(int j=0;j<current.count;++j){const auto r=current.records[size_t(j)];if(j!=i&&j!=other&&r.startMs<merged.endMs&&r.endMs>merged.startMs)return false;}
+        const int i=find(at),other=joinPartner(current,i);if(other<0)return false;
+        const auto a=current.records[size_t(i)],b=current.records[size_t(other)];
+        const Record merged{a.startMs,b.endMs,a.targetMidi,a.speedMs,a.strength,a.cents,a.formant,a.contour};
         Snapshot next;for(int j=0;j<current.count;++j)if(j!=i&&j!=other)append(next,current.records[size_t(j)]);
         append(next,merged);return commit(next);
     }
