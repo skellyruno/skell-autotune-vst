@@ -7,10 +7,11 @@ namespace humtune::graph {
 template<size_t Capacity> class PaintCache {
 public:
     using Segments=std::pair<std::array<Segment,Capacity>,size_t>;
+    explicit PaintCache(double cadence=0.) noexcept : cadence_(cadence) {}
     void invalidate() noexcept {dirty=true;}
     template<class SampleAt> const Segments& segments(size_t count,SampleAt at) const noexcept {
         if(dirty){
-            cached=segment<Capacity>(count,at);
+            cached=segment<Capacity>(count,at,cadence_);
             voiced=0;for(size_t i=0;i<count;++i)if(at(i).pitch>=0)++voiced;
             dirty=false;
         }
@@ -20,6 +21,7 @@ public:
         segments(count,at);return voiced;
     }
 private:
+    double cadence_;
     mutable Segments cached{};
     mutable size_t voiced=0;
     mutable bool dirty=true;

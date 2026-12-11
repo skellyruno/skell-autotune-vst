@@ -10,15 +10,18 @@ struct Segment { double start=0,end=0;int note=-1,frames=0; };
 // Times are seconds; end is exclusive. A single ambiguous pitch frame should
 // not create a new note. Preserve actual gaps and never join across a seek.
 template<size_t Capacity,class SampleAt>
-std::pair<std::array<Segment,Capacity>,size_t> segment(size_t count,SampleAt sampleAt) noexcept {
+std::pair<std::array<Segment,Capacity>,size_t> segment(size_t count,SampleAt sampleAt,double cadence=0.) noexcept {
     std::array<Segment,Capacity> out{};size_t n=0;
-    Segment cur;double lastValid=-1,lastTime=-1,step=.020;
+    // Capture buckets have a known cadence even when their first voiced
+    // samples arrive irregularly. A missing bucket is not a wider note edge.
+    const bool fixed=std::isfinite(cadence)&&cadence>=.005&&cadence<=.040;
+    Segment cur;double lastValid=-1,lastTime=-1,step=fixed?cadence:.020;
     int candidate=-1,candidateFrames=0,quietFrames=0;double candidateStart=0,quietStart=-1;
     auto finish=[&](double end){if(cur.frames>=2&&end-cur.start>=.020&&n<Capacity){cur.end=end;out[n++]=cur;}cur={};candidate=-1;candidateFrames=quietFrames=0;quietStart=lastValid=-1;};
     for(size_t i=0;i<count;++i){const auto p=sampleAt(i);if(!std::isfinite(p.time))continue;
         const double dt=lastTime<0?.020:p.time-lastTime;
         if(lastTime>=0&&(dt<=0||dt>.110))finish(lastValid+step*.5);
-        if(dt>0&&dt<=.110)step=std::clamp(dt,.005,.040);
+        if(!fixed&&dt>0&&dt<=.040)step=std::clamp(dt,.005,.040);
         lastTime=p.time;
         if(!std::isfinite(p.pitch)||p.pitch<0||p.pitch>127){
             candidate=-1;candidateFrames=0;

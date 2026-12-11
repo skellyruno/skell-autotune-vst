@@ -1276,7 +1276,7 @@ static int runSmoke(int argc, char** argv)
         if(block%3==0)pitchGraph->push(processor.getDetectedHz(),processor.getTargetHz(),processor.getCorrectionCents(),
             processor.getConfidence(),440.f,processor.getInputLevel(),.03f,12000+block*10,true);
     }
-    if(!processor.addGraphEdit({15050,15450,64}))return 128;
+    if(!processor.addGraphEdit({15050,15450,64,-1,100,0,-13,{15250,6400,30,0,0}}))return 128;
     for(const auto width:{700,420}){
         editor->setSize(width,juce::roundToInt(width*640./700.));
         const auto captured=editor->createComponentSnapshot(editor->getLocalBounds(),true);
@@ -1319,14 +1319,14 @@ static int runSmoke(int argc, char** argv)
     auto controls=pitchGraph->createNoteInspector();if(!controls)return 245;
     // Exercise real relative-mode widgets, including switching back to absolute
     // mode (which deliberately clears staged changes).
-    controls->setRelative(true);controls->setField(2,5);
+    controls->setRelative(true);controls->setField(2,5);controls->setField(6,15);
     {const auto image=controls->createComponentSnapshot(controls->getLocalBounds(),true);juce::FileOutputStream stream(outputDir.getChildFile("skellytune-graph-relative-inspector.png"));juce::PNGImageFormat png;if(!image.isValid()||!stream.openedOk()||!png.writeImageToStream(image,stream))return 250;}
     controls->setRelative(false);
-    controls->setField(0,17);controls->setField(1,63);controls->setField(4,67);
+    controls->setField(0,17);controls->setField(1,63);controls->setField(4,67);controls->setField(6,35);controls->setField(7,65);
     {const auto image=controls->createComponentSnapshot(controls->getLocalBounds(),true);juce::FileOutputStream stream(outputDir.getChildFile("skellytune-graph-note-inspector.png"));juce::PNGImageFormat png;if(!image.isValid()||!stream.openedOk()||!png.writeImageToStream(image,stream))return 246;}
     if(!controls->apply())return 247;
     const auto controlled=processor.graphEdit(humtune::GraphEditStore::capacity-1);
-    if(controlled.speedMs!=17||controlled.strength!=63||controlled.contour.vibrato.rateTenths!=67||controlled.contour.curve!=curveSaved.contour.curve)return 248;
+    if(controlled.speedMs!=17||controlled.strength!=63||controlled.contour.vibrato.rateTenths!=67||controlled.contour.drift!=35||controlled.contour.variation!=65||controlled.contour.anchorMs!=curveSaved.contour.anchorMs||controlled.contour.curve!=curveSaved.contour.curve)return 248;
     if(controls->apply()||!processor.undoGraphEdit()||processor.graphEdit(humtune::GraphEditStore::capacity-1)!=curveSaved)return 249;
     if(!processor.undoGraphEdit()||processor.graphEdit(humtune::GraphEditStore::capacity-1)!=curveNote)return 216;
     pitchGraph->setHeld(false);

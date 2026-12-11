@@ -452,8 +452,12 @@ public:
             const auto r=recordFor(segs.first[size_t(selected)]);if(!rawAvailable(r))return {};
             original.count=expected.count=1;original.records[0]=expected.records[0]=r;expected.records[0].targetMidi=-1;
         }
+        humtune::graph::InspectorPatch::Models models{};
+        for(int i=0;i<original.count;++i){const auto& r=original.records[size_t(i)];
+            if(!r.contour.valid())models[size_t(i)]=humtune::graph::noteStats(count,[this](size_t j){return sampleAt(j);},r.startMs*.001,r.endMs*.001).contour;
+        }
         auto safe=juce::Component::SafePointer<PitchGraphView>(this);const auto epoch=++menuEpoch,revision=groupRevision;
-        return std::make_unique<humtune::graph::NoteInspector>(original,background,edge,labelColour(),accent,[safe,expected,epoch,revision,grouped](const Store::Snapshot& next){
+        return std::make_unique<humtune::graph::NoteInspector>(original,std::move(models),background,edge,labelColour(),accent,[safe,expected,epoch,revision,grouped](const Store::Snapshot& next){
             if(!safe||!safe->held||!safe->hostClock||safe->menuEpoch!=epoch||safe->groupRevision!=revision||!safe->onGroup)return false;
             if(!safe->onGroup(expected,next))return false;
             if(grouped){safe->group=next;safe->groupRaw.fill(false);++safe->groupRevision;}
@@ -705,7 +709,7 @@ private:
     }
     int noteAt(float py,juce::Rectangle<float> plot)const noexcept{return lowNote+int((plot.getBottom()-py)/plot.getHeight()*float(pitchRows));}
     std::array<Sample,humtune::graph::Capture::capacity> samples{};
-    humtune::graph::PaintCache<humtune::graph::Capture::capacity/2> paintCache;
+    humtune::graph::PaintCache<humtune::graph::Capture::capacity/2> paintCache{humtune::graph::Capture::bucketMs*.001};
     std::vector<humtune::graph::Capture::Frame> captured;
     uint64_t captureRevision=~uint64_t{0};size_t writeIndex=0,count=0;
     double clock=0,viewEnd=0,timeWindow=0;int64_t lastHost=-1;

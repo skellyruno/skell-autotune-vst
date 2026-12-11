@@ -147,6 +147,34 @@ int main(){
         patch={};patch.relative=true;patch.enabled[4]=patch.enabled[5]=true;patch.values[4]=10;patch.values[5]=20;
         need(patch.build(original,next)&&next.records[0].contour.vibrato.rateTenths==65&&next.records[1].contour.vibrato.depth==20&&next.records[1].contour.vibrato.start==300,"relative vibrato from defaults with independent anchors");
     }
+    // Per-note expression retains each note's own trend model, curve and
+    // vibrato. Missing source data or a relative range conflict is atomic.
+    {
+        using Patch=humtune::graph::InspectorPatch;
+        Store::Snapshot source,next;source.count=2;
+        source.records[0]={100,500,57,10,80,0,-13,{300,5700,40,25,30}};
+        source.records[1]={600,1000,59};
+        source.records[1].contour.curve={600,1000,{-10,0,10}};
+        source.records[1].contour.vibrato={600,1000,65,20};
+        Patch::Models models{};models[1]={800,5900,-60,0,0};
+        Patch patch;patch.enabled[6]=patch.enabled[7]=true;patch.values[6]=65;patch.values[7]=45;
+        need(!patch.build(source,next),"missing expression trend rejects selection");
+        need(patch.build(source,next,&models),"per-note expression with individual anchors");
+        need(next.records[0].contour.anchorMs==300&&next.records[0].contour.slopeCentsPerSec==40&&
+             next.records[1].contour.anchorMs==800&&next.records[1].contour.slopeCentsPerSec==-60&&
+             next.records[1].contour.curve==source.records[1].contour.curve&&next.records[1].contour.vibrato==source.records[1].contour.vibrato&&
+             next.records[0].contour.drift==65&&next.records[1].contour.variation==45,"expression preserves anchors and other controls");
+        const auto changed=next;
+        patch.relative=true;patch.values[6]=10;patch.values[7]=20;
+        need(patch.build(source,next,&models)&&next.records[0].contour.drift==35&&next.records[0].contour.variation==50&&
+             next.records[1].contour.drift==10&&next.records[1].contour.variation==20,"relative expression preserves differences");
+        const auto previous=next;patch.values[7]=80;
+        need(!patch.build(source,next,&models)&&next.records[0]==previous.records[0]&&next.records[1]==previous.records[1],"expression conflict rolls back");
+        patch.values[6]=patch.values[7]=0;
+        need(patch.build(source,next)&&next.records[0]==source.records[0]&&next.records[1]==source.records[1],"zero relative expression does not invent a trend");
+        auto fixture=std::make_unique<Store>();fixture->restore(source);
+        need(fixture->replaceGroup(source,changed)&&fixture->undo()&&fixture->writerSnapshot().records[0]==source.records[0]&&fixture->writerSnapshot().records[1]==source.records[1],"expression group undo");
+    }
     auto denseStorage=std::make_unique<Store>();auto& denseStore=*denseStorage;
     need(denseStore.add({100,1100,57,0,100,0,-13,denseContour}),"dense store");
     Store::Snapshot denseRead;uint64_t denseRevision=~uint64_t{0};
@@ -209,6 +237,27 @@ int main(){
     std::vector<Frame> semitone;for(int i=0;i<40;++i)semitone.push_back({.015*i,i<12?60.f:61.f});
     const auto semitoneNotes=humtune::graph::segment<32>(semitone.size(),[&](size_t i){return semitone[i];});
     need(semitoneNotes.second==2&&semitoneNotes.first[1].note==61&&std::abs(semitoneNotes.first[1].start-.1725)<1.e-9,"true adjacent step preserves boundary");
+    // Capture's first observation within a 15ms bucket may be irregular.
+    // Missing buckets must not stretch the edge of either editable note.
+    {
+        std::vector<Frame> sparse{{1.001,60},{1.029,60},{1.031,60},{1.046,60},
+                                  {1.137,64},{1.151,64},{1.179,64},{1.181,64}};
+        auto at=[&](size_t i){return sparse[i];};
+        humtune::graph::PaintCache<32> actual{.015};
+        const auto& notes=actual.segments(sparse.size(),at);
+        need(notes.second==2,"sparse capture separates notes");
+        need(std::abs(notes.first[0].start-.9935)<1.e-9&&
+             std::abs(notes.first[0].end-1.0535)<1.e-9&&
+             std::abs(notes.first[1].start-1.1295)<1.e-9&&
+             std::abs(notes.first[1].end-1.1885)<1.e-9,"fixed capture cadence retains accurate boundaries");
+        const auto previous=humtune::graph::segment<32>(sparse.size(),at);
+        need(std::abs(previous.first[0].start-notes.first[0].start)>.001,"fixture distinguishes adaptive cadence");
+        actual.invalidate();sparse[4].time=1.247;
+        sparse[5].time=1.261;sparse[6].time=1.289;sparse[7].time=1.291;
+        const auto& afterSeek=actual.segments(sparse.size(),at);
+        need(afterSeek.second==2&&std::abs(afterSeek.first[0].end-1.0535)<1.e-9&&
+             std::abs(afterSeek.first[1].start-1.2395)<1.e-9,"capture cadence survives seeks");
+    }
     // A repeated syllable with measured silence is not one sustained note.
     // High-energy unvoiced frames are ambiguous detector dropouts, not silence.
     struct LeveledFrame{double time;float pitch,level;};
